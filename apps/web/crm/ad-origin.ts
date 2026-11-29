@@ -1,6 +1,7 @@
 import type { TenantPrismaClient } from '@clinicaiq/db';
 import { normalize } from './bot-engine';
 import type { CrmColor } from './defaults';
+import { codeInText, saysGoogle } from './google-link-rules';
 
 /**
  * De onde veio o contato: anúncio do Facebook, do Instagram ou o site. A Meta
@@ -13,7 +14,7 @@ import type { CrmColor } from './defaults';
  * Chamado por `afterInbound`.
  */
 
-export type OriginKey = 'FACEBOOK' | 'INSTAGRAM' | 'SITE';
+export type OriginKey = 'FACEBOOK' | 'INSTAGRAM' | 'GOOGLE' | 'SITE';
 
 /** O que importa do anúncio para a origem (o resto fica na mensagem). */
 export interface AdLite {
@@ -24,6 +25,7 @@ export interface AdLite {
 export const ORIGIN_TAG: Record<OriginKey, { name: string; color: CrmColor; label: string }> = {
   FACEBOOK: { name: 'facebook', color: 'blue', label: 'Facebook' },
   INSTAGRAM: { name: 'instagram', color: 'pink', label: 'Instagram' },
+  GOOGLE: { name: 'google', color: 'orange', label: 'Google' },
   SITE: { name: 'site', color: 'teal', label: 'site' },
 };
 
@@ -33,10 +35,12 @@ const SITE = /(^| )(pelo|do|no|via|seu|meu) (site|website)( |$)/;
 /**
  * A origem: anúncio com link do Instagram é Instagram; outro anúncio é
  * Facebook (a Meta não diz em qual dos dois a pessoa viu, e o link do anúncio
- * é fb.me). Sem anúncio, a frase do site na primeira mensagem.
+ * é fb.me). Sem anúncio, o código ou a frase do link de WhatsApp do Google
+ * (`google-link-rules.ts`), depois a frase do site, na primeira mensagem.
  */
 export function originOf(ad: AdLite | null | undefined, firstText: string): OriginKey | null {
   if (ad) return /(^|\.|\/\/)(instagram\.com|instagr\.am)\b/i.test(ad.sourceUrl ?? '') ? 'INSTAGRAM' : 'FACEBOOK';
+  if (codeInText(firstText) || saysGoogle(firstText)) return 'GOOGLE';
   return SITE.test(normalize(firstText)) ? 'SITE' : null;
 }
 

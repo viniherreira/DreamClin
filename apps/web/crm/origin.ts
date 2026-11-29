@@ -17,8 +17,8 @@ import { tagAdTopic } from './auto-tags';
  * anúncio. Regras puras em `origin-rules.ts`.
  */
 
-type Topics = Map<string, TopicRule>;
-const chave = (scope: 'AD' | 'CAMPAIGN', id: string) => `${scope}:${id}`;
+export type Topics = Map<string, TopicRule>;
+export const chave = (scope: 'AD' | 'CAMPAIGN', id: string) => `${scope}:${id}`;
 
 interface Cache {
   info?: Map<string, AdInfo>;
@@ -37,12 +37,12 @@ export async function adInfoFor(tenantId: string, adIds: readonly string[]): Pro
   }
 }
 
-async function loadTopics(db: TenantPrismaClient): Promise<Topics> {
+export async function loadTopics(db: TenantPrismaClient): Promise<Topics> {
   const rows = await db.adTopic.findMany({ select: { scope: true, externalId: true, topic: true, procedureId: true } });
   return new Map(rows.map((r) => [chave(r.scope === 'CAMPAIGN' ? 'CAMPAIGN' : 'AD', r.externalId), { topic: r.topic, procedureId: r.procedureId }]));
 }
 
-const loadProcedures = (db: TenantPrismaClient) => db.procedure.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true } });
+export const loadProcedures = (db: TenantPrismaClient) => db.procedure.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true } });
 
 /**
  * Grava a origem do anúncio no lead, se ele ainda não tem. Devolve se gravou.
@@ -162,7 +162,7 @@ async function recomputeTopics(db: TenantPrismaClient, tenantId: string, where: 
 /** Os nomes da Meta para os leads que chegaram antes de a tela Anúncios ser conectada. */
 export async function fillMissingAdNames(tenantId: string): Promise<number> {
   const db = getTenantClient(tenantId);
-  const sem = await db.lead.findMany({ where: { originAdId: { not: null }, originCampaignId: null, deletedAt: null }, distinct: ['originAdId'], select: { originAdId: true }, take: 300 });
+  const sem = await db.lead.findMany({ where: { originAdId: { not: null }, originCampaignId: null, deletedAt: null, source: { not: 'GOOGLE' } }, distinct: ['originAdId'], select: { originAdId: true }, take: 300 });
   const ids = sem.map((s) => s.originAdId!).filter(Boolean);
   if (!ids.length) return 0;
   const info = await adInfoFor(tenantId, ids);
@@ -193,9 +193,10 @@ export interface AdOriginRow {
 export async function adOrigins(tenantId: string): Promise<AdOriginRow[]> {
   const db = getTenantClient(tenantId);
   const [porAnuncio, fichas, topics, procedures] = await Promise.all([
-    db.lead.groupBy({ by: ['originAdId'], where: { originAdId: { not: null }, deletedAt: null }, _count: true }),
+    // Só os anúncios da Meta: os do Google ficam na aba Google.
+    db.lead.groupBy({ by: ['originAdId'], where: { originAdId: { not: null }, deletedAt: null, source: { not: 'GOOGLE' } }, _count: true }),
     db.lead.findMany({
-      where: { originAdId: { not: null }, deletedAt: null },
+      where: { originAdId: { not: null }, deletedAt: null, source: { not: 'GOOGLE' } },
       distinct: ['originAdId'],
       orderBy: { originAt: 'desc' },
       select: { originAdId: true, originAdName: true, originHeadline: true, originImageUrl: true, originCampaignId: true, originCampaignName: true, originAt: true },

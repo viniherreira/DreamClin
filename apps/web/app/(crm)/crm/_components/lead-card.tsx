@@ -178,7 +178,7 @@ export function LeadCard({
 function OriginLine({ lead }: { lead: BoardLead }) {
   const o = lead.origin!;
   const curto = originShort(o);
-  const canal = lead.source === 'INSTAGRAM' || lead.source === 'FACEBOOK' ? SOURCE_LABEL[lead.source] : null;
+  const canal = lead.source === 'INSTAGRAM' || lead.source === 'FACEBOOK' || lead.source === 'GOOGLE' ? SOURCE_LABEL[lead.source] : null;
   const detalhe = [o.campaignName && `Campanha: ${o.campaignName}`, o.adName && `Anúncio: ${o.adName}`].filter(Boolean).join(' · ');
   return (
     <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={detalhe || undefined}>

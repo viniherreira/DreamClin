@@ -10,6 +10,9 @@ import { GoogleAdsConnect } from '@/components/google-ads-connect';
 import { googleAdsConnection } from '@/crm/google-ads-account';
 import { googleAdsConfigured } from '@/crm/google-ads-api';
 import { googleAdsEnabled } from '@/lib/feature-flags';
+import { GoogleWhatsAppLink } from '@/components/google-whatsapp-link';
+import { GOOGLE_URL_SUFFIX } from '@/crm/google-link-rules';
+import { siteUrl } from '@/lib/company';
 
 export const metadata = { title: 'Canais do CRM' };
 
@@ -44,7 +47,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
     }),
     getTenantModules(ctx.tenantId),
     adsConnection(ctx.tenantId),
-    prisma.tenant.findUnique({ where: { id: ctx.tenantId }, select: { settings: true } }),
+    prisma.tenant.findUnique({ where: { id: ctx.tenantId }, select: { settings: true, slug: true } }),
   ]);
 
   return (
@@ -77,6 +80,15 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
       {googleConexao && (
         <div className="mt-4">
           <GoogleAdsConnect connection={googleConexao} configured={googleAdsConfigured()} result={voltaGoogle} />
+        </div>
+      )}
+      {google && modules.crm && tenant?.slug && (
+        <div className="mt-4">
+          <GoogleWhatsAppLink
+            url={`${siteUrl()}/whatsapp/${tenant.slug}`}
+            suffix={GOOGLE_URL_SUFFIX}
+            whatsappReady={Boolean(account?.active && account.status === 'CONNECTED')}
+          />
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ import { googleAdsConnection, googleAdsCredentials, googleAdsTag, type GoogleAds
 import { GoogleAdsError, googleSearch } from './google-ads-api';
 import { buildGoogleAudience, parseGoogleBreakdown, parseGoogleRow, type GoogleBreakdownKind } from './google-ads-rules';
 import { buildAdHours, buildAdsReport, buildPlatforms, type AdInfo, type AdsReport, type BreakdownRow, type InsightRow, type MetaErrorKind } from './ads-rules';
-import type { AdsBreakdowns } from './ads-report';
+import { googleLeadEvents, type AdsBreakdowns } from './ads-report';
 import { daysOf, reportRange, type DayRange, type ReportPeriodKey } from './report-period';
 
 /**
@@ -114,9 +114,12 @@ export async function loadGoogleAdsPage(
         if (e instanceof GoogleAdsError && e.kind === 'auth') throw e;
         return [] as BreakdownRow[];
       });
-    const [porCampanhaDia, porAnuncio, porRede, porAparelho, porIdade, porGenero, porHora] = await Promise.all([
+    const [porCampanhaDia, porAnuncio, crmAtual, crmAntes, porRede, porAparelho, porIdade, porGenero, porHora] = await Promise.all([
       g.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
       g.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
+      // Os leads que chegaram pelo link de WhatsApp do Google, com a campanha de cada um.
+      googleLeadEvents(tenantId, current),
+      googleLeadEvents(tenantId, previous),
       recorte('network'),
       recorte('device'),
       recorte('age'),
@@ -129,6 +132,10 @@ export async function loadGoogleAdsPage(
     for (const r of porAnuncio.rows) {
       if (r.adId) fichas.set(r.adId, { name: r.adName, campaignId: r.campaignId, campaignName: r.campaignName, thumbnailUrl: null });
     }
+    // O anúncio que trouxe lead mas não rodou neste período: a campanha vem do lead.
+    for (const r of [...crmAtual, ...crmAntes]) {
+      if (r.adId && r.campaignId && !fichas.has(r.adId)) fichas.set(r.adId, { name: null, campaignId: r.campaignId, campaignName: r.campaignName ?? null, thumbnailUrl: null });
+    }
 
     const report = buildAdsReport({
       days: daysOf(current),
@@ -137,9 +144,8 @@ export async function loadGoogleAdsPage(
       accountReach: 0,
       campaignReach: new Map(),
       adInfo: fichas,
-      // O CRM do Google (quem agendou e fechou) entra com o link de WhatsApp do Google.
-      crmCurrent: [],
-      crmPrevious: [],
+      crmCurrent: crmAtual,
+      crmPrevious: crmAntes,
       campaignId,
     });
     const breakdowns: AdsBreakdowns = {

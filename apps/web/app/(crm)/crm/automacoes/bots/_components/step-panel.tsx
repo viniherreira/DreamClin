@@ -400,6 +400,7 @@ const ORIGENS = [
   ['WHATSAPP', 'WhatsApp'],
   ['INSTAGRAM', 'Instagram'],
   ['FACEBOOK', 'Facebook'],
+  ['GOOGLE', 'Google'],
   ['SITE', 'Site'],
   ['INDICACAO', 'Indicação'],
   ['MANUAL', 'Cadastro manual'],

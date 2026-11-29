@@ -4,6 +4,7 @@ import { runBotOnInbound } from './bot';
 import { distributeConversation } from './assignment';
 import { applyOrigin, originOf, readAd } from './ad-origin';
 import { captureOrigin } from './origin';
+import { captureGoogleOrigin } from './google-link';
 import { applyCapture } from './capture';
 import { applyProcedureTags } from './auto-tags';
 import { acceptConversation, classifyConversation } from './conversations';
@@ -76,7 +77,7 @@ export async function afterInbound(
   // tocar em Aceitar. A captação pode já ter criado (com tags e funil); aí nada muda.
   // Vale também para a conversa que ficou na antiga Entrada e voltou a escrever.
   const prefs = readCrmPrefs((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }))?.settings);
-  // De onde veio: anúncio (a Meta manda junto) ou a frase do site na 1ª mensagem.
+  // De onde veio: anúncio (a Meta manda junto), o link do Google ou a frase do site na 1ª mensagem.
   const ad = readAd(msg.ad);
   const origem = originOf(ad, first ? text : '');
   if (conv?.status === 'INBOX' && prefs.autoLead) {
@@ -100,6 +101,8 @@ export async function afterInbound(
         await applyOrigin(db, tenantId, lead.id, origem, ad);
         // O anúncio exato (id, campanha, assunto), gravado uma vez e nunca trocado pelo que a pessoa escreve.
         if (ad) await captureOrigin(db, tenantId, lead.id, msg.ad, msg.at);
+        // Google: o código do clique, escrito na mensagem pronta do link de WhatsApp do Google.
+        else if (origem === 'GOOGLE') await captureGoogleOrigin(db, tenantId, lead.id, text, msg.at);
       }
     } catch (e) {
       console.error('[crm] origem do anúncio falhou', e instanceof Error ? e.message : e);

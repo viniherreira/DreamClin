@@ -188,6 +188,23 @@ describe('o relatório (Meta + CRM)', () => {
     campaignId: null,
   };
 
+  it('Google: o lead que já sabe a campanha conta nela, mesmo sem anúncio', () => {
+    const r = buildAdsReport({
+      ...base,
+      crmCurrent: [
+        { adId: null, campaignId: 'c2', campaignName: 'Clareamento', kind: 'scheduled', day: '2026-11-04', n: 3, cents: 0 },
+        { adId: null, campaignId: 'c9', campaignName: 'Lentes', kind: 'won', day: '2026-11-05', n: 1, cents: 500000 },
+        // Chegou pelo Google sem o código: conta fora das campanhas.
+        { adId: null, kind: 'scheduled', day: '2026-11-04', n: 1, cents: 0 },
+      ],
+      crmPrevious: [],
+    });
+    expect(r.lines.find((l) => l.id === 'c2')).toMatchObject({ scheduled: 3 });
+    // Campanha que não gastou no período, mas fechou: aparece com o nome do lead.
+    expect(r.lines.find((l) => l.id === 'c9')).toMatchObject({ name: 'Lentes', won: 1, revenueCents: 500000 });
+    expect(r.unmatched.scheduled).toBe(1);
+  });
+
   it('todas as campanhas: os cinco números, com a variação', () => {
     const r = buildAdsReport(base);
     expect(r.totals).toEqual({ spendCents: 80000, conversations: 100, scheduled: 8, attended: 4, won: 3, revenueCents: 1200000 });

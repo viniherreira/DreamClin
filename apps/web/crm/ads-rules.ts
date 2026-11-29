@@ -308,6 +308,9 @@ export type CrmEventKind = 'lead' | 'scheduled' | 'attended' | 'won';
 /** Uma linha agregada do banco: quantos, de qual anúncio, em qual dia. */
 export interface CrmEventRow {
   adId: string | null;
+  /** A campanha, quando o lead já sabe (Google); senão sai do anúncio. */
+  campaignId?: string | null;
+  campaignName?: string | null;
   kind: CrmEventKind;
   day: string;
   n: number;
@@ -478,13 +481,15 @@ export function buildAdsReport(input: ReportInput): AdsReport {
   const campanhaDoAnuncio = new Map<string, string>();
   for (const r of input.adTotals) if (r.adId && r.campaignId) campanhaDoAnuncio.set(r.adId, r.campaignId);
   for (const [id, info] of adInfo) if (info.campaignId && !campanhaDoAnuncio.has(id)) campanhaDoAnuncio.set(id, info.campaignId);
+  // O lead que já sabe a campanha (Google) vale por ela; os outros, pelo anúncio.
+  const campanhaDe = (r: CrmEventRow): string | null => r.campaignId ?? (r.adId ? campanhaDoAnuncio.get(r.adId) ?? null : null);
 
   // As campanhas que existem no período (para o filtro), pelo nome.
   const nomes = new Map<string, string>();
   for (const r of input.campaignDaily) if (r.campaignId && noPeriodo(r)) nomes.set(r.campaignId, r.campaignName ?? SEM_NOME);
   for (const r of input.crmCurrent) {
-    const camp = r.adId ? campanhaDoAnuncio.get(r.adId) : undefined;
-    if (camp && !nomes.has(camp)) nomes.set(camp, adInfo.get(r.adId!)?.campaignName ?? SEM_NOME);
+    const camp = campanhaDe(r);
+    if (camp && !nomes.has(camp)) nomes.set(camp, r.campaignName ?? (r.adId ? adInfo.get(r.adId)?.campaignName : null) ?? SEM_NOME);
   }
   const campaigns = [...nomes.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   const filtro = input.campaignId && nomes.has(input.campaignId) ? input.campaignId : null;
@@ -495,7 +500,7 @@ export function buildAdsReport(input: ReportInput): AdsReport {
   const metaAntes = meta.filter((r) => r.day !== null && r.day < primeiro);
   const crmDe = (rows: readonly CrmEventRow[]) =>
     rows.filter((r) => {
-      const camp = r.adId ? campanhaDoAnuncio.get(r.adId) ?? null : null;
+      const camp = campanhaDe(r);
       return camp !== null && daCampanha(camp);
     });
   const crmAtual = crmDe(input.crmCurrent);
@@ -610,7 +615,7 @@ export function buildAdsReport(input: ReportInput): AdsReport {
   }
   const crmPorCampanha = new Map<string, CrmTotals>();
   for (const r of crmAtual) {
-    const camp = r.adId ? campanhaDoAnuncio.get(r.adId) : undefined;
+    const camp = campanhaDe(r);
     if (camp) crmPorCampanha.set(camp, somar(crmPorCampanha.get(camp) ?? ZERO, r));
   }
   const ids = new Set([...metaPorCampanha.keys(), ...crmPorCampanha.keys()]);
@@ -624,7 +629,7 @@ export function buildAdsReport(input: ReportInput): AdsReport {
     }))
     .sort((a, b) => b.spendCents - a.spendCents || a.name.localeCompare(b.name, 'pt-BR'));
 
-  const unmatched = crmTotals(input.crmCurrent.filter((r) => !r.adId || !campanhaDoAnuncio.has(r.adId)));
+  const unmatched = crmTotals(input.crmCurrent.filter((r) => campanhaDe(r) === null));
 
   return {
     campaigns,
