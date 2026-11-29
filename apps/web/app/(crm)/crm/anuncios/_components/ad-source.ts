@@ -73,8 +73,7 @@ export const GOOGLE_SOURCE: AdSource = {
   },
   audienceEmpty: 'O Google não informou idade e gênero para este período.',
   footer:
-    'Investimento, cliques e conversões vêm do Google Ads; “conversão” é o que a conta do Google marcou como resultado. Agendou, compareceu e fechou vêm das etapas do funil do CRM, para os leads que chegaram pelo Google.',
-  unmatched: 'que não são desta conta do Google',
-  // Liga quando os leads do Google chegarem pelo link de WhatsApp do Google.
-  crm: false,
+    'Investimento, cliques e conversões vêm do Google Ads; “conversão” é o que a conta do Google marcou como resultado. Agendou, compareceu e fechou vêm das etapas do funil do CRM, para quem chamou no WhatsApp pelo link do Google (em Canais). Quem escreveu “vim pelo Google” sem o código conta no total, mas sem campanha.',
+  unmatched: 'sem campanha identificada (chegaram pelo Google sem o código do link)',
+  crm: true,
 };

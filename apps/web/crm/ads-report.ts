@@ -39,6 +39,40 @@ const KINDS = new Set<CrmEventKind>(['lead', 'scheduled', 'attended', 'won']);
  * anúncio, tipo e dia.
  */
 export async function adLeadEvents(tenantId: string, r: Pick<DayRange, 'from' | 'to'>): Promise<CrmEventRow[]> {
+  return leadEvents(
+    tenantId,
+    r,
+    Prisma.sql`
+      SELECT DISTINCT ON (c."leadId") c."leadId" AS lead_id, m."ad"->>'sourceId' AS ad_id, NULL::text AS campaign_id, NULL::text AS campaign_name, m."at" AS at
+      FROM "chat_messages" m
+      JOIN "conversations" c ON c."id" = m."conversationId" AND c."tenantId" = ${tenantId}
+      JOIN "leads" l ON l."id" = c."leadId" AND l."tenantId" = ${tenantId} AND l."deletedAt" IS NULL
+      WHERE m."tenantId" = ${tenantId} AND m."direction" = 'INBOUND'
+        AND m."ad" IS NOT NULL AND jsonb_typeof(m."ad") = 'object'
+      ORDER BY c."leadId", m."at" ASC`,
+  );
+}
+
+/**
+ * O mesmo para os leads que vieram do Google (link de WhatsApp do Google): a
+ * campanha e o anúncio já estão no lead (`originCampaignId`, `originAdId`).
+ * Lead do Google sem campanha (escreveu "vim pelo Google" sem o código) entra
+ * no total da clínica, mas fica fora das campanhas.
+ */
+export async function googleLeadEvents(tenantId: string, r: Pick<DayRange, 'from' | 'to'>): Promise<CrmEventRow[]> {
+  return leadEvents(
+    tenantId,
+    r,
+    Prisma.sql`
+      SELECT l."id" AS lead_id, l."originAdId" AS ad_id, l."originCampaignId" AS campaign_id, l."originCampaignName" AS campaign_name,
+        COALESCE(l."originAt", l."createdAt") AS at
+      FROM "leads" l
+      WHERE l."tenantId" = ${tenantId} AND l."deletedAt" IS NULL AND l."source" = 'GOOGLE'`,
+  );
+}
+
+/** Lead, agendou, compareceu e fechou no período, a partir de uma lista (lead, anúncio, campanha, quando chegou). */
+async function leadEvents(tenantId: string, r: Pick<DayRange, 'from' | 'to'>, adLeads: Prisma.Sql): Promise<CrmEventRow[]> {
   const etapas = await prisma.pipelineStage.findMany({
     where: { tenantId, role: { in: ['SCHEDULED', 'ATTENDED'] } },
     select: { id: true, role: true },
@@ -48,53 +82,52 @@ export async function adLeadEvents(tenantId: string, r: Pick<DayRange, 'from' | 
   // Lista vazia no ANY() não casa com nada; um id impossível mantém o SQL igual.
   const lista = (ids: string[]) => (ids.length ? ids : ['-']);
 
-  const rows = await prisma.$queryRaw<{ ad_id: string | null; kind: string; day: string; n: number; cents: bigint | number | null }[]>(Prisma.sql`
-    WITH ad_leads AS (
-      SELECT DISTINCT ON (c."leadId") c."leadId" AS lead_id, m."ad"->>'sourceId' AS ad_id, m."at" AS at
-      FROM "chat_messages" m
-      JOIN "conversations" c ON c."id" = m."conversationId" AND c."tenantId" = ${tenantId}
-      JOIN "leads" l ON l."id" = c."leadId" AND l."tenantId" = ${tenantId} AND l."deletedAt" IS NULL
-      WHERE m."tenantId" = ${tenantId} AND m."direction" = 'INBOUND'
-        AND m."ad" IS NOT NULL AND jsonb_typeof(m."ad") = 'object'
-      ORDER BY c."leadId", m."at" ASC
-    ),
+  const rows = await prisma.$queryRaw<{ ad_id: string | null; campaign_id: string | null; campaign_name: string | null; kind: string; day: string; n: number; cents: bigint | number | null }[]>(Prisma.sql`
+    WITH ad_leads AS (${adLeads}),
     ev AS (
-      SELECT al.ad_id, 'lead' AS kind, al.at AS at, 0 AS cents
+      SELECT al.ad_id, al.campaign_id, al.campaign_name, 'lead' AS kind, al.at AS at, 0 AS cents
       FROM ad_leads al
       WHERE al.at >= ${sqlInstant(r.from)} AND al.at < ${sqlInstant(r.to)}
       UNION ALL
-      SELECT al.ad_id, 'scheduled', min(a."createdAt"), 0
+      SELECT al.ad_id, al.campaign_id, al.campaign_name, 'scheduled', min(a."createdAt"), 0
       FROM "lead_activities" a
       JOIN ad_leads al ON al.lead_id = a."leadId"
       WHERE a."tenantId" = ${tenantId} AND a."type" = 'STAGE_CHANGED'
         AND a."createdAt" >= ${sqlInstant(r.from)} AND a."createdAt" < ${sqlInstant(r.to)}
         AND a."data"->>'to' = ANY(${lista(agendou)})
-      GROUP BY al.ad_id, a."leadId"
+      GROUP BY al.ad_id, al.campaign_id, al.campaign_name, a."leadId"
       UNION ALL
-      SELECT al.ad_id, 'attended', min(a."createdAt"), 0
+      SELECT al.ad_id, al.campaign_id, al.campaign_name, 'attended', min(a."createdAt"), 0
       FROM "lead_activities" a
       JOIN ad_leads al ON al.lead_id = a."leadId"
       WHERE a."tenantId" = ${tenantId} AND a."type" = 'STAGE_CHANGED'
         AND a."createdAt" >= ${sqlInstant(r.from)} AND a."createdAt" < ${sqlInstant(r.to)}
         AND a."data"->>'to' = ANY(${lista(compareceu)})
-      GROUP BY al.ad_id, a."leadId"
+      GROUP BY al.ad_id, al.campaign_id, al.campaign_name, a."leadId"
       UNION ALL
-      SELECT al.ad_id, 'won', l."wonAt", COALESCE(l."estimatedValueCents", 0)
+      SELECT al.ad_id, al.campaign_id, al.campaign_name, 'won', l."wonAt", COALESCE(l."estimatedValueCents", 0)
       FROM "leads" l
       JOIN ad_leads al ON al.lead_id = l."id"
       WHERE l."tenantId" = ${tenantId} AND l."deletedAt" IS NULL
         AND l."wonAt" >= ${sqlInstant(r.from)} AND l."wonAt" < ${sqlInstant(r.to)}
     )
-    SELECT ad_id, kind,
+    SELECT ad_id, campaign_id, campaign_name, kind,
       to_char((at AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS day,
       count(*)::int AS n, sum(cents)::bigint AS cents
     FROM ev
-    GROUP BY 1, 2, 3
+    GROUP BY 1, 2, 3, 4, 5
   `);
 
   return rows
     .filter((x) => KINDS.has(x.kind as CrmEventKind))
-    .map((x) => ({ adId: x.ad_id && /^\d{5,25}$/.test(x.ad_id) ? x.ad_id : null, kind: x.kind as CrmEventKind, day: x.day, n: x.n, cents: Number(x.cents ?? 0) }));
+    .map((x) => ({
+      adId: x.ad_id && /^\d{5,25}$/.test(x.ad_id) ? x.ad_id : null,
+      ...(x.campaign_id && /^\d{1,25}$/.test(x.campaign_id) ? { campaignId: x.campaign_id, campaignName: x.campaign_name } : {}),
+      kind: x.kind as CrmEventKind,
+      day: x.day,
+      n: x.n,
+      cents: Number(x.cents ?? 0),
+    }));
 }
 
 // ─── Meta, com cache ─────────────────────────────────────────────────────────
