@@ -13,6 +13,7 @@ export const CHANNEL_TAG: Partial<Record<LeadSource, { name: string; color: CrmC
   WHATSAPP: { name: 'whatsapp', color: 'green' },
   INSTAGRAM: { name: 'instagram', color: 'pink' },
   FACEBOOK: { name: 'facebook', color: 'blue' },
+  GOOGLE: { name: 'google', color: 'orange' },
   SITE: { name: 'site', color: 'teal' },
   INDICACAO: { name: 'indicação', color: 'amber' },
 };

@@ -18,6 +18,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   INDICACAO: 'Indicação',
   INSTAGRAM: 'Instagram',
   FACEBOOK: 'Facebook',
+  GOOGLE: 'Google',
   SITE: 'Site',
   MANUAL: 'Manual',
   OUTRO: 'Outro',
