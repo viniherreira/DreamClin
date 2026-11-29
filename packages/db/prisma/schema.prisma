@@ -203,6 +203,7 @@ model Tenant {
   bankStatementLines    BankStatementLine[]
   collectionDispatches  CollectionDispatch[]
   adTopics              AdTopic[]
+  googleAdClicks        GoogleAdClick[]
 
   // Paciente e agenda (spec 2026-11-18)
   patientOrigins         PatientOrigin[]
@@ -1681,6 +1682,8 @@ enum LeadSource {
   OUTRO
   /// Anúncio do Facebook (clique para o WhatsApp).
   FACEBOOK
+  /// Anúncio do Google (pelo link de WhatsApp do Google, `google_ad_clicks`).
+  GOOGLE
 }
 
 enum LeadActivityType {
@@ -3363,4 +3366,28 @@ model AdTopic {
 
   @@unique([tenantId, scope, externalId])
   @@map("ad_topics")
+}
+
+/// Um clique num anúncio do Google que abriu o link de WhatsApp da clínica
+/// (/whatsapp/<slug>). O código curto vai na mensagem pronta; quando a pessoa
+/// manda a mensagem, o lead ganha a campanha e o anúncio do clique.
+model GoogleAdClick {
+  id         String    @id @default(cuid())
+  tenantId   String
+  /// O código que vai na mensagem ("G7K2P"), único na clínica.
+  code       String
+  /// O id do clique do Google (marcação automática), para as conversões depois.
+  gclid      String?
+  campaignId String?
+  adId       String?
+  createdAt  DateTime  @default(now())
+  /// Quando a mensagem com o código chegou, e de qual lead.
+  usedAt     DateTime?
+  leadId     String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, code])
+  @@index([tenantId, createdAt])
+  @@map("google_ad_clicks")
 }
