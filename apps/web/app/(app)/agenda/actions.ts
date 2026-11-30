@@ -11,6 +11,7 @@ import {
 } from 'date-fns';
 import { PROFESSIONAL_COLORS } from './_components/constants';
 import { buildWorkingHoursMap } from '@/lib/working-hours';
+import { findBlocked, findConflict } from '@/lib/agenda-booking';
 import { getUnitContext } from '@/lib/units';
 import { unitAppointmentWhere } from '@/lib/unit-rules';
 import { readAgendaRules } from '@/lib/agenda-rules';
@@ -235,46 +236,6 @@ function buildDateTimes(date: string, startTime: string, endTime: string) {
   return { start, end };
 }
 
-async function checkConflict(
-  tenantId: string,
-  professionalId: string,
-  start: Date,
-  end: Date,
-  excludeId?: string,
-) {
-  const conflict = await prisma.appointment.findFirst({
-    where: {
-      tenantId,
-      professionalId,
-      status: { notIn: ['CANCELLED', 'MISSED'] },
-      NOT: excludeId ? { id: excludeId } : undefined,
-      AND: [
-        { startTime: { lt: end } },
-        { endTime: { gt: start } },
-      ],
-    },
-    // O profissional não está em duas unidades ao mesmo tempo: confere em todas.
-    include: { patient: { select: { name: true } }, unit: { select: { name: true } } },
-  });
-  return conflict;
-}
-
-/** Finds a blocked slot overlapping [start, end) for the professional. */
-async function checkBlocked(
-  tenantId: string,
-  professionalId: string,
-  start: Date,
-  end: Date,
-) {
-  return prisma.blockedSlot.findFirst({
-    where: {
-      tenantId,
-      professionalId,
-      AND: [{ startTime: { lt: end } }, { endTime: { gt: start } }],
-    },
-  });
-}
-
 // ─── Create appointment ───────────────────────────────────────────────────────
 
 export async function createAppointment(
@@ -304,7 +265,7 @@ export async function createAppointment(
     return { success: false, errors: {}, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end);
   if (conflict) {
     return {
       success: false,
@@ -313,7 +274,7 @@ export async function createAppointment(
     };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return {
       success: false,
@@ -403,7 +364,7 @@ export async function updateAppointment(
     return { success: false, errors: {}, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end, id);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end, id);
   if (conflict) {
     return {
       success: false,
@@ -412,7 +373,7 @@ export async function updateAppointment(
     };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return {
       success: false,
@@ -463,12 +424,12 @@ export async function moveAppointment(
     return { success: false, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end, id);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end, id);
   if (conflict) {
     return { success: false, message: `Conflito com ${conflict.patient.name}` };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return { success: false, message: `Horário bloqueado${blocked.reason ? ` (${blocked.reason})` : ''}` };
   }
@@ -530,7 +491,7 @@ export async function createBlockedSlot(
   const { start, end } = buildDateTimes(date, startTime, endTime);
   if (end <= start) return { success: false, message: 'O fim deve ser após o início.' };
 
-  const appt = await checkConflict(tenantId, professionalId, start, end);
+  const appt = await findConflict(prisma, tenantId, professionalId, start, end);
   if (appt) {
     return {
       success: false,
