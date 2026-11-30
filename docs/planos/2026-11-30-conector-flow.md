@@ -295,13 +295,12 @@ Arquivos: `apps/web/flow/actions.ts`, `execute.ts`, `execute.db.test.ts`.
 
 ```ts
 async function checkSlot(
-  tx: Tx, tenantId: string, professionalId: string, date: string, start: Date, end: Date,
-  onde: Unit, ignoreId?: string,
+  tx: Tx, tenantId: string, professionalId: string, day: DaySchedule | null,
+  start: Date, end: Date, ignoreId?: string,
 ): Promise<Result | null> {
   const agora = clinicNow();
   const agoraParede = wallDate(agora.date)!.getTime() + agora.minutes * 60000;
   if (start.getTime() < agoraParede) return fail('past_time', 'esse horário já passou');
-  const { day } = await dayOf(tenantId, professionalId, date, onde, ignoreId);
   const from = start.getUTCHours() * 60 + start.getUTCMinutes();
   const to = from + (end.getTime() - start.getTime()) / 60000;
   // freeSlots com um único início possível: vale a mesma regra de expediente e almoço da oferta.
@@ -315,7 +314,9 @@ async function checkSlot(
 }
 ```
 
-`toMin` é `timeToMin` de `lib/schedule`, e `toHHmm` formata minutos. `criar` valida paciente (ativo, não apagado), profissional, procedimento e unidade com `tenantId`; trava `SELECT pg_advisory_xact_lock(hashtext(${tenantId + ':' + professionalId}))`; roda `checkSlot`; cria com `tenantId`, `unitId`, `createdById: null`. `remarcar`, `confirmar` e `cancelar` buscam `{ id, tenantId, status: { in: ['SCHEDULED','CONFIRMED','RESCHEDULED'] } }` futuro (inexistente → `not_found`; outra situação → `invalid_state`); remarcar mantém a duração e a situação. Todas devolvem também `{ patientId, appointmentId, event }` para o `notifyCrm` depois da transação. Summaries: `Agendamento criado para dd/mm às HH:mm`, `Agendamento remarcado para …`, `Agendamento confirmado`, `Agendamento cancelado`.
+`toMin` é `timeToMin` de `lib/schedule`, e `toHHmm` formata minutos. `criar` valida paciente (ativo, não apagado), profissional, procedimento e unidade com `tenantId`; trava `SELECT pg_advisory_xact_lock(hashtext(${tenantId + ':' + professionalId}))`; roda `checkSlot`; cria com `tenantId`, `unitId`, `createdById: null`. `remarcar`, `confirmar` e `cancelar` buscam `{ id, tenantId, status: { in: ['SCHEDULED','CONFIRMED','RESCHEDULED'] } }` futuro (inexistente → `not_found`; outra situação → `invalid_state`); remarcar mantém a duração e a situação. Cada uma devolve `{ result, event }`, em que `event` é a chamada de `notifyCrm` para rodar depois da transação (ou nada, em erro).
+
+**Dentro da transação, só `tx`.** Com `connection_limit=1`, comum em ambiente serverless, uma consulta fora de `tx` espera a própria transação e estoura o prazo. Por isso `writeBlocked`, `unitFor` e `buildWorkingHoursMap` rodam **antes** da transação, e `checkSlot` recebe o expediente do dia (`day`) já lido, em vez de chamar `dayOf`. Os conflitos são conferidos com `findConflict(tx, …)`. `remarcar` trava o profissional como `criar`. Teste com `connection_limit=1` na `DATABASE_URL`. Summaries: `Agendamento criado para dd/mm às HH:mm`, `Agendamento remarcado para …`, `Agendamento confirmado`, `Agendamento cancelado`.
 
 - [ ] `execute.ts`:
 
@@ -326,13 +327,16 @@ export async function execute(tenantId: string, tool: string, args: any, actionI
   const action = ACTIONS[tool];
   if (!action) return fail('not_found', 'ferramenta desconhecida');
 
+  // Tudo o que não usa `tx` é lido antes: expediente do dia, unidade e duração.
+  const prepared = await action.prepare(tenantId, args);
+  if ('ok' in prepared) return prepared;
   let after_: (() => Promise<void>) | null = null;
   const result = await prisma.$transaction(async (tx) => {
     // Trava pelo actionId: uma segunda entrega espera e depois encontra a resposta.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${actionId}))`;
     const done = await tx.flowExecution.findUnique({ where: { actionId } });
     if (done) return done.tenantId === tenantId ? (done.response as unknown as Result) : fail('not_found', 'ação desconhecida');
-    const outcome = await action(tx, tenantId, args);
+    const outcome = await action.run(tx, tenantId, args, prepared);
     after_ = outcome.event ?? null;
     await tx.flowExecution.create({ data: { tenantId, actionId, response: outcome.result as object } });
     return outcome.result;
