@@ -1,0 +1,169 @@
+import 'server-only';
+
+/** Leituras do conector. Tudo pelo `tenantId` da ligação; nada de telefone, CPF ou prontuário. */
+import { prisma } from '@clinicaiq/db';
+import { readAgendaRules } from '@/lib/agenda-rules';
+import { clinicNow, freeSlots } from '@/lib/availability';
+import { wallClockTime } from '@/lib/tz';
+import { mainUnit } from '@/lib/unit-rules';
+import { listUnits } from '@/lib/units';
+import { buildWorkingHoursMap } from '@/lib/working-hours';
+import { wallDate } from './dates';
+
+export type Result =
+  | { ok: true; data?: unknown; summary?: string }
+  | { ok: false; error: { code: string; message: string } };
+
+export const fail = (code: string, message: string): Result => ({ ok: false, error: { code, message } });
+
+export type Args = Record<string, string | undefined>;
+
+export async function unitFor(tenantId: string, unidadeId?: string) {
+  const all = await listUnits(tenantId);
+  const active = all.filter((u) => u.active);
+  const unit = unidadeId ? active.find((u) => u.id === unidadeId) : active.length === 1 ? active[0] : null;
+  return unit ? { unit, main: mainUnit(all)! } : null;
+}
+
+export type Onde = NonNullable<Awaited<ReturnType<typeof unitFor>>>;
+
+/** Expediente do profissional no dia (nulo = não atende). */
+export async function workingDay(tenantId: string, professionalId: string, date: Date, onde: Onde) {
+  const map = await buildWorkingHoursMap(tenantId, [professionalId], {
+    unitId: onde.unit.id,
+    mainId: onde.main.id,
+    businessHours: onde.unit.businessHours,
+  });
+  return map[professionalId]?.[date.getUTCDay()] ?? null;
+}
+
+/** Agora no relógio de parede da clínica, no mesmo formato do banco. */
+export function wallNow(): Date {
+  const { date, minutes } = clinicNow();
+  return new Date(wallDate(date)!.getTime() + minutes * 60_000);
+}
+
+export const professionalOf = (tenantId: string, id: string) =>
+  prisma.professional.findFirst({ where: { id, tenantId, active: true }, select: { id: true } });
+
+export const procedureOf = (tenantId: string, id: string) =>
+  prisma.procedure.findFirst({
+    where: { id, tenantId, active: true, deletedAt: null },
+    select: { id: true, durationMinutes: true },
+  });
+
+export async function agendaRulesOf(tenantId: string) {
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
+  return readAgendaRules(tenant?.settings);
+}
+
+async function listarProfissionais(tenantId: string): Promise<Result> {
+  const [profissionais, unidades] = await Promise.all([
+    prisma.professional.findMany({
+      where: { tenantId, active: true },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+      take: 100,
+    }),
+    listUnits(tenantId),
+  ]);
+  return {
+    ok: true,
+    data: {
+      profissionais: profissionais.map((p) => ({ id: p.id, nome: p.name })),
+      unidades: unidades.filter((u) => u.active).map((u) => ({ id: u.id, nome: u.name })),
+    },
+  };
+}
+
+async function buscarPaciente(tenantId: string, args: Args): Promise<Result> {
+  // Mesma busca por palavras da agenda.
+  const words = (args.nome ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (words.join('').length < 3) return fail('not_found', 'informe pelo menos 3 letras');
+  const pacientes = await prisma.patient.findMany({
+    where: {
+      tenantId,
+      deletedAt: null,
+      active: true,
+      AND: words.map((w) => ({ name: { contains: w, mode: 'insensitive' as const } })),
+    },
+    select: { id: true, name: true, controlNumber: true },
+    orderBy: { name: 'asc' },
+    take: 10,
+  });
+  return {
+    ok: true,
+    data: { pacientes: pacientes.map((p) => ({ id: p.id, nome: p.name, numero: p.controlNumber })) },
+  };
+}
+
+async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
+  const dia = wallDate(args.data ?? '');
+  if (!dia) return fail('not_found', 'dia inválido');
+  const onde = await unitFor(tenantId, args.unidadeId);
+  if (!onde) return fail('unit_required', 'informe a unidade');
+  const [pro, proc, rules] = await Promise.all([
+    professionalOf(tenantId, args.profissionalId ?? ''),
+    args.procedimentoId ? procedureOf(tenantId, args.procedimentoId) : null,
+    agendaRulesOf(tenantId),
+  ]);
+  if (!pro || (args.procedimentoId && !proc)) return fail('not_found', 'profissional ou procedimento não encontrado');
+
+  const duracao = proc?.durationMinutes || rules.defaultDurationMinutes;
+  const agora = clinicNow();
+  if (args.data! < agora.date) return { ok: true, data: { horarios: [], duracaoMinutos: duracao } };
+
+  const fim = new Date(dia.getTime() + 24 * 60 * 60_000);
+  const window = { tenantId, professionalId: pro.id, startTime: { lt: fim }, endTime: { gt: dia } };
+  const [day, appts, blocks] = await Promise.all([
+    workingDay(tenantId, pro.id, dia, onde),
+    // Mesmo critério de ocupado da conferência: o que se oferece é o que se aceita.
+    prisma.appointment.findMany({
+      where: { ...window, status: { notIn: ['CANCELLED', 'MISSED'] } },
+      select: { startTime: true, endTime: true },
+    }),
+    prisma.blockedSlot.findMany({ where: window, select: { startTime: true, endTime: true } }),
+  ]);
+  const minutes = (d: Date) => Math.min(1440, Math.max(0, Math.round((d.getTime() - dia.getTime()) / 60_000)));
+  const horarios = freeSlots({
+    day,
+    busy: [...appts, ...blocks].map((x): [number, number] => [minutes(x.startTime), minutes(x.endTime)]),
+    durationMin: duracao,
+    stepMin: duracao,
+    notBeforeMin: args.data === agora.date ? agora.minutes : 0,
+  });
+  return { ok: true, data: { horarios, duracaoMinutos: duracao } };
+}
+
+async function agendamentosDoPaciente(tenantId: string, args: Args): Promise<Result> {
+  const agendamentos = await prisma.appointment.findMany({
+    where: {
+      tenantId,
+      patientId: args.pacienteId ?? '',
+      patient: { tenantId, deletedAt: null },
+      startTime: { gt: wallNow() },
+    },
+    select: { id: true, startTime: true, status: true, professional: { select: { name: true } } },
+    orderBy: { startTime: 'asc' },
+    take: 20,
+  });
+  return {
+    ok: true,
+    data: {
+      agendamentos: agendamentos.map((a) => ({
+        id: a.id,
+        data: a.startTime.toISOString().slice(0, 10),
+        hora: wallClockTime(a.startTime),
+        profissional: a.professional.name,
+        situacao: a.status,
+      })),
+    },
+  };
+}
+
+export const READS: Record<string, (tenantId: string, args: Args) => Promise<Result>> = {
+  listar_profissionais: listarProfissionais,
+  buscar_paciente: buscarPaciente,
+  horarios_livres: horariosLivres,
+  agendamentos_do_paciente: agendamentosDoPaciente,
+};

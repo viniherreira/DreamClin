@@ -1,0 +1,161 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
+const envFile = resolve(__dirname, '..', '.env.local');
+if (!process.env.DATABASE_URL && existsSync(envFile)) process.loadEnvFile(envFile);
+
+describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco)', async () => {
+  const { prisma } = await import('@clinicaiq/db');
+  const { execute } = await import('./execute');
+
+  const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+  async function clinica(nome: string, ativa = true) {
+    const t = await prisma.tenant.create({
+      data: {
+        clerkOrgId: `flow_${nome}_${suffix}`,
+        name: nome,
+        slug: `flow-${nome}-${suffix}`,
+        settings: { agenda: { allowOverlap: true, defaultDurationMinutes: 30 } },
+      },
+    });
+    await prisma.subscription.create({
+      data: ativa
+        ? { tenantId: t.id, tier: 'PROFISSIONAL', status: 'ACTIVE', currentPeriodEnd: new Date('2099-01-01') }
+        : {
+            tenantId: t.id,
+            tier: 'PROFISSIONAL',
+            status: 'CANCELLED',
+            currentPeriodEnd: new Date('2000-01-01'),
+            cancelledAt: new Date('2000-01-01'),
+          },
+    });
+    const pro = await prisma.professional.create({ data: { tenantId: t.id, name: `Dra ${nome}` } });
+    // 2099-01-05 é segunda-feira.
+    await prisma.professionalSchedule.create({
+      data: { professionalId: pro.id, dayOfWeek: 1, startTime: '08:00', endTime: '18:00', lunchStart: '12:00', lunchEnd: '13:00' },
+    });
+    const paciente = await prisma.patient.create({
+      data: { tenantId: t.id, name: `Joana ${nome}`, controlNumber: 1, phoneEncrypted: 'segredo' },
+    });
+    return { id: t.id, pro: pro.id, paciente: paciente.id };
+  }
+
+  const a = await clinica('alfa');
+  const b = await clinica('beta');
+  const parada = await clinica('parada', false);
+
+  afterAll(async () => {
+    for (const { id, pro } of [a, b, parada]) {
+      await prisma.flowExecution.deleteMany({ where: { tenantId: id } });
+      await prisma.blockedSlot.deleteMany({ where: { tenantId: id } });
+      await prisma.appointment.deleteMany({ where: { tenantId: id } });
+      await prisma.professionalSchedule.deleteMany({ where: { professionalId: pro } });
+      await prisma.patient.deleteMany({ where: { tenantId: id } });
+      await prisma.professional.deleteMany({ where: { tenantId: id } });
+      await prisma.clinicUnit.deleteMany({ where: { tenantId: id } });
+      await prisma.auditLog.deleteMany({ where: { tenantId: id } });
+      await prisma.subscription.deleteMany({ where: { tenantId: id } });
+      await prisma.tenant.delete({ where: { id } });
+    }
+  });
+
+  let n = 0;
+  const novo = () => `act_${suffix}_${n++}`;
+  const run = (c: { id: string }, tool: string, args: Record<string, string>, actionId = novo()) =>
+    execute(c.id, tool, args, actionId);
+  const marcar = (hora: string, extra: Record<string, string> = {}) => ({
+    pacienteId: a.paciente,
+    profissionalId: a.pro,
+    data: '2099-01-05',
+    hora,
+    ...extra,
+  });
+  const codigo = (r: Awaited<ReturnType<typeof execute>>) => (r.ok ? 'ok' : r.error.code);
+  const idDe = (r: Awaited<ReturnType<typeof execute>>) => (r.ok ? (r.data as { id: string }).id : '');
+
+  it('leituras só enxergam a própria clínica e não entregam dado sensível', async () => {
+    const r = await run(a, 'buscar_paciente', { nome: 'joana' });
+    expect(r).toEqual({ ok: true, data: { pacientes: [{ id: a.paciente, nome: 'Joana alfa', numero: 1 }] } });
+    expect(JSON.stringify(r)).not.toContain('segredo');
+    const pros = await run(a, 'listar_profissionais', {});
+    expect(JSON.stringify(pros)).toContain('Dra alfa');
+    expect(JSON.stringify(pros)).not.toContain('Dra beta');
+    expect(codigo(await run(a, 'horarios_livres', { profissionalId: b.pro, data: '2099-01-05' }))).toBe('not_found');
+  });
+
+  it('marca, e o horário deixa de ser oferecido', async () => {
+    const antes = await run(a, 'horarios_livres', { profissionalId: a.pro, data: '2099-01-05' });
+    expect(antes.ok && (antes.data as { horarios: string[] }).horarios).toContain('09:00');
+    const r = await run(a, 'criar_agendamento', marcar('09:00'));
+    expect(r.ok && r.summary).toBe('Agendamento criado para 05/01 às 09:00');
+    const criado = await prisma.appointment.findUnique({ where: { id: idDe(r) } });
+    expect(criado?.startTime.toISOString()).toBe('2099-01-05T09:00:00.000Z');
+    expect(criado?.createdById).toBeNull();
+    const depois = await run(a, 'horarios_livres', { profissionalId: a.pro, data: '2099-01-05' });
+    const horarios = depois.ok ? (depois.data as { horarios: string[] }).horarios : [];
+    expect(horarios).not.toContain('09:00');
+    expect(horarios).not.toContain('12:00');
+  });
+
+  it('recusa encaixe, bloqueio, fora do expediente, almoço, passado e outra clínica', async () => {
+    // A clínica permite encaixe na tela; o agente não.
+    expect(codigo(await run(a, 'criar_agendamento', marcar('09:00')))).toBe('slot_taken');
+    await prisma.blockedSlot.create({
+      data: { tenantId: a.id, professionalId: a.pro, startTime: new Date('2099-01-05T15:00:00Z'), endTime: new Date('2099-01-05T16:00:00Z') },
+    });
+    expect(codigo(await run(a, 'criar_agendamento', marcar('15:00')))).toBe('blocked_slot');
+    expect(codigo(await run(a, 'criar_agendamento', marcar('07:00')))).toBe('outside_hours');
+    expect(codigo(await run(a, 'criar_agendamento', marcar('12:30')))).toBe('outside_hours');
+    expect(codigo(await run(a, 'criar_agendamento', marcar('09:00', { data: '2000-01-03' })))).toBe('past_time');
+    expect(codigo(await run(a, 'criar_agendamento', marcar('10:00', { pacienteId: b.paciente })))).toBe('not_found');
+    expect(codigo(await run(b, 'cancelar_agendamento', { agendamentoId: 'qualquer' }))).toBe('not_found');
+  });
+
+  it('a mesma actionId cria um agendamento só e responde igual', async () => {
+    const actionId = novo();
+    const primeira = await run(a, 'criar_agendamento', marcar('10:00'), actionId);
+    const [segunda, terceira] = await Promise.all([
+      run(a, 'criar_agendamento', marcar('10:00'), actionId),
+      run(a, 'criar_agendamento', marcar('10:00'), actionId),
+    ]);
+    expect(segunda).toEqual(primeira);
+    expect(terceira).toEqual(primeira);
+    const total = await prisma.appointment.count({ where: { tenantId: a.id, startTime: new Date('2099-01-05T10:00:00Z') } });
+    expect(total).toBe(1);
+    expect(codigo(await run(b, 'criar_agendamento', marcar('10:00'), actionId))).toBe('not_found');
+  });
+
+  it('duas ações ao mesmo tempo no mesmo horário: uma entra', async () => {
+    const resultados = await Promise.all([
+      run(a, 'criar_agendamento', marcar('11:00')),
+      run(a, 'criar_agendamento', marcar('11:00')),
+    ]);
+    expect(resultados.map(codigo).sort()).toEqual(['ok', 'slot_taken']);
+  });
+
+  it('remarca, confirma e cancela; cancelado não volta', async () => {
+    const id = idDe(await run(a, 'criar_agendamento', marcar('14:00')));
+    expect(codigo(await run(a, 'remarcar_agendamento', { agendamentoId: id, data: '2099-01-05', hora: '14:30' }))).toBe('ok');
+    expect((await prisma.appointment.findUnique({ where: { id } }))?.status).toBe('SCHEDULED');
+    expect(codigo(await run(a, 'confirmar_agendamento', { agendamentoId: id }))).toBe('ok');
+    expect(codigo(await run(a, 'cancelar_agendamento', { agendamentoId: id, motivo: 'pediu' }))).toBe('ok');
+    const final = await prisma.appointment.findUnique({ where: { id } });
+    expect([final?.status, final?.cancelReason]).toEqual(['CANCELLED', 'pediu']);
+    expect(codigo(await run(a, 'confirmar_agendamento', { agendamentoId: id }))).toBe('invalid_state');
+  });
+
+  it('assinatura com pendência não grava, mas ainda lê', async () => {
+    const args = { pacienteId: parada.paciente, profissionalId: parada.pro, data: '2099-01-05', hora: '09:00' };
+    expect(codigo(await run(parada, 'criar_agendamento', args))).toBe('subscription_blocked');
+    expect(codigo(await run(parada, 'listar_profissionais', {}))).toBe('ok');
+  });
+
+  it('ferramenta desconhecida não executa nada', async () => {
+    expect(codigo(await run(a, 'apagar_tudo', {}))).toBe('not_found');
+    expect(codigo(await run(a, 'constructor', {}))).toBe('not_found');
+  });
+});
