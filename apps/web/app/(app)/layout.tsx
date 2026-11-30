@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/app-shell';
+import { FlowBanner } from '@/components/flow-banner';
 import { CRM_ONLY_CLINIC_PATHS } from '@/components/module-switcher';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -15,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         if (!clinic && !CRM_ONLY_CLINIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) redirect('/crm');
       }}
     >
+      <FlowBanner />
       {children}
     </AppShell>
   );
