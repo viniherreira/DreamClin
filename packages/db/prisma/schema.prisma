@@ -176,6 +176,11 @@ model Tenant {
 
   // CRM (API oficial, transmissões, robô e automações)
   whatsappCloudAccount WhatsAppCloudAccount?
+
+  // Conector do Flow
+  flowConnection FlowConnection?
+  flowExecutions FlowExecution[]
+  flowApprovals  FlowApproval[]
   messageTemplates     MessageTemplate[]
   broadcasts           Broadcast[]
   broadcastRecipients  BroadcastRecipient[]
@@ -1896,4 +1901,44 @@ model RateLimit {
 
   @@index([resetAt])
   @@map("rate_limits")
+}
+
+// ─── Conector do Flow (agentes de IA) ─────────────────────────────────────────
+
+/// Ligação da clínica com a conta dela no Flow. Sem linha ativa, nada executa.
+model FlowConnection {
+  id         String    @id @default(cuid())
+  tenantId   String    @unique
+  accountId  String    @unique
+  disabledAt DateTime?
+  createdAt  DateTime  @default(now())
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@map("flow_connections")
+}
+
+/// Uma ação do Flow já executada: a mesma `actionId` nunca roda duas vezes.
+model FlowExecution {
+  id        String   @id @default(cuid())
+  tenantId  String
+  actionId  String   @unique
+  response  Json?
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@map("flow_executions")
+}
+
+/// Pedido esperando decisão no Flow, para a faixa no topo.
+model FlowApproval {
+  id         String    @id @default(cuid())
+  tenantId   String
+  approvalId String    @unique
+  expiresAt  DateTime
+  resolvedAt DateTime?
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, resolvedAt, expiresAt])
+  @@map("flow_approvals")
 }
