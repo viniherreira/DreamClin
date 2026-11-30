@@ -44,13 +44,25 @@ async function main() {
   const url = process.env.FLOW_URL?.replace(/\/$/, '');
   const key = process.env.FLOW_CONNECTOR_KEY;
   if (!url || !key) throw new Error('Defina FLOW_URL e FLOW_CONNECTOR_KEY.');
-  const res = await fetch(`${url}/v1/connector/accounts`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: tenant.name, external_ref: tenant.id }),
-  });
-  if (!res.ok) throw new Error(`O Flow recusou: ${res.status} ${await res.text()}`);
-  const account = (await res.json()) as { account_id: string; admin_key: string };
+  const call = (path: string, body?: object) =>
+    fetch(`${url}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body),
+    });
+  const res = await call('/v1/connector/accounts', { name: tenant.name, external_ref: tenant.id });
+  let account: { account_id: string; admin_key: string };
+  const answer = await res.json().catch(() => null);
+  if (res.ok) {
+    account = answer;
+  } else if (res.status === 409 && answer?.error?.account_id) {
+    // A conta nasceu numa tentativa anterior que não chegou a gravar aqui: aproveita.
+    const keys = await call(`/v1/connector/accounts/${answer.error.account_id}/keys`);
+    if (!keys.ok) throw new Error(`O Flow recusou a chave: ${keys.status}`);
+    account = { account_id: answer.error.account_id, admin_key: (await keys.json()).admin_key };
+  } else {
+    throw new Error(`O Flow recusou: ${res.status} ${JSON.stringify(answer)}`);
+  }
   await prisma.flowConnection.create({ data: { tenantId: tenant.id, accountId: account.account_id } });
   await audit('flow.enabled');
   console.log(`Flow ligado para ${tenant.name}. Conta: ${account.account_id}`);

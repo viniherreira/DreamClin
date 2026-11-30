@@ -24,7 +24,7 @@ Mensagem ao paciente, cadastrar paciente, ativação pelo próprio dono, o assis
 
 ## 4. Banco
 
-Três tabelas novas, todas com `tenantId`, usadas por `getTenantClient`, com RLS. O SQL vai em `docs/producao/`, como as outras mudanças.
+Três tabelas novas, todas com `tenantId`, com RLS. O conector lê por `getTenantClient`; as exceções, com `tenantId` explícito, são as transações e a busca da `actionId`, que precisa enxergar a de outra clínica para recusá-la. O SQL vai em `docs/producao/`, como as outras mudanças.
 
 | Tabela | Campos | Para quê |
 | --- | --- | --- |

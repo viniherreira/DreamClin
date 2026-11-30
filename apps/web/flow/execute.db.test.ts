@@ -154,6 +154,32 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
     expect(codigo(await run(parada, 'listar_profissionais', {}))).toBe('ok');
   });
 
+  it('remarca agendamento antigo sem unidade numa clínica com duas unidades', async () => {
+    await run(a, 'listar_profissionais', {}); // garante a unidade principal
+    const principal = await prisma.clinicUnit.findFirst({ where: { tenantId: a.id } });
+    await prisma.clinicUnit.create({ data: { tenantId: a.id, name: 'Filial', order: 1 } });
+    const antigo = await prisma.appointment.create({
+      data: {
+        tenantId: a.id,
+        patientId: a.paciente,
+        professionalId: a.pro,
+        unitId: null,
+        startTime: new Date('2099-01-05T16:00:00Z'),
+        endTime: new Date('2099-01-05T16:30:00Z'),
+      },
+    });
+    const r = await run(a, 'remarcar_agendamento', { agendamentoId: antigo.id, data: '2099-01-05', hora: '16:30' });
+    expect([codigo(r), principal !== null]).toEqual(['ok', true]);
+  });
+
+  it('clínica sem o módulo da agenda não lê nem grava', async () => {
+    await prisma.subscription.update({ where: { tenantId: b.id }, data: { clinicEnabled: false, crmEnabled: true } });
+    expect(codigo(await run(b, 'listar_profissionais', {}))).toBe('not_enabled');
+    const args = { pacienteId: b.paciente, profissionalId: b.pro, data: '2099-01-05', hora: '09:00' };
+    expect(codigo(await run(b, 'criar_agendamento', args))).toBe('not_enabled');
+    expect(await prisma.appointment.count({ where: { tenantId: b.id } })).toBe(0);
+  });
+
   it('ferramenta desconhecida não executa nada', async () => {
     expect(codigo(await run(a, 'apagar_tudo', {}))).toBe('not_found');
     expect(codigo(await run(a, 'constructor', {}))).toBe('not_found');

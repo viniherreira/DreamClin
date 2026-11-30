@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { prisma } from '@clinicaiq/db';
+import { getTenantClient } from '@clinicaiq/db';
 import { tenantOf } from './http';
 
 /**
@@ -13,19 +13,20 @@ export async function receive(event: Record<string, unknown>): Promise<void> {
   const tenantId = await tenantOf(data.external_ref);
   if (!tenantId || typeof approvalId !== 'string') return;
 
+  const db = getTenantClient(tenantId);
   if (event.type === 'approval.requested') {
     const expiresAt = new Date(String(data.expires_at));
     if (Number.isNaN(expiresAt.getTime())) return;
     // Se já existe (repetido ou já resolvido), fica como está.
-    await prisma.flowApproval.createMany({ data: [{ tenantId, approvalId, expiresAt }], skipDuplicates: true });
+    await db.flowApproval.createMany({ data: [{ tenantId, approvalId, expiresAt }], skipDuplicates: true });
   } else if (event.type === 'approval.resolved') {
     const resolvedAt = new Date();
-    await prisma.flowApproval.createMany({
+    await db.flowApproval.createMany({
       data: [{ tenantId, approvalId, expiresAt: resolvedAt, resolvedAt }],
       skipDuplicates: true,
     });
-    await prisma.flowApproval.updateMany({
-      where: { tenantId, approvalId, resolvedAt: null },
+    await db.flowApproval.updateMany({
+      where: { approvalId, resolvedAt: null },
       data: { resolvedAt },
     });
   }

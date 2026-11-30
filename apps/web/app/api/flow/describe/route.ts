@@ -10,5 +10,6 @@ export async function POST(request: Request) {
   const payload = json(checked.body);
   const tenantId = await tenantOf(payload?.external_ref);
   if (!payload || !tenantId || typeof payload.tool !== 'string') return Response.json({ ok: false });
-  return Response.json({ ok: true, lines: await describe(tenantId, payload.tool, (payload.args ?? {}) as Args) });
+  const lines = await describe(tenantId, payload.tool, (payload.args ?? {}) as Args);
+  return Response.json(lines ? { ok: true, lines } : { ok: false });
 }

@@ -1,7 +1,7 @@
 import 'server-only';
 
-/** Leituras do conector. Tudo pelo `tenantId` da ligação; nada de telefone, CPF ou prontuário. */
-import { prisma } from '@clinicaiq/db';
+/** Leituras do conector. Tudo pelo cliente do tenant da ligação; nada de telefone, CPF ou prontuário. */
+import { getTenantClient, prisma } from '@clinicaiq/db';
 import { readAgendaRules } from '@/lib/agenda-rules';
 import { clinicNow, freeSlots } from '@/lib/availability';
 import { wallClockTime } from '@/lib/tz';
@@ -44,11 +44,11 @@ export function wallNow(): Date {
 }
 
 export const professionalOf = (tenantId: string, id: string) =>
-  prisma.professional.findFirst({ where: { id, tenantId, active: true }, select: { id: true } });
+  getTenantClient(tenantId).professional.findFirst({ where: { id, active: true }, select: { id: true } });
 
 export const procedureOf = (tenantId: string, id: string) =>
-  prisma.procedure.findFirst({
-    where: { id, tenantId, active: true, deletedAt: null },
+  getTenantClient(tenantId).procedure.findFirst({
+    where: { id, active: true, deletedAt: null },
     select: { id: true, durationMinutes: true },
   });
 
@@ -59,8 +59,8 @@ export async function agendaRulesOf(tenantId: string) {
 
 async function listarProfissionais(tenantId: string): Promise<Result> {
   const [profissionais, unidades] = await Promise.all([
-    prisma.professional.findMany({
-      where: { tenantId, active: true },
+    getTenantClient(tenantId).professional.findMany({
+      where: { active: true },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
       take: 100,
@@ -80,9 +80,8 @@ async function buscarPaciente(tenantId: string, args: Args): Promise<Result> {
   // Mesma busca por palavras da agenda.
   const words = (args.nome ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 6);
   if (words.join('').length < 3) return fail('not_found', 'informe pelo menos 3 letras');
-  const pacientes = await prisma.patient.findMany({
+  const pacientes = await getTenantClient(tenantId).patient.findMany({
     where: {
-      tenantId,
       deletedAt: null,
       active: true,
       AND: words.map((w) => ({ name: { contains: w, mode: 'insensitive' as const } })),
@@ -114,15 +113,16 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
   if (args.data! < agora.date) return { ok: true, data: { horarios: [], duracaoMinutos: duracao } };
 
   const fim = new Date(dia.getTime() + 24 * 60 * 60_000);
-  const window = { tenantId, professionalId: pro.id, startTime: { lt: fim }, endTime: { gt: dia } };
+  const db = getTenantClient(tenantId);
+  const window = { professionalId: pro.id, startTime: { lt: fim }, endTime: { gt: dia } };
   const [day, appts, blocks] = await Promise.all([
     workingDay(tenantId, pro.id, dia, onde),
     // Mesmo critério de ocupado da conferência: o que se oferece é o que se aceita.
-    prisma.appointment.findMany({
+    db.appointment.findMany({
       where: { ...window, status: { notIn: ['CANCELLED', 'MISSED'] } },
       select: { startTime: true, endTime: true },
     }),
-    prisma.blockedSlot.findMany({ where: window, select: { startTime: true, endTime: true } }),
+    db.blockedSlot.findMany({ where: window, select: { startTime: true, endTime: true } }),
   ]);
   const minutes = (d: Date) => Math.min(1440, Math.max(0, Math.round((d.getTime() - dia.getTime()) / 60_000)));
   const horarios = freeSlots({
@@ -136,9 +136,8 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
 }
 
 async function agendamentosDoPaciente(tenantId: string, args: Args): Promise<Result> {
-  const agendamentos = await prisma.appointment.findMany({
+  const agendamentos = await getTenantClient(tenantId).appointment.findMany({
     where: {
-      tenantId,
       patientId: args.pacienteId ?? '',
       patient: { tenantId, deletedAt: null },
       startTime: { gt: wallNow() },

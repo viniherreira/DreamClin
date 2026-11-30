@@ -4,7 +4,7 @@ import 'server-only';
  * O que um pedido quer dizer, lido na hora para quem vai aprovar. É a única
  * saída de nome de paciente para o Flow, que não a grava.
  */
-import { prisma } from '@clinicaiq/db';
+import { getTenantClient } from '@clinicaiq/db';
 import { wallClockTime, wallDateBR } from '@/lib/tz';
 import { wallDate } from './dates';
 import type { Args } from './tools';
@@ -21,13 +21,15 @@ const asked = (args: Args) => {
   return d ? when(d) : 'data inválida';
 };
 
-export async function describe(tenantId: string, tool: string, args: Args): Promise<Line[]> {
+/** `null` para o que não tem descrição (consultas e ferramentas desconhecidas). */
+export async function describe(tenantId: string, tool: string, args: Args): Promise<Line[] | null> {
+  const db = getTenantClient(tenantId);
   if (tool === 'criar_agendamento') {
     const [paciente, profissional, procedimento] = await Promise.all([
-      prisma.patient.findFirst({ where: { id: args.pacienteId ?? '', tenantId }, select: { name: true } }),
-      prisma.professional.findFirst({ where: { id: args.profissionalId ?? '', tenantId }, select: { name: true } }),
+      db.patient.findFirst({ where: { id: args.pacienteId ?? '' }, select: { name: true } }),
+      db.professional.findFirst({ where: { id: args.profissionalId ?? '' }, select: { name: true } }),
       args.procedimentoId
-        ? prisma.procedure.findFirst({ where: { id: args.procedimentoId, tenantId }, select: { name: true } })
+        ? db.procedure.findFirst({ where: { id: args.procedimentoId }, select: { name: true } })
         : null,
     ]);
     return [
@@ -38,9 +40,9 @@ export async function describe(tenantId: string, tool: string, args: Args): Prom
     ];
   }
 
-  if (!args.agendamentoId) return [];
-  const a = await prisma.appointment.findFirst({
-    where: { id: args.agendamentoId, tenantId },
+  if (!['remarcar_agendamento', 'confirmar_agendamento', 'cancelar_agendamento'].includes(tool)) return null;
+  const a = await db.appointment.findFirst({
+    where: { id: args.agendamentoId ?? '' },
     select: { startTime: true, patient: { select: { name: true } }, professional: { select: { name: true } } },
   });
   if (!a) return [{ label: 'Agendamento', value: MISSING }];

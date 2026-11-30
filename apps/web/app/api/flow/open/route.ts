@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@clinicaiq/db';
+import { getTenantClient } from '@clinicaiq/db';
 import { activeLink, canSeeRequests, panelLink } from '@/flow/panel';
 import { flowConfig } from '@/flow/config';
 import { currentAccess } from '@/lib/guard';
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (!access || !canSeeRequests(access.role)) return text('Sem acesso.', 403);
   const [link, user] = await Promise.all([
     activeLink(access.tenantId),
-    prisma.user.findFirst({ where: { id: access.userId, tenantId: access.tenantId }, select: { name: true } }),
+    getTenantClient(access.tenantId).user.findFirst({ where: { id: access.userId }, select: { name: true } }),
   ]);
   if (!link) return text('Esta clínica não está ligada ao Flow.', 404);
   const url = await panelLink(link.accountId, { ref: access.userId, name: user?.name || 'Equipe' });

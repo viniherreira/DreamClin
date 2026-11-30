@@ -127,6 +127,8 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: rotas (banco)', as
       lines: [{ label: 'Agendamento', value: 'não encontrado' }],
     });
     expect(await ask('cancelar_agendamento', { agendamentoId: appt.id }, 'outra')).toEqual({ ok: false });
+    // Só as ações têm descrição.
+    expect(await ask('horarios_livres', { profissionalId: pro.id, data: '2099-01-05' })).toEqual({ ok: false });
   });
 
   it('o link do painel leva a pessoa e usa a chave de conector', async () => {

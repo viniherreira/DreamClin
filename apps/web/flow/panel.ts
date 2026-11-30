@@ -1,7 +1,7 @@
 import 'server-only';
 
 /** A faixa de pedidos e o link do painel do Flow. Só proprietário e administrador. */
-import { prisma } from '@clinicaiq/db';
+import { getTenantClient, prisma } from '@clinicaiq/db';
 import type { Role } from '@/lib/permissions';
 import { flowConfig } from './config';
 
@@ -13,7 +13,7 @@ export const activeLink = (tenantId: string) =>
 export async function pendingFor(tenantId: string, role: Role): Promise<number> {
   if (!flowConfig() || !canSeeRequests(role)) return 0;
   if (!(await activeLink(tenantId))) return 0;
-  return prisma.flowApproval.count({ where: { tenantId, resolvedAt: null, expiresAt: { gt: new Date() } } });
+  return getTenantClient(tenantId).flowApproval.count({ where: { resolvedAt: null, expiresAt: { gt: new Date() } } });
 }
 
 export async function panelLink(accountId: string, person: { ref: string; name: string }): Promise<string | null> {

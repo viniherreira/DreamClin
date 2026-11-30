@@ -8,12 +8,17 @@ import 'server-only';
  * Dentro da transação, só `tx`: com `connection_limit=1`, comum em serverless,
  * uma consulta fora dela espera a própria transação. Por isso o expediente e a
  * unidade são lidos antes.
+ *
+ * Fora da transação os dados vêm do cliente do tenant. Dentro dela o `prisma` é
+ * o cru, e cada consulta leva o `tenantId`.
  */
-import { prisma, type AppointmentStatus, type Prisma } from '@clinicaiq/db';
+import { getTenantClient, prisma, type AppointmentStatus, type Prisma } from '@clinicaiq/db';
 import { notifyCrm, appointmentStatusEvent, type ClinicEvent } from '@/crm/notify';
-import { writeBlocked } from '@/lib/access';
+import { getTenantModules, writeBlocked } from '@/lib/access';
 import { findBlocked, findConflict } from '@/lib/agenda-booking';
 import { timeToMin, type DaySchedule } from '@/lib/schedule';
+import { mainUnit } from '@/lib/unit-rules';
+import { listUnits } from '@/lib/units';
 import { wallDate } from './dates';
 import {
   agendaRulesOf,
@@ -83,8 +88,8 @@ async function criar(tenantId: string, args: Args): Promise<Result | Run> {
   const onde = await unitFor(tenantId, args.unidadeId);
   if (!onde) return fail('unit_required', 'informe a unidade');
   const [paciente, pro, proc, rules] = await Promise.all([
-    prisma.patient.findFirst({
-      where: { id: args.pacienteId ?? '', tenantId, active: true, deletedAt: null },
+    getTenantClient(tenantId).patient.findFirst({
+      where: { id: args.pacienteId ?? '', active: true, deletedAt: null },
       select: { id: true },
     }),
     professionalOf(tenantId, args.profissionalId ?? ''),
@@ -117,7 +122,7 @@ async function criar(tenantId: string, args: Args): Promise<Result | Run> {
   };
 }
 
-const find = (tenantId: string, id: string) => prisma.appointment.findFirst({ where: { id, tenantId } });
+const find = (tenantId: string, id: string) => getTenantClient(tenantId).appointment.findFirst({ where: { id } });
 
 /** Por que este agendamento não pode ser mexido, ou nulo. */
 function closed(appointment: { status: AppointmentStatus; startTime: Date }): Result | null {
@@ -133,7 +138,8 @@ async function remarcar(tenantId: string, args: Args): Promise<Result | Run> {
   if (!atual) return fail('not_found', 'agendamento não encontrado');
   const refused = closed(atual);
   if (refused) return refused;
-  const onde = await unitFor(tenantId, atual.unitId ?? undefined);
+  // Agendamento antigo sem unidade é da principal, como na agenda.
+  const onde = await unitFor(tenantId, atual.unitId ?? mainUnit(await listUnits(tenantId))?.id);
   if (!onde) return fail('unit_required', 'a unidade do agendamento não está ativa');
   const end = new Date(start.getTime() + (atual.endTime.getTime() - atual.startTime.getTime()));
   const day = await workingDay(tenantId, atual.professionalId, start, onde);
@@ -188,10 +194,13 @@ const stored = (tenantId: string, row: { tenantId: string; response: unknown }):
 
 export async function execute(tenantId: string, tool: string, args: Args, actionId: string): Promise<Result> {
   // `hasOwn`: "constructor" e afins não são ferramentas.
+  // Clínica sem o módulo da agenda não tem agenda: a tela também a esconde.
+  if (!(await getTenantModules(tenantId)).clinic) return fail('not_enabled', 'a agenda não faz parte do plano');
   if (Object.hasOwn(READS, tool)) return READS[tool](tenantId, args);
   if (!Object.hasOwn(ACTIONS, tool)) return fail('not_found', 'ferramenta desconhecida');
 
   // Repetição de algo já feito responde igual, mesmo que a agenda tenha mudado.
+  // Sem filtro de tenant de propósito: a ação de outra clínica tem de ser recusada, não refeita.
   const done = await prisma.flowExecution.findUnique({ where: { actionId } });
   if (done) return stored(tenantId, done);
   if (await writeBlocked(tenantId)) return fail('subscription_blocked', 'assinatura com pendência');
