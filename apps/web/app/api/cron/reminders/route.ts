@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { apagarAntigas } from '@/assistente/historico';
 import { runFinanceRoutine } from '@/fin/routine';
 import { prisma } from '@clinicaiq/db';
 import { bearerMatches } from '@/lib/bearer';
@@ -46,6 +47,9 @@ export async function GET(req: Request) {
   } catch {
     subscriptions = { error: 'falhou' };
   }
+
+  // Conversas do assistente paradas há mais de 30 dias.
+  await apagarAntigas(new Date()).catch(() => 0);
 
   // Textos da agenda em análise na Meta: pergunta antes de mandar, para o que
   // foi aprovado desde ontem já sair hoje (o webhook também avisa, mas pode falhar).

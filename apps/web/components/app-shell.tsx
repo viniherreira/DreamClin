@@ -1,7 +1,9 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { prisma } from '@clinicaiq/db';
+import { assistenteDa } from '@/assistente/acesso';
 import { AppSidebar } from '@/components/app-sidebar';
+import { AssistentePainel } from '@/components/assistente/assistente-painel';
 import { financeEnabled } from '@/fin/flag';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { AppHeader } from '@/components/app-header';
@@ -75,6 +77,12 @@ export async function AppShell({
   const entraNoCrm = modules.crm && seat && can(role, 'crm');
   // Cada plano vê só o que comprou (ver planScreens).
   const { showSwitcher, shownSpace } = planScreens({ clinic: modules.clinic, crm: modules.crm, entraNoCrm, space });
+
+  // Painel do assistente. Falha em silêncio: nunca derruba a tela.
+  const assistente =
+    shownSpace === 'clinic' && me
+      ? Boolean(await assistenteDa(tenant.id).catch(() => null))
+      : false;
 
   // Item "Agentes" no menu. Falha em silêncio: o menu nunca derruba a tela.
   const agentes =
@@ -151,6 +159,7 @@ export async function AppShell({
         <main id="main-content" className="flex-1 overflow-auto bg-canvas">
           {children}
         </main>
+        {assistente && <AssistentePainel />}
       </div>
     </div>
   );

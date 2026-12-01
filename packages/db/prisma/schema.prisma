@@ -169,6 +169,8 @@ model Tenant {
   whatsappCloudAccount WhatsAppCloudAccount?
 
   // Conector do Flow
+  assistantConversations AssistantConversation[]
+  assistantMessages      AssistantMessage[]
   flowConnection FlowConnection?
   flowExecutions FlowExecution[]
   flowApprovals  FlowApproval[]
@@ -291,6 +293,7 @@ model User {
   assignedConversations Conversation[] @relation("ConversationAssignee")
   cashSessions          CashSession[]
 
+  assistantConversations AssistantConversation[]
   @@index([tenantId])
   @@index([tenantId, deactivatedAt])
   @@map("users")
@@ -1596,6 +1599,9 @@ model Subscription {
   plan    Plan     @relation(fields: [tier], references: [tier])
   charges Charge[]
 
+  /// Liberação do assistente por clínica, antes de existir o plano com IA.
+  assistantEnabled Boolean @default(false)
+
   @@index([status, currentPeriodEnd])
   @@map("subscriptions")
 }
@@ -2499,9 +2505,57 @@ model FlowConnection {
   accountId  String    @unique
   disabledAt DateTime?
   createdAt  DateTime  @default(now())
+  /// Chave do agente do assistente (só leitura), cifrada com a chave da clínica.
+  assistantKeyEncrypted String?
   tenant     Tenant    @relation(fields: [tenantId], references: [id])
 
   @@map("flow_connections")
+}
+
+// ─── Assistente da equipe ─────────────────────────────────────────────────────
+
+/// Conversa de uma pessoa com o assistente. Título e mensagens cifrados; apagada
+/// 30 dias depois da última mensagem.
+model AssistantConversation {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id])
+  user     User               @relation(fields: [userId], references: [id])
+  messages AssistantMessage[]
+
+  @@index([tenantId, userId, updatedAt(sort: Desc)])
+  @@index([updatedAt])
+  @@map("assistant_conversations")
+}
+
+model AssistantMessage {
+  id             String   @id @default(cuid())
+  tenantId       String
+  conversationId String
+  seq            Int
+  role           String
+  /// `encrypt(JSON.stringify(mensagem))`.
+  content        String
+  /// Nomes das ferramentas chamadas (sem os dados).
+  tools           String[] @default([])
+  /// Para medir o custo por conversa.
+  model           String?
+  inputTokens     Int      @default(0)
+  cacheReadTokens Int      @default(0)
+  outputTokens    Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id])
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
+  @@index([tenantId])
+  @@map("assistant_messages")
 }
 
 /// Uma ação do Flow já executada: a mesma `actionId` nunca roda duas vezes.
