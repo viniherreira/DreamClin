@@ -142,6 +142,21 @@ async function livresNoDia(
   });
 }
 
+const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const emMinutos = (hora: string) => Number(hora.slice(0, 2)) * 60 + Number(hora.slice(3));
+const emHora = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/** Inícios seguidos viram uma faixa: "08:00 às 12:00" é o tempo livre, até o fim do último. */
+function faixas(inicios: string[], duracao: number): string[] {
+  const juntas: [number, number][] = [];
+  for (const m of inicios.map(emMinutos)) {
+    const ultima = juntas.at(-1);
+    if (ultima && ultima[1] === m) ultima[1] = m + duracao;
+    else juntas.push([m, m + duracao]);
+  }
+  return juntas.map(([de, ate]) => `${emHora(de)} às ${emHora(ate)}`);
+}
+
 async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
   const inicio = wallDate(args.data ?? '');
   const fim = args.ate ? wallDate(args.ate) : inicio;
@@ -167,7 +182,7 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
 
   const datas: string[] = [];
   for (let t = inicio.getTime(); t <= fim.getTime(); t += DIA_MS) datas.push(new Date(t).toISOString().slice(0, 10));
-  const dias: { data: string; profissional: string; profissionalId: string; horarios: string[] }[] = [];
+  const dias: { data: string; profissionalId: string; profissional: string; horarios: string[] }[] = [];
   const feriados: string[] = [];
   for (const data of datas) {
     if (await isHoliday(tenantId, data, rules)) {
@@ -185,7 +200,13 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
     const aviso = feriados.length ? { aviso: 'feriado: a clínica não marca nesse dia' } : {};
     return { ok: true, data: { horarios: dias[0]?.horarios ?? [], duracaoMinutos: duracao, ...aviso } };
   }
-  return { ok: true, data: { dias, duracaoMinutos: duracao, ...(feriados.length ? { feriados } : {}) } };
+  const emFaixas = dias.map(({ horarios, data, ...d }) => ({
+    data,
+    diaDaSemana: SEMANA[wallDate(data)!.getUTCDay()],
+    ...d,
+    livre: faixas(horarios, duracao),
+  }));
+  return { ok: true, data: { dias: emFaixas, duracaoMinutos: duracao, ...(feriados.length ? { feriados } : {}) } };
 }
 
 async function agendamentosDoPaciente(tenantId: string, args: Args): Promise<Result> {

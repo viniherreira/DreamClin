@@ -283,7 +283,7 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
     await prisma.professionalSchedule.create({
       data: { professionalId: segundo.id, dayOfWeek: 2, startTime: '09:00', endTime: '10:00' },
     });
-    type Dias = { dias: { data: string; profissional: string; horarios: string[] }[]; duracaoMinutos: number };
+    type Dias = { dias: { data: string; diaDaSemana: string; profissional: string; livre: string[] }[]; duracaoMinutos: number };
     const pedir = async (args: Record<string, string>) => {
       const r = await run(clinicaH, 'horarios_livres', args);
       if (!r.ok) throw new Error(r.error.code);
@@ -296,7 +296,9 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
       ['2099-03-02', 'Dra horas'],
       ['2099-03-03', 'Dr Segundo'],
     ]);
-    expect(semana.dias[1].horarios).toEqual(['09:00', '09:30']);
+    // Faixas, não uma lista de horários: o modelo resumia mal as listas longas.
+    expect(semana.dias[1]).toMatchObject({ diaDaSemana: 'terça', livre: ['09:00 às 10:00'] });
+    expect(semana.dias[0].livre).toEqual(['08:00 às 12:00', '13:00 às 18:00']);
 
     const so = await pedir({ data: '2099-03-02', ate: '2099-03-08', profissionalId: segundo.id });
     expect(so.dias.map((d) => d.data)).toEqual(['2099-03-03']);

@@ -53,7 +53,7 @@ Datas e horas são **de parede**, como o banco já guarda (`lib/tz.ts`): "14:00"
 | `listar_procedimentos` | leitura | — | `id`, nome, duração em minutos |
 | `agenda_do_dia` | leitura | `data`, `profissionalId?` | até 100 de `id`, hora, fim, paciente (`id`, nome), profissional, procedimento, unidade, situação; sem cancelados |
 | `buscar_paciente` | leitura | `nome` (mínimo 3 letras) | até 10 de `id`, nome, número |
-| `horarios_livres` | leitura | `data`, `ate?` (até 7 dias), `profissionalId?`, `procedimentoId?`, `unidadeId?` | um dia e um profissional: horários "HH:mm"; senão, por dia e profissional |
+| `horarios_livres` | leitura | `data`, `ate?` (até 7 dias), `profissionalId?`, `procedimentoId?`, `unidadeId?` | um dia e um profissional: horários "HH:mm"; senão, por dia e profissional, em faixas livres |
 | `agendamentos_do_paciente` | leitura | `pacienteId` | futuros: `id`, data, hora, profissional, situação |
 | `criar_agendamento` | ação | `pacienteId`, `profissionalId`, `data`, `hora`, `procedimentoId?`, `unidadeId?` | `id` |
 | `remarcar_agendamento` | ação | `agendamentoId`, `data`, `hora` | `id` |
