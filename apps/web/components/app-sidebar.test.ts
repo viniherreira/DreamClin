@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeHref, navFor, CLINIC_NAV, CRM_NAV } from './app-sidebar';
+import { activeHref, navFor, withAgentes, CLINIC_NAV, CRM_NAV } from './app-sidebar';
 import { clinicHomeFor } from './module-switcher';
 
 /**
@@ -123,5 +123,15 @@ describe('clínica só com o CRM', () => {
     expect(navFor('OWNER', 'crm', true).map((i) => i.href)).toEqual(navFor('OWNER', 'crm').map((i) => i.href));
     expect(clinicHomeFor(true)).toBe('/configuracoes');
     expect(clinicHomeFor(false)).toBe('/dashboard');
+  });
+});
+
+describe('central de agentes no menu', () => {
+  it('só entra quando está disponível, no grupo de atendimento', () => {
+    const menu = navFor('OWNER');
+    expect(withAgentes(menu, false)).toEqual(menu);
+    const com = withAgentes(menu, true);
+    expect(com.find((i) => i.href === '/agentes')).toMatchObject({ label: 'Agentes', group: 'Atendimento' });
+    expect(activeHref(com, '/agentes')).toBe('/agentes');
   });
 });

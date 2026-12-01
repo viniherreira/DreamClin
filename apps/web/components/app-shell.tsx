@@ -6,9 +6,10 @@ import { AppHeader } from '@/components/app-header';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 import type { Space } from '@/components/module-switcher';
 import { getTenantAccess, getTenantModules } from '@/lib/access';
-import { can } from '@/lib/permissions';
+import { can, type Role } from '@/lib/permissions';
 import { effectiveRights } from '@/lib/crm-rights';
 import { conversationScope } from '@/crm/scope-rules';
+import { contaDaCentral } from '@/flow/acesso';
 import { getUnitContext } from '@/lib/units';
 
 /** Os mesmos rótulos da tela de Equipe — o perfil precisa se chamar igual nos
@@ -66,6 +67,12 @@ export async function AppShell({
   guard?.({ role, crm: modules.crm, seat, clinic: modules.clinic });
   const crmOnly = !modules.clinic;
 
+  // Item "Agentes" no menu. Falha em silêncio: o menu nunca derruba a tela.
+  const agentes =
+    space === 'clinic' && me
+      ? Boolean(await contaDaCentral(tenant.id, me.role as Role).catch(() => null))
+      : false;
+
   // O seletor só aparece para quem consegue entrar no CRM.
   const showSwitcher = modules.crm && seat && can(role, 'crm');
   // O quadro de permissões manda (o cargo é só o ponto de partida dele).
@@ -108,6 +115,7 @@ export async function AppShell({
         counts={{ '/crm/conversas': unread }}
         crmOnly={crmOnly}
         crmManager={crmManager}
+        agentes={agentes}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader
@@ -123,6 +131,7 @@ export async function AppShell({
           units={units}
           crmOnly={crmOnly}
           crmManager={crmManager}
+          agentes={agentes}
           crmAvailable={space === 'crm' && showSwitcher ? (me?.crmAvailable ?? true) : undefined}
         />
         <SubscriptionBanner access={access} />
