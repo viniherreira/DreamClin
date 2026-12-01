@@ -77,7 +77,7 @@ Cada execução cria um agente novo e deixa um agendamento esperando a decisão 
 ## 6. O que conferir
 
 1. Entre no DreamClin como proprietário ou administrador. No topo da gestão aparece "1 pedido esperando sua decisão" (recarregue a página se ela já estava aberta).
-2. **Ver pedidos** abre o painel do Flow em outra aba, já identificado.
+2. **Ver pedidos** abre o painel do Flow em outra aba, já identificado. Use um navegador comum: um navegador embutido que não abre abas transforma o envio em GET e mostra o erro 405.
 3. O pedido mostra Paciente, Profissional, Quando e Motivo.
 4. Aprove. O agendamento aparece cancelado na agenda e a faixa some ao recarregar.
 5. Entre como recepção ou profissional: a faixa não aparece.
