@@ -136,6 +136,15 @@ describe.skipIf(!process.env.DATABASE_URL)('central de agentes (banco)', async (
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('pedido malformado do navegador não vira decisão', async () => {
+    const fetch = ligado();
+    como(a, 'OWNER');
+    expect(await decidir(apr, 'talvez' as never, '')).toMatchObject({ ok: false });
+    expect(await decidir(apr, 'approve', 42 as never)).toMatchObject({ ok: false });
+    expect(await mudarAgente(`agt_${'d'.repeat(32)}`, 'apagar' as never)).toMatchObject({ ok: false });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('recusa do Flow volta em português', async () => {
     ligado(409, { error: { code: 'approval_not_pending', message: 'x' } });
     como(a, 'OWNER');

@@ -15,10 +15,13 @@ const falha = (error: unknown): Resposta => {
   return { ok: false, erro: erroDoFlow(error instanceof FlowRecusou ? error.code : undefined) };
 };
 
-/** Cada action confere de novo quem é, o cargo e a clínica. */
+const INVALIDO: Resposta = { ok: false, erro: 'Pedido inválido.' };
+
+/** Cada action confere de novo quem é, o cargo, a clínica e o que veio do navegador. */
 export async function decidir(approvalId: string, decisao: 'approve' | 'reject', recado: string): Promise<Resposta> {
   const access = await centralAccess();
   if (!access) return SEM_ACESSO;
+  if ((decisao !== 'approve' && decisao !== 'reject') || typeof recado !== 'string') return INVALIDO;
   try {
     await decide(access.accountId, approvalId, decisao, access.person, recado.trim() || undefined);
   } catch (error) {
@@ -37,8 +40,9 @@ export async function decidir(approvalId: string, decisao: 'approve' | 'reject',
 export async function mudarAgente(agentId: string, status: 'active' | 'disabled'): Promise<Resposta> {
   const access = await centralAccess();
   if (!access) return SEM_ACESSO;
+  if (status !== 'active' && status !== 'disabled') return INVALIDO;
   try {
-    await setAgentStatus(access.accountId, agentId, status === 'active' ? 'active' : 'disabled', access.person);
+    await setAgentStatus(access.accountId, agentId, status, access.person);
   } catch (error) {
     return falha(error);
   }

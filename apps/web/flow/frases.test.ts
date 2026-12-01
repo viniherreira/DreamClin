@@ -102,28 +102,42 @@ describe('resumo do pedido', () => {
 });
 
 describe('permissões do agente', () => {
-  it('separa em três grupos, e o que não tem regra não pode', () => {
-    const agente = {
-      id: 'agt_1',
-      name: 'A',
-      status: 'active' as const,
-      rules: [
-        { tool: 'dreamclin.agenda_do_dia', mode: 'allow' },
-        { tool: 'dreamclin.cancelar_agendamento', mode: 'approval' },
-        { tool: 'dreamclin.criar_agendamento', mode: 'deny' },
-      ],
-    };
-    const r = permissoes(agente, [
-      { name: 'dreamclin.agenda_do_dia', description: 'Quem tem horário num dia, sem os cancelados.' },
-      { name: 'dreamclin.cancelar_agendamento', description: 'Cancelar um agendamento.' },
-      { name: 'dreamclin.criar_agendamento', description: 'Marcar um horário.' },
-      { name: 'dreamclin.remarcar_agendamento', description: 'Mudar o horário de um agendamento.' },
-    ]);
+  const ferramenta = (nome: string, kind: string) => ({ name: `dreamclin.${nome}`, kind, description: `Descrição de ${nome}.` });
+  const ferramentas = [
+    ferramenta('agenda_do_dia', 'read'),
+    ferramenta('buscar_paciente', 'read'),
+    ferramenta('criar_agendamento', 'action'),
+    ferramenta('remarcar_agendamento', 'action'),
+    ferramenta('cancelar_agendamento', 'action'),
+    ferramenta('nova_acao', 'action'),
+  ];
+  const agente = (rules: [string, string][]) => ({
+    id: 'agt_1',
+    name: 'A',
+    status: 'active' as const,
+    rules: rules.map(([nome, mode]) => ({ tool: `dreamclin.${nome}`, mode })),
+  });
+
+  it('em rótulos curtos, nos três grupos, e o que não tem regra não pode', () => {
+    const r = permissoes(
+      agente([
+        ['agenda_do_dia', 'allow'],
+        ['buscar_paciente', 'allow'],
+        ['cancelar_agendamento', 'approval'],
+        ['criar_agendamento', 'deny'],
+      ]),
+      ferramentas,
+    );
     expect(r).toEqual({
-      sozinho: ['Quem tem horário num dia, sem os cancelados'],
-      aprovacao: ['Cancelar um agendamento'],
-      naoPode: ['Marcar um horário', 'Mudar o horário de um agendamento'],
+      sozinho: ['Consultar agenda e pacientes'],
+      aprovacao: ['Cancelar'],
+      naoPode: ['Marcar', 'Remarcar', 'Descrição de nova_acao'],
     });
+  });
+
+  it('consultas liberadas só em parte aparecem como parte', () => {
+    const r = permissoes(agente([['agenda_do_dia', 'allow']]), ferramentas.slice(0, 2));
+    expect(r).toEqual({ sozinho: ['Parte das consultas (1 de 2)'], aprovacao: [], naoPode: ['Parte das consultas (1 de 2)'] });
   });
 });
 

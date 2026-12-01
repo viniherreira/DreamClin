@@ -76,11 +76,16 @@ Cada execução cria um agente novo e deixa um agendamento esperando a decisão 
 
 ## 6. O que conferir
 
-1. Entre no DreamClin como proprietário ou administrador. No topo da gestão aparece "1 pedido esperando sua decisão" (recarregue a página se ela já estava aberta).
-2. **Ver pedidos** abre o painel do Flow em outra aba, já identificado. Use um navegador comum: um navegador embutido que não abre abas transforma o envio em GET e mostra o erro 405.
-3. O pedido mostra Paciente, Profissional, Quando e Motivo.
-4. Aprove. O agendamento aparece cancelado na agenda e a faixa some ao recarregar.
-5. Entre como recepção ou profissional: a faixa não aparece.
+1. Entre no DreamClin como proprietário ou administrador. No topo da gestão aparece "1 pedido esperando sua decisão" (recarregue a página se ela já estava aberta), e o menu tem **Agentes**.
+2. **Ver pedidos** abre a central em `/agentes`.
+3. Em **Pedidos**, aprove ou recuse; o pedido some e a agenda reflete a decisão.
+4. Em **Atividade**, cada ação aparece em uma frase, com o resultado.
+5. Em **Agentes**, pause um agente e reative.
+6. **Ajustar regras e criar agentes no Flow** abre o painel em outra aba. Use um navegador comum: um navegador embutido que não abre abas transforma o envio em GET e mostra o erro 405.
+7. Entre como recepção ou profissional: não há faixa nem menu, e `/agentes` não existe.
+8. Pare o Flow: a central avisa que não conseguiu falar com ele e o resto do sistema segue.
+
+A central precisa de um Flow com as rotas `/v1/connector/accounts/{id}/approvals`, `/actions` e `/agents`.
 
 Se a faixa não aparecer, confira se o aviso chegou:
 

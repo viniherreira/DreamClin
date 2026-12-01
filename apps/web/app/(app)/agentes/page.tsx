@@ -34,11 +34,17 @@ const instante = (iso: string) =>
     .format(new Date(iso))
     .replace(', ', ' ');
 
-async function conteudo(aba: Aba, tenantId: string, accountId: string, depois?: string) {
+/** O corpo da aba. Em Pedidos, diz também quantos há: a lista do Flow é a verdade. */
+async function conteudo(
+  aba: Aba,
+  tenantId: string,
+  accountId: string,
+  depois?: string,
+): Promise<{ corpo: React.ReactNode; pedidos?: number }> {
   if (aba === 'atividade') {
     const { data, has_more } = await listActions(accountId, depois);
     const nomes = await nomesDe(tenantId, data);
-    return (
+    const corpo = (
       <Atividade
         linhas={data.map((a) => {
           const { rotulo, tom } = estado(a);
@@ -54,11 +60,12 @@ async function conteudo(aba: Aba, tenantId: string, accountId: string, depois?: 
         proxima={has_more ? (data.at(-1)?.id ?? null) : null}
       />
     );
+    return { corpo };
   }
   if (aba === 'agentes') {
     const { agents, tools } = await listAgents(accountId);
     const daClinica = tools.filter((t) => t.name.startsWith('dreamclin.'));
-    return (
+    const corpo = (
       <ListaAgentes
         agentes={agents.map((a) => ({
           id: a.id,
@@ -68,13 +75,14 @@ async function conteudo(aba: Aba, tenantId: string, accountId: string, depois?: 
         }))}
       />
     );
+    return { corpo };
   }
   const pedidos = await listApprovals(accountId);
   const nomes = await nomesDe(
     tenantId,
     pedidos.map((p) => p.action),
   );
-  return (
+  const corpo = (
     <Pedidos
       pedidos={pedidos.map((p) => ({
         id: p.id,
@@ -85,6 +93,7 @@ async function conteudo(aba: Aba, tenantId: string, accountId: string, depois?: 
       }))}
     />
   );
+  return { corpo, pedidos: pedidos.length };
 }
 
 export default async function AgentesPage({
@@ -96,13 +105,14 @@ export default async function AgentesPage({
   if (!access || !quem) notFound();
   const aba: Aba = ABAS.find((a) => a.id === params.aba)?.id ?? 'pedidos';
 
-  let corpo: React.ReactNode = null;
+  let aberta: Awaited<ReturnType<typeof conteudo>> | null = null;
   try {
-    corpo = await conteudo(aba, access.tenantId, access.accountId, params.depois);
+    aberta = await conteudo(aba, access.tenantId, access.accountId, params.depois);
   } catch (error) {
     console.error('[flow] não deu para abrir a central', error instanceof Error ? error.message : error);
   }
-  const pendentes = await pendingFor(access.tenantId, quem.role);
+  const corpo = aberta?.corpo;
+  const pendentes = aberta?.pedidos ?? (await pendingFor(access.tenantId, quem.role));
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-6 lg:p-8">
@@ -119,7 +129,7 @@ export default async function AgentesPage({
         </span>
       </header>
 
-      <nav aria-label="Seções da central de agentes" className="flex gap-1 overflow-x-auto border-b border-border">
+      <nav aria-label="Seções da central de agentes" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
         {ABAS.map((a) => (
           <Link
             key={a.id}

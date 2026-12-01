@@ -31,6 +31,7 @@ export interface AgenteFlow {
 
 export interface FerramentaFlow {
   name: string;
+  kind: string;
   description: string;
 }
 
@@ -150,12 +151,36 @@ export function estado(a: AcaoFlow): { rotulo: string; tom: Tom } {
   return ESTADOS[a.status] ?? { rotulo: 'Em andamento', tom: 'neutro' };
 }
 
-/** O que o agente pode fazer. Ferramenta sem regra não pode. */
+const ACOES: Record<string, string> = {
+  criar_agendamento: 'Marcar',
+  remarcar_agendamento: 'Remarcar',
+  confirmar_agendamento: 'Confirmar',
+  cancelar_agendamento: 'Cancelar',
+};
+
+/**
+ * O que o agente pode fazer, em rótulos curtos. As consultas viram uma linha
+ * só; cada ação aparece com o próprio nome. Ferramenta sem regra não pode.
+ */
 export function permissoes(agente: AgenteFlow, ferramentas: FerramentaFlow[]) {
   const modo = new Map(agente.rules.map((r) => [r.tool, r.mode]));
-  const doModo = (...quais: (string | undefined)[]) =>
-    ferramentas.filter((f) => quais.includes(modo.get(f.name))).map((f) => semPonto(f.description));
-  return { sozinho: doModo('allow'), aprovacao: doModo('approval'), naoPode: doModo('deny', undefined) };
+  const grupo = (f: FerramentaFlow) => {
+    const m = modo.get(f.name);
+    return m === 'allow' ? 'sozinho' : m === 'approval' ? 'aprovacao' : 'naoPode';
+  };
+  const saida: Record<'sozinho' | 'aprovacao' | 'naoPode', string[]> = { sozinho: [], aprovacao: [], naoPode: [] };
+
+  const consultas = ferramentas.filter((f) => f.kind === 'read');
+  for (const destino of ['sozinho', 'aprovacao', 'naoPode'] as const) {
+    const quantas = consultas.filter((f) => grupo(f) === destino).length;
+    if (!quantas) continue;
+    if (quantas < consultas.length) saida[destino].push(`Parte das consultas (${quantas} de ${consultas.length})`);
+    else saida[destino].push('Consultar agenda e pacientes');
+  }
+  for (const f of ferramentas.filter((x) => x.kind !== 'read')) {
+    saida[grupo(f)].push(ACOES[nomeDaFerramenta(f.name)] ?? semPonto(f.description));
+  }
+  return saida;
 }
 
 const ERROS: Record<string, string> = {
