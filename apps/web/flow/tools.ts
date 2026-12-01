@@ -160,9 +160,73 @@ async function agendamentosDoPaciente(tenantId: string, args: Args): Promise<Res
   };
 }
 
+/** Teto de uma leitura do dia; clínica grande filtra por profissional. */
+const AGENDA_MAX = 100;
+
+async function agendaDoDia(tenantId: string, args: Args): Promise<Result> {
+  const dia = wallDate(args.data ?? '');
+  if (!dia) return fail('not_found', 'dia inválido');
+  if (args.profissionalId && !(await professionalOf(tenantId, args.profissionalId))) {
+    return fail('not_found', 'profissional não encontrado');
+  }
+  const rows = await getTenantClient(tenantId).appointment.findMany({
+    where: {
+      startTime: { gte: dia, lt: new Date(dia.getTime() + 24 * 60 * 60_000) },
+      status: { not: 'CANCELLED' },
+      patient: { tenantId, deletedAt: null },
+      ...(args.profissionalId ? { professionalId: args.profissionalId } : {}),
+    },
+    select: {
+      id: true,
+      startTime: true,
+      endTime: true,
+      status: true,
+      patient: { select: { id: true, name: true } },
+      professional: { select: { name: true } },
+      procedure: { select: { name: true } },
+      unit: { select: { name: true } },
+    },
+    orderBy: [{ startTime: 'asc' }, { id: 'asc' }],
+    take: AGENDA_MAX + 1,
+  });
+  return {
+    ok: true,
+    data: {
+      data: args.data,
+      agendamentos: rows.slice(0, AGENDA_MAX).map((a) => ({
+        id: a.id,
+        hora: wallClockTime(a.startTime),
+        fim: wallClockTime(a.endTime),
+        paciente: { id: a.patient.id, nome: a.patient.name },
+        profissional: a.professional.name,
+        procedimento: a.procedure?.name ?? null,
+        // Só em clínica com unidade gravada no agendamento.
+        ...(a.unit ? { unidade: a.unit.name } : {}),
+        situacao: a.status,
+      })),
+      cortado: rows.length > AGENDA_MAX,
+    },
+  };
+}
+
+async function listarProcedimentos(tenantId: string): Promise<Result> {
+  const procedimentos = await getTenantClient(tenantId).procedure.findMany({
+    where: { active: true, deletedAt: null },
+    select: { id: true, name: true, durationMinutes: true },
+    orderBy: { name: 'asc' },
+    take: 200,
+  });
+  return {
+    ok: true,
+    data: { procedimentos: procedimentos.map((p) => ({ id: p.id, nome: p.name, duracaoMinutos: p.durationMinutes })) },
+  };
+}
+
 export const READS: Record<string, (tenantId: string, args: Args) => Promise<Result>> = {
   listar_profissionais: listarProfissionais,
   buscar_paciente: buscarPaciente,
   horarios_livres: horariosLivres,
   agendamentos_do_paciente: agendamentosDoPaciente,
+  agenda_do_dia: agendaDoDia,
+  listar_procedimentos: listarProcedimentos,
 };

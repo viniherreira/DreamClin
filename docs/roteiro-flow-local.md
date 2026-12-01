@@ -41,7 +41,7 @@ Depois peça ao Flow para sincronizar o manifesto (o DreamClin precisa estar no 
 ## 4. Clínica de teste
 
 1. Crie a conta e a clínica pela tela, em `http://localhost:3000`, com dados inventados. O endereço curto (slug) aparece no link de agendamento online.
-2. Cadastre uma profissional com expediente e um paciente fictício. O script abaixo faz os dois ("Dra. Teste", segunda a sábado das 8h às 18h, e "Joana Fictícia"). Ele precisa de `DATABASE_URL` e `ENCRYPTION_MASTER_KEY` e recusa banco que não seja local.
+2. Cadastre uma profissional com expediente, um paciente fictício e um procedimento. O script abaixo faz os três ("Dra. Teste", segunda a sábado das 8h às 18h, "Joana Fictícia" e "Limpeza"). Ele precisa de `DATABASE_URL` e `ENCRYPTION_MASTER_KEY` e recusa banco que não seja local.
 
 ```bash
 pnpm --filter @clinicaiq/db exec tsx prisma/flow-dados-teste.ts <slug>
@@ -57,7 +57,7 @@ A chave admin aparece **uma vez**. Guarde-a fora do repositório: é com ela que
 
 ## 5. Agente de teste
 
-`apps/web/scripts/flow-agente.py` faz o trabalho de agenda só pelo MCP do Flow: lista profissionais, procura o paciente, vê horários, marca, tenta repetir, tenta o mesmo horário, remarca, confirma e pede o cancelamento, que fica esperando aprovação.
+`apps/web/scripts/flow-agente.py` faz o trabalho de agenda só pelo MCP do Flow: lista profissionais e procedimentos, vê a agenda do dia, procura o paciente, vê horários, marca, tenta repetir, tenta o mesmo horário, remarca, confirma e pede o cancelamento, que fica esperando aprovação.
 
 Roda em qualquer Python 3.12 com o SDK `mcp` 2, `httpx` e `httpx2` (o ambiente de desenvolvimento do Flow já tem).
 

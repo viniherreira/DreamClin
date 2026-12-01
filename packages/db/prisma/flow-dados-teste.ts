@@ -1,6 +1,6 @@
 /**
  * Dados fictícios para testar o conector do Flow numa clínica de teste:
- * uma profissional com expediente e um paciente. Pode rodar de novo.
+ * uma profissional com expediente, um paciente e um procedimento. Pode rodar de novo.
  *
  *   pnpm --filter @clinicaiq/db exec tsx prisma/flow-dados-teste.ts <slug-ou-id>
  *
@@ -46,6 +46,9 @@ async function main() {
         phoneEncrypted: encrypt('11999990000', key, tenantId),
       },
     });
+  }
+  if (!(await prisma.procedure.findFirst({ where: { tenantId, name: 'Limpeza' } }))) {
+    await prisma.procedure.create({ data: { tenantId, name: 'Limpeza', basePrice: 150, durationMinutes: 30 } });
   }
   console.log(`Dados de teste prontos em ${tenant.slug}.`);
 }

@@ -21,11 +21,19 @@ const dia = text('Dia', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const hora = text('Hora', { pattern: '^\\d{2}:\\d{2}$' });
 
 export const MANIFEST = {
-  version: '2026-12-01',
+  version: '2026-12-01.2',
   describe: true,
   events: ['approval.requested', 'approval.resolved'],
   tools: [
     tool('listar_profissionais', 'read', 'Lista os profissionais e as unidades.'),
+    tool('listar_procedimentos', 'read', 'Lista os procedimentos e quanto tempo cada um leva.'),
+    tool(
+      'agenda_do_dia',
+      'read',
+      'Quem tem horário num dia, sem os cancelados.',
+      { data: dia, profissionalId: text('Profissional') },
+      ['data'],
+    ),
     tool(
       'buscar_paciente',
       'read',

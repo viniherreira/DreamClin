@@ -47,14 +47,16 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
   const a = await clinica('alfa');
   const b = await clinica('beta');
   const parada = await clinica('parada', false);
+  const gama = await clinica('gama');
 
   afterAll(async () => {
-    for (const { id, pro } of [a, b, parada]) {
+    for (const { id, pro } of [a, b, parada, gama]) {
       await prisma.flowExecution.deleteMany({ where: { tenantId: id } });
       await prisma.blockedSlot.deleteMany({ where: { tenantId: id } });
       await prisma.appointment.deleteMany({ where: { tenantId: id } });
       await prisma.professionalSchedule.deleteMany({ where: { professionalId: pro } });
       await prisma.patient.deleteMany({ where: { tenantId: id } });
+      await prisma.procedure.deleteMany({ where: { tenantId: id } });
       await prisma.professional.deleteMany({ where: { tenantId: id } });
       await prisma.clinicUnit.deleteMany({ where: { tenantId: id } });
       await prisma.auditLog.deleteMany({ where: { tenantId: id } });
@@ -178,6 +180,57 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
     const args = { pacienteId: b.paciente, profissionalId: b.pro, data: '2099-01-05', hora: '09:00' };
     expect(codigo(await run(b, 'criar_agendamento', args))).toBe('not_enabled');
     expect(await prisma.appointment.count({ where: { tenantId: b.id } })).toBe(0);
+  });
+
+  it('agenda do dia: quem vem, em ordem, sem cancelado, de outro dia ou de outra clínica', async () => {
+    const limpeza = await prisma.procedure.create({
+      data: { tenantId: a.id, name: 'Limpeza', basePrice: 150, durationMinutes: 45 },
+    });
+    const em = (c: typeof a, hora: string, extra: object = {}, dia = '2099-01-12') =>
+      prisma.appointment.create({
+        data: {
+          tenantId: c.id,
+          patientId: c.paciente,
+          professionalId: c.pro,
+          startTime: new Date(`${dia}T${hora}:00Z`),
+          endTime: new Date(`${dia}T${hora.slice(0, 2)}:45:00Z`),
+          ...extra,
+        },
+      });
+    const tarde = await em(a, '14:00');
+    const cedo = await em(a, '09:00', { procedureId: limpeza.id, status: 'CONFIRMED', notes: 'anotacao' });
+    await em(a, '10:00', { status: 'CANCELLED' });
+    await em(a, '09:00', {}, '2099-01-13');
+    await em(b, '09:00');
+
+    const r = await run(a, 'agenda_do_dia', { data: '2099-01-12' });
+    const comum = { paciente: { id: a.paciente, nome: 'Joana alfa' }, profissional: 'Dra alfa' };
+    expect(r).toEqual({
+      ok: true,
+      data: {
+        data: '2099-01-12',
+        agendamentos: [
+          { id: cedo.id, hora: '09:00', fim: '09:45', ...comum, procedimento: 'Limpeza', situacao: 'CONFIRMED' },
+          { id: tarde.id, hora: '14:00', fim: '14:45', ...comum, procedimento: null, situacao: 'SCHEDULED' },
+        ],
+        cortado: false,
+      },
+    });
+    const deOutro = await run(a, 'agenda_do_dia', { data: '2099-01-12', profissionalId: b.pro });
+    expect(codigo(deOutro)).toBe('not_found');
+    expect(codigo(await run(a, 'agenda_do_dia', { data: '2099-02-30' }))).toBe('not_found');
+  });
+
+  it('lista os procedimentos ativos da clínica, sem preço', async () => {
+    const novoProc = (tenantId: string, name: string, extra: object = {}) =>
+      prisma.procedure.create({ data: { tenantId, name, basePrice: 99, durationMinutes: 20, ...extra } });
+    const ativo = await novoProc(gama.id, 'Avaliação');
+    await novoProc(a.id, 'De outra clínica');
+    await novoProc(gama.id, 'Desativado', { active: false });
+    await novoProc(gama.id, 'Apagado', { deletedAt: new Date() });
+
+    const r = await run(gama, 'listar_procedimentos', {});
+    expect(r).toEqual({ ok: true, data: { procedimentos: [{ id: ativo.id, nome: 'Avaliação', duracaoMinutos: 20 }] } });
   });
 
   it('ferramenta desconhecida não executa nada', async () => {

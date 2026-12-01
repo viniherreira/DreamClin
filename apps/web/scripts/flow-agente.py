@@ -21,7 +21,10 @@ from mcp.client.streamable_http import streamable_http_client
 
 FLOW = os.environ.get("FLOW_URL", "http://localhost:8000")
 SLUG = "dreamclin"
-LEITURAS = ("listar_profissionais", "buscar_paciente", "horarios_livres", "agendamentos_do_paciente")
+LEITURAS = (
+    "listar_profissionais", "listar_procedimentos", "agenda_do_dia", "buscar_paciente",
+    "horarios_livres", "agendamentos_do_paciente",
+)
 LIBERADAS = ("criar_agendamento", "remarcar_agendamento", "confirmar_agendamento")
 COM_APROVACAO = "cancelar_agendamento"
 
@@ -99,6 +102,9 @@ async def scenario(mcp: Client, run: str) -> None:
     assert taken["action"]["status"] == "failed", taken
     print(f"6. Outro pedido no mesmo horário: recusado ({taken['action']['result']['error']['code']})")
 
+    await done("listar_procedimentos")
+    agenda = (await done("agenda_do_dia", data=day.isoformat()))["data"]["agendamentos"]
+    assert any(a["id"] == appointment for a in agenda), "o marcado não está na agenda do dia"
     mine = (await done("agendamentos_do_paciente", pacienteId=patient["id"]))["data"]["agendamentos"]
     assert any(a["id"] == appointment and a["hora"] == first for a in mine), mine
     moved = await done("remarcar_agendamento", agendamentoId=appointment, data=day.isoformat(), hora=second)

@@ -50,6 +50,8 @@ Datas e horas são **de parede**, como o banco já guarda (`lib/tz.ts`): "14:00"
 | Ferramenta | Tipo | Argumentos | Devolve (`data`) |
 | --- | --- | --- | --- |
 | `listar_profissionais` | leitura | — | `id`, nome, unidades |
+| `listar_procedimentos` | leitura | — | `id`, nome, duração em minutos |
+| `agenda_do_dia` | leitura | `data`, `profissionalId?` | até 100 de `id`, hora, fim, paciente (`id`, nome), profissional, procedimento, unidade, situação; sem cancelados |
 | `buscar_paciente` | leitura | `nome` (mínimo 3 letras) | até 10 de `id`, nome, número |
 | `horarios_livres` | leitura | `profissionalId`, `data`, `procedimentoId?`, `unidadeId?` | horários "HH:mm" |
 | `agendamentos_do_paciente` | leitura | `pacienteId` | futuros: `id`, data, hora, profissional, situação |
@@ -60,6 +62,7 @@ Datas e horas são **de parede**, como o banco já guarda (`lib/tz.ts`): "14:00"
 
 - Cada propriedade tem `title` em português, e cada descrição é escrita para a pessoa que aprova.
 - Telefone, CPF, e-mail e prontuário nunca saem.
+- `agenda_do_dia` entrega ao agente os nomes de todos os pacientes do dia de uma vez. Pesa na revisão de LGPD antes de uma clínica real.
 - `summary` sem nome: "Agendamento criado para 02/12 às 14:00".
 - `buscar_paciente.nome` leva `x-flow-no-store`: o Flow entrega o nome ao conector, mas grava `(não gravado)`.
 - `unidadeId` é obrigatório quando a clínica tem mais de uma unidade.
