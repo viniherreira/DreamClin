@@ -1,0 +1,106 @@
+# Testar o conector do Flow na sua máquina
+
+Lado do DreamClin. Subir o Flow e cadastrar o conector está na documentação do repositório do Flow (`docs/conector-local.md`).
+
+**Só clínica de teste com dados fictícios.** O agente recebe nomes de pacientes; leia a seção de LGPD da spec (`docs/specs/2026-11-30-conector-flow-design.md`) antes de pensar numa clínica real.
+
+## 1. O que você precisa
+
+- O DreamClin rodando local na branch com o conector, com banco de desenvolvimento e Clerk de desenvolvimento, como no `README.md` da raiz.
+- O Flow rodando, com o painel.
+- A `connector_key` e o `signing_secret` que o Flow mostra ao cadastrar o conector.
+
+No cadastro, o Flow pede o `base_url` do DreamClin, que é o endereço do site visto **pelo Flow**, mais `/api`:
+
+| Onde roda o DreamClin | Onde roda o Flow | `base_url` no Flow | `FLOW_URL` no DreamClin |
+| --- | --- | --- | --- |
+| Na máquina | Em contêiner | `http://host.docker.internal:3000/api` | `http://localhost:8000` |
+| Em contêiner na rede do Flow | Em contêiner | `http://<contêiner do site>:3000/api` | `http://<contêiner do Flow>:8000` |
+
+## 2. Variáveis
+
+Em `apps/web/.env.local`, as três juntas. Sem qualquer uma delas, as rotas respondem 404 e nada muda na tela.
+
+```bash
+FLOW_URL=http://localhost:8000
+FLOW_CONNECTOR_KEY=<connector_key>
+FLOW_SIGNING_SECRET=<signing_secret>
+```
+
+Reinicie o `pnpm dev` depois de mexer nelas.
+
+## 3. Banco
+
+```bash
+pnpm db:push
+pnpm --filter @clinicaiq/db exec tsx prisma/seed-plans.ts
+```
+
+Depois peça ao Flow para sincronizar o manifesto (o DreamClin precisa estar no ar).
+
+## 4. Clínica de teste
+
+1. Crie a conta e a clínica pela tela, em `http://localhost:3000`, com dados inventados. O endereço curto (slug) aparece no link de agendamento online.
+2. Cadastre uma profissional com expediente e um paciente fictício. O script abaixo faz os dois ("Dra. Teste", segunda a sábado das 8h às 18h, e "Joana Fictícia"). Ele precisa de `DATABASE_URL` e `ENCRYPTION_MASTER_KEY` e recusa banco que não seja local.
+
+```bash
+pnpm --filter @clinicaiq/db exec tsx prisma/flow-dados-teste.ts <slug>
+```
+
+3. Ligue a clínica ao Flow. O script precisa de `FLOW_URL`, `FLOW_CONNECTOR_KEY` e `DATABASE_URL` no ambiente (ele não lê o `.env.local`):
+
+```bash
+pnpm --filter @clinicaiq/db exec tsx prisma/flow-enable.ts <slug>
+```
+
+A chave admin aparece **uma vez**. Guarde-a fora do repositório: é com ela que se criam agentes e regras.
+
+## 5. Agente de teste
+
+`apps/web/scripts/flow-agente.py` faz o trabalho de agenda só pelo MCP do Flow: lista profissionais, procura o paciente, vê horários, marca, tenta repetir, tenta o mesmo horário, remarca, confirma e pede o cancelamento, que fica esperando aprovação.
+
+Roda em qualquer Python 3.12 com o SDK `mcp` 2, `httpx` e `httpx2` (o ambiente de desenvolvimento do Flow já tem).
+
+| Variável | Para quê |
+| --- | --- |
+| `FLOW_ADMIN_KEY` | Chave admin da clínica (obrigatória) |
+| `FLOW_URL` | Endereço do Flow; padrão `http://localhost:8000` |
+| `PACIENTE` | Nome a procurar; padrão `Joana` |
+| `ESPERAR` | Segundos esperando a decisão antes de sair; padrão 0 |
+
+```bash
+FLOW_ADMIN_KEY=<chave admin> python apps/web/scripts/flow-agente.py
+```
+
+Cada execução cria um agente novo e deixa um agendamento esperando a decisão sobre o cancelamento.
+
+## 6. O que conferir
+
+1. Entre no DreamClin como proprietário ou administrador. No topo da gestão aparece "1 pedido esperando sua decisão" (recarregue a página se ela já estava aberta).
+2. **Ver pedidos** abre o painel do Flow em outra aba, já identificado.
+3. O pedido mostra Paciente, Profissional, Quando e Motivo.
+4. Aprove. O agendamento aparece cancelado na agenda e a faixa some ao recarregar.
+5. Entre como recepção ou profissional: a faixa não aparece.
+
+Se a faixa não aparecer, confira se o aviso chegou:
+
+```sql
+select "approvalId", "expiresAt", "resolvedAt" from flow_approvals;
+```
+
+## 7. Desligar
+
+```bash
+pnpm --filter @clinicaiq/db exec tsx prisma/flow-enable.ts <slug> --off
+```
+
+Rodar de novo sem `--off` religa a mesma conta. Para desligar tudo, apague as três variáveis.
+
+## Testes automáticos
+
+Os de banco precisam de um Postgres só de teste, com o schema aplicado e os planos cadastrados:
+
+```bash
+pnpm --filter @clinicaiq/web test
+pnpm typecheck
+```
