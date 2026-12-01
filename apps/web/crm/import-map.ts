@@ -152,7 +152,9 @@ export function sourceOf(texto: string | undefined): LeadSource | null {
   if (!t) return null;
   if (/whats/.test(t)) return 'WHATSAPP';
   if (/insta/.test(t)) return 'INSTAGRAM';
-  if (/\b(site|website|formulario|form|landing|google)\b/.test(t)) return 'SITE';
+  if (/\b(facebook|face|fb)\b/.test(t)) return 'FACEBOOK';
+  if (/\b(google|adwords|gads)\b/.test(t)) return 'GOOGLE';
+  if (/\b(site|website|formulario|form|landing)\b/.test(t)) return 'SITE';
   if (/\b(indicacao|indicado|referral|referencia|recomendacao)\b/.test(t)) return 'INDICACAO';
   return 'OUTRO';
 }

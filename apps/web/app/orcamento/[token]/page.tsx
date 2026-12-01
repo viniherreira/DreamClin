@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { getPublicQuote } from './actions';
 import { PublicQuoteActions } from './public-quote';
 import { wallDateBR } from '@/lib/tz';
+import { firstLetters } from '@/lib/initials';
 
 export const metadata = { title: 'Seu orçamento', robots: { index: false } };
 
@@ -21,12 +22,12 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
   const actionable = quote.status === 'SENT' || quote.status === 'VIEWED';
 
   return (
-    <main className="min-h-screen bg-background px-4 py-8 sm:py-12">
+    <main className="min-h-[100dvh] bg-background px-4 py-8 sm:py-12">
       <div className="mx-auto max-w-2xl space-y-5">
         {/* Clinic header */}
         <header className="text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-lg font-bold text-primary-foreground">
-            {quote.clinicName.slice(0, 2).toUpperCase()}
+            {firstLetters(quote.clinicName, 2)}
           </div>
           <h1 className="text-xl font-semibold tracking-tight">{quote.clinicName}</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">

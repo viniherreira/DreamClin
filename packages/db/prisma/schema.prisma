@@ -79,14 +79,6 @@ enum DiscountType {
   FIXED
 }
 
-enum ToothStatus {
-  TO_TREAT
-  IN_TREATMENT
-  TREATED
-  EXTRACTED
-  MISSING
-}
-
 /// Situação de uma marcação do odontograma: a fazer (plano de tratamento),
 /// realizado na clínica, ou que o paciente já tinha quando chegou.
 enum ToothFindingStatus {
@@ -147,7 +139,6 @@ model Tenant {
   auditLogs           AuditLog[]
   blockedSlots        BlockedSlot[]
   patientNotes        PatientNote[]
-  toothRecords        ToothRecord[]
   toothFindings       ToothFinding[]
   payments            Payment[]
   anamneses           Anamnesis[]
@@ -188,6 +179,59 @@ model Tenant {
   automationRuns       AutomationRun[]
   chatbotFlows         ChatbotFlow[]
   captureRules         CaptureRule[]
+
+  // Financeiro completo
+  financialAccounts     FinancialAccount[]
+  financialCategories   FinancialCategory[]
+  costCenters           CostCenter[]
+  finContacts           FinContact[]
+  finPaymentMethods     FinPaymentMethod[]
+  finPaymentMethodFees  FinPaymentMethodFee[]
+  financialTitles       FinancialTitle[]
+  financialAllocations  FinancialTitleAllocation[]
+  financialTransactions FinancialTransaction[]
+  cardReceivables       CardReceivable[]
+  cashSessions          CashSession[]
+  cashSessionCounts     CashSessionCount[]
+  walletEntries         WalletEntry[]
+  renegotiations        Renegotiation[]
+  renegotiationTitles   RenegotiationTitle[]
+  recurrenceRules       RecurrenceRule[]
+  appointmentItems      AppointmentItem[]
+  financialPermissions  FinancialPermission[]
+  financialAttachments  FinancialAttachment[]
+  financialReleases     FinancialRelease[]
+  commissionExceptions  CommissionException[]
+  transferTypes         TransferType[]
+  commissionEntries     CommissionEntry[]
+  bankStatementImports  BankStatementImport[]
+  bankStatementLines    BankStatementLine[]
+  collectionDispatches  CollectionDispatch[]
+  adTopics              AdTopic[]
+  googleAdClicks        GoogleAdClick[]
+
+  // Paciente e agenda (spec 2026-11-18)
+  patientOrigins         PatientOrigin[]
+  patientInsurances      PatientInsurance[]
+  patientCustomFields    PatientCustomField[]
+  patientEvents          PatientEvent[]
+  treatmentPlans         TreatmentPlan[]
+  treatmentPlanItems     TreatmentPlanItem[]
+  documentTemplates      DocumentTemplate[]
+  cancelReasons          CancelReason[]
+  careTypes              CareType[]
+  waitlistEntries        WaitlistEntry[]
+  scheduleRules          ScheduleRule[]
+  scheduleExceptions     ScheduleException[]
+  agendaResources        AgendaResource[]
+  holidays               Holiday[]
+  appointmentReschedules AppointmentReschedule[]
+  patientDocuments       PatientDocument[]
+  signatureRequests      SignatureRequest[]
+  patientFolders         PatientFolder[]
+  uploadSessions         UploadSession[]
+  questionnaires         Questionnaire[]
+  questionnaireRequests  QuestionnaireRequest[]
 
   @@map("tenants")
 }
@@ -245,6 +289,7 @@ model User {
   assignedTasks         LeadTask[]     @relation("LeadTaskAssignee")
   chatMessagesSent      ChatMessage[]
   assignedConversations Conversation[] @relation("ConversationAssignee")
+  cashSessions          CashSession[]
 
   @@index([tenantId])
   @@index([tenantId, deactivatedAt])
@@ -297,12 +342,55 @@ model Patient {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
+  // ── Cadastro completo (spec 2026-11-18, F1). Tudo opcional: as telas antigas não mudam.
+  /// Nome social: quando preenchido, é o nome de tela e das mensagens. O civil (`name`) fica nos documentos oficiais.
+  socialName               String?
+  /// Gênero (texto livre, opcional). A coluna `gender` é mostrada como "Sexo".
+  genderIdentity           String?
+  rgEncrypted              String? @map("rg")
+  rgIssuer                 String?
+  foreigner                Boolean @default(false)
+  nationality              String?
+  /// Passaporte ou documento de estrangeiro (no lugar do CPF).
+  foreignDocEncrypted      String? @map("foreign_doc")
+  landlineEncrypted        String? @map("landline")
+  landlineExt              String?
+  /// Outros contatos: a lista [{ kind, number }] em JSON, cifrada inteira (a troca da chave recifra como as outras colunas).
+  otherContactsEncrypted   String? @map("other_contacts")
+  /// Cartão Nacional de Saúde (SUS).
+  cnsEncrypted             String? @map("cns")
+  bloodType                String?
+  spouseName               String?
+  motherName               String?
+  fatherName               String?
+  legalGuardian            String?
+  /// Responsável financeiro: outro paciente (recibos e cobranças saem no nome dele) ou só o nome.
+  financialResponsibleId   String?
+  financialResponsibleText String?
+  /// Atendimento prioritário e o motivo (`lib/patient-fields.ts`, PRIORITY_TYPES).
+  priority                 Boolean @default(false)
+  priorityType             String?
+  education                String?
+  hobby                    String?
+  /// Paciente que indicou (o texto livre continua em `referredBy`).
+  referredById             String?
+  originId                 String?
+  /// Recebe parabéns pelo WhatsApp no aniversário.
+  birthdayMessages         Boolean @default(true)
+  /// Foto no storage privado.
+  photoPath                String?
+  /// Informações adicionais da clínica: { [campoId]: { v: valor, obs?: texto } }.
+  customFields             Json?
+
   tenant             Tenant              @relation(fields: [tenantId], references: [id])
+  origin             PatientOrigin?      @relation(fields: [originId], references: [id], onDelete: SetNull)
+  insurances         PatientInsurance[]
+  events             PatientEvent[]
+  treatmentPlans     TreatmentPlan[]
   patientNotes       PatientNote[]
   appointments       Appointment[]
   quotes             Quote[]
   messages           WhatsAppMessage[]
-  toothRecords       ToothRecord[]
   toothFindings      ToothFinding[]
   payments           Payment[]
   anamnesis          Anamnesis?
@@ -311,23 +399,515 @@ model Patient {
   campaignRecipients CampaignRecipient[]
   leads              Lead[]
   conversations      Conversation[]
+  financialTitles    FinancialTitle[]
+  walletEntries      WalletEntry[]
 
   @@unique([tenantId, controlNumber])
   @@index([tenantId])
   @@index([tenantId, name])
   @@index([tenantId, deletedAt])
   @@index([tenantId, cpfHash])
+  @@index([tenantId, financialResponsibleId])
   @@map("patients")
 }
 
-model PatientNote {
+/// Linha do tempo do paciente: um evento por coisa que aconteceu (cadastro, agendamento,
+/// orçamento, pagamento…), gravado nas ações com `after()` (`lib/patient-timeline.ts`).
+model PatientEvent {
+  id         String   @id @default(cuid())
+  tenantId   String
+  patientId  String
+  /// Tipo em `lib/patient-events.ts` (ex.: appointment.created, quote.accepted).
+  type       String
+  /// Texto curto já pronto para a tela (sem dado sensível de saúde).
+  summary    String
+  /// Quem fez: usuário da clínica. Nulo = sistema ou o próprio paciente (ver `actorLabel`).
+  actorId    String?
+  actorLabel String?
+  /// Ligação com o que gerou (agendamento, orçamento…), para abrir dali.
+  refType    String?
+  refId      String?
+  data       Json?
+  at         DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId, patientId, at(sort: Desc)])
+  @@index([tenantId, refType, refId])
+  @@map("patient_events")
+}
+
+/// Plano de tratamento com registro próprio: nasce do odontograma ou avulso; vira orçamento.
+model TreatmentPlan {
+  id             String    @id @default(cuid())
+  tenantId       String
+  patientId      String
+  number         Int
+  name           String
+  professionalId String?
+  createdById    String?
+  /// IN_PROGRESS, DONE, CANCELLED.
+  status         String    @default("IN_PROGRESS")
+  closedAt       DateTime?
+  quoteId        String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant  Tenant              @relation(fields: [tenantId], references: [id])
+  patient Patient             @relation(fields: [patientId], references: [id])
+  items   TreatmentPlanItem[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, patientId])
+  @@map("treatment_plans")
+}
+
+model TreatmentPlanItem {
+  id          String    @id @default(cuid())
+  tenantId    String
+  planId      String
+  /// Marcação do odontograma que gerou o item (nulo = avulso).
+  findingId   String?
+  procedureId String?
+  description String
+  teeth       Int[]     @default([])
+  quantity    Int       @default(1)
+  priceCents  Int       @default(0)
+  doneAt      DateTime?
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id])
+  plan   TreatmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, planId])
+  @@map("treatment_plan_items")
+}
+
+/// Escala do profissional (spec 2026-11-18, F7): em que dias e horários atende,
+/// por vigência. Sem escala nova, vale o horário antigo (`professional_schedules`).
+model ScheduleRule {
+  id             String    @id @default(cuid())
+  tenantId       String
+  professionalId String
+  /// Unidade onde atende. Nulo = a principal.
+  unitId         String?
+  /// Só para este tipo de atendimento. Nulo = todos.
+  careTypeId     String?
+  /// Vigência (datas de parede). Sem fim = vale até mudar.
+  startsOn       DateTime
+  endsOn         DateTime?
+  /// WEEKLY, BIWEEKLY, EVERY_N_DAYS ou MONTH_DAY.
+  repeat         String    @default("WEEKLY")
+  /// Dias da semana (0 = domingo), para semanal e quinzenal.
+  weekdays       Int[]     @default([])
+  /// A cada N dias (EVERY_N_DAYS).
+  everyDays      Int?
+  /// Dia do mês (MONTH_DAY).
+  monthDay       Int?
+  /// Até 2 períodos no dia: o intervalo entre eles é o almoço.
+  start1         String
+  end1           String
+  start2         String?
+  end2           String?
+  active         Boolean   @default(true)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, professionalId])
+  @@map("schedule_rules")
+}
+
+/// Exceção da escala num dia: folga (OFF) ou plantão (EXTRA).
+model ScheduleException {
+  id             String   @id @default(cuid())
+  tenantId       String
+  professionalId String
+  date           DateTime
+  /// OFF ou EXTRA.
+  kind           String
+  /// Plantão: o horário. Folga sem horário = o dia todo.
+  start          String?
+  end            String?
+  reason         String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, professionalId, date])
+  @@map("schedule_exceptions")
+}
+
+/// Lista de espera: paciente que quer horário antes (profissional, período, dias da semana).
+model WaitlistEntry {
+  id             String    @id @default(cuid())
+  tenantId       String
+  patientId      String
+  professionalId String?
+  careTypeId     String?
+  procedureId    String?
+  /// MORNING, AFTERNOON, EVENING ou ANY.
+  period         String    @default("ANY")
+  /// Dias da semana aceitos (0 = domingo). Vazio = qualquer dia.
+  weekdays       Int[]     @default([])
+  /// Desde quando pode (data de parede).
+  fromDate       DateTime?
+  notes          String?
+  /// 0 normal, 1 alta.
+  priority       Int       @default(0)
+  /// WAITING, SCHEDULED, ATTENDED, REMOVED.
+  status         String    @default("WAITING")
+  removedReason  String?
+  appointmentId  String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, patientId])
+  @@map("waitlist_entries")
+}
+
+/// Tipo de atendimento (Configurações › Agenda › Tipos de atendimento).
+model CareType {
+  id              String   @id @default(cuid())
+  tenantId        String
+  name            String
+  color           String   @default("blue")
+  durationMinutes Int      @default(30)
+  /// Permite horário sobreposto (encaixe).
+  allowOverlap    Boolean  @default(false)
+  /// Gera cobrança (aparece em "A faturar").
+  chargeable      Boolean  @default(true)
+  order           Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, name])
+  @@index([tenantId, order])
+  @@map("care_types")
+}
+
+/// Agenda de recurso: sala, cadeira, equipamento ou canal (Configurações › Agenda › Salas e equipamentos).
+model AgendaResource {
+  id           String   @id @default(cuid())
+  tenantId     String
+  name         String
+  color        String   @default("teal")
+  unitId       String?
+  allowOverlap Boolean  @default(false)
+  order        Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, name])
+  @@index([tenantId, order])
+  @@map("agenda_resources")
+}
+
+/// Feriado municipal ou dia marcado pela clínica. Os nacionais são calculados (`lib/holidays.ts`).
+model Holiday {
+  id        String   @id @default(cuid())
+  tenantId  String
+  /// Dia (meia-noite UTC, data de parede).
+  date      DateTime
+  name      String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, date])
+  @@map("holidays")
+}
+
+/// Motivos de cancelamento da clínica (Configurações › Agenda › Motivos de cancelamento).
+model CancelReason {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  order     Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, name])
+  @@index([tenantId, order])
+  @@map("cancel_reasons")
+}
+
+/// Remarcação: o mesmo agendamento mudou de dia, hora ou profissional. De onde veio e para onde foi.
+model AppointmentReschedule {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  appointmentId      String
+  patientId          String
+  fromStart          DateTime
+  fromEnd            DateTime
+  fromProfessionalId String?
+  toStart            DateTime
+  toEnd              DateTime
+  toProfessionalId   String?
+  reason             String?
+  /// AGENDA (janela), DRAG (arrastou na agenda), BULK (alteração em massa).
+  source             String   @default("AGENDA")
+  /// O paciente tinha pedido para remarcar (botão do WhatsApp).
+  patientAsked       Boolean  @default(false)
+  byUserId           String?
+  createdAt          DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, appointmentId])
+  @@index([tenantId, patientId])
+  @@map("appointment_reschedules")
+}
+
+/// Modelo de documento da clínica (atestado, receita, TCLE…) com variáveis {paciente}, {data}…
+model DocumentTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String
+  /// CERTIFICATE, ATTENDANCE, PRESCRIPTION, EXAM_REQUEST, REPORT, CONSENT, POST_CARE, FREE (`lib/doc-template.ts`).
+  kind      String
+  name      String
+  /// HTML limpo (só as marcas permitidas).
+  body      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, kind])
+  @@map("document_templates")
+}
+
+/// Documento emitido para o paciente. Clínico (atestado, receita, exame, laudo) segue o prontuário.
+model PatientDocument {
+  id             String   @id @default(cuid())
+  tenantId       String
+  patientId      String
+  templateId     String?
+  kind           String
+  title          String
+  /// HTML já com as variáveis preenchidas.
+  body           String
+  clinical       Boolean  @default(false)
+  professionalId String?
+  appointmentId  String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant     Tenant             @relation(fields: [tenantId], references: [id])
+  signatures SignatureRequest[]
+
+  @@index([tenantId, patientId, createdAt(sort: Desc)])
+  @@map("patient_documents")
+}
+
+/// Pedido de assinatura por link: o paciente confere nome e CPF, desenha ou aceita.
+model SignatureRequest {
+  id           String    @id @default(cuid())
+  tenantId     String
+  patientId    String
+  documentId   String
+  /// Token aleatório do link (`/assinar/[token]`).
+  token        String    @unique
+  /// PENDING, VIEWED, SIGNED, REFUSED (vencido é calculado por `expiresAt`).
+  status       String    @default("PENDING")
+  expiresAt    DateTime
+  viewedAt     DateTime?
+  signedAt     DateTime?
+  refusedAt    DateTime?
+  refuseReason String?
+  /// Como assinou: DRAWN (desenho) ou ACCEPTED (aceite).
+  method       String?
+  /// Desenho da assinatura (PNG em data URL, pequeno).
+  drawing      String?
+  signerName   String?
+  ip           String?
+  userAgent    String?
+  /// SHA-256 do PDF assinado (sem a página de comprovação).
+  pdfHash      String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  document PatientDocument @relation(fields: [documentId], references: [id])
+
+  @@index([tenantId, patientId])
+  @@map("signature_requests")
+}
+
+/// Pasta de anexos do paciente. O padrão da clínica fica em `Tenant.settings.patients.folders`.
+model PatientFolder {
   id        String   @id @default(cuid())
   tenantId  String
   patientId String
-  userId    String
-  content   String
+  name      String
+  /// Fotos clínicas e exames seguem o prontuário; documentos pessoais não.
+  clinical  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, patientId, name])
+  @@index([tenantId, patientId])
+  @@map("patient_folders")
+}
+
+/// "Enviar pelo celular": QR que abre uma página por 15 minutos, só para um paciente e uma pasta.
+model UploadSession {
+  id          String   @id @default(cuid())
+  tenantId    String
+  patientId   String
+  folderId    String?
+  token       String   @unique
+  expiresAt   DateTime
+  uploads     Int      @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, patientId])
+  @@map("upload_sessions")
+}
+
+/// Questionário da clínica (anamnese antes da consulta, avaliação, pesquisa). Perguntas em JSON.
+model Questionnaire {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  /// Respostas de saúde: protegidas como o prontuário e levadas para a anamnese.
+  health    Boolean  @default(true)
+  /// [{ id, label, type, options, required, anamnesisKey? }]
+  questions Json
+  active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  tenant   Tenant                 @relation(fields: [tenantId], references: [id])
+  requests QuestionnaireRequest[]
+
+  @@index([tenantId])
+  @@map("questionnaires")
+}
+
+/// Um questionário mandado a um paciente: link, quando abriu e quando respondeu.
+model QuestionnaireRequest {
+  id              String    @id @default(cuid())
+  tenantId        String
+  patientId       String
+  questionnaireId String
+  token           String    @unique
+  expiresAt       DateTime
+  openedAt        DateTime?
+  answeredAt      DateTime?
+  /// { [perguntaId]: { v, obs? } }
+  answers         Json?
+  appointmentId   String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  questionnaire Questionnaire @relation(fields: [questionnaireId], references: [id])
+
+  @@index([tenantId, patientId])
+  @@map("questionnaire_requests")
+}
+
+/// De onde o paciente veio (Instagram, Google, indicação…). Lista da clínica.
+model PatientOrigin {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  order     Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  patients Patient[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, order])
+  @@map("patient_origins")
+}
+
+/// Convênio do paciente: plano, carteirinha e validade. "Particular" não é linha: é a falta dela.
+model PatientInsurance {
+  id          String    @id @default(cuid())
+  tenantId    String
+  patientId   String
+  /// O convênio no cadastro de clientes e fornecedores (financeiro novo). Nulo = só o nome em `planName`.
+  insurerId   String?
+  insurerName String
+  planName    String?
+  cardNumber  String?
+  validUntil  DateTime?
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, insurerName])
+  @@map("patient_insurances")
+}
+
+/// Informação adicional que a clínica cria para o cadastro (Configurações › Pacientes).
+model PatientCustomField {
+  id        String   @id @default(cuid())
+  tenantId  String
+  label     String
+  /// DATE, SHORT_TEXT, LONG_TEXT, MULTI, SINGLE, NUMBER.
+  type      String
+  options   String[] @default([])
+  required  Boolean  @default(false)
+  /// Caixa de observação ao lado da resposta.
+  hasNote   Boolean  @default(false)
+  /// A resposta vira alerta no cabeçalho do paciente.
+  highlight Boolean  @default(false)
+  order     Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, order])
+  @@map("patient_custom_fields")
+}
+
+model PatientNote {
+  id           String   @id @default(cuid())
+  tenantId     String
+  patientId    String
+  userId       String
+  content      String
+  /// Fixada no topo das observações (spec 2026-11-18, F2).
+  pinned       Boolean  @default(false)
+  /// Aparece na janela do agendamento.
+  showInAgenda Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id])
   patient Patient @relation(fields: [patientId], references: [id])
@@ -415,6 +995,8 @@ model Procedure {
   materials          String?
   allowsDiscount     Boolean  @default(false)
   maxDiscountPercent Decimal? @db.Decimal(5, 2)
+  /// Custo de material do procedimento (financeiro completo): pode ser descontado da base da comissão.
+  costPrice          Decimal? @db.Decimal(10, 2)
 
   /// De quantos em quantos dias este procedimento se repete.
   ///
@@ -433,13 +1015,14 @@ model Procedure {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  tenant          Tenant             @relation(fields: [tenantId], references: [id])
-  category        ProcedureCategory? @relation(fields: [categoryId], references: [id])
-  professionals   Professional[]     @relation("ProcedureProfessionals")
-  appointments    Appointment[]
-  quoteItems      QuoteItem[]
-  interestedLeads Lead[]
-  toothFindings   ToothFinding[]
+  tenant           Tenant             @relation(fields: [tenantId], references: [id])
+  category         ProcedureCategory? @relation(fields: [categoryId], references: [id])
+  professionals    Professional[]     @relation("ProcedureProfessionals")
+  appointments     Appointment[]
+  quoteItems       QuoteItem[]
+  interestedLeads  Lead[]
+  toothFindings    ToothFinding[]
+  appointmentItems AppointmentItem[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -449,31 +1032,52 @@ model Procedure {
 }
 
 model Appointment {
-  id             String            @id @default(cuid())
-  tenantId       String
-  patientId      String
-  professionalId String
-  procedureId    String?
-  startTime      DateTime
-  endTime        DateTime
-  status         AppointmentStatus @default(SCHEDULED)
-  type           AppointmentType   @default(PARTICULAR)
-  notes          String?
-  cancelReason   String?
+  id                 String            @id @default(cuid())
+  tenantId           String
+  patientId          String
+  professionalId     String
+  procedureId        String?
+  startTime          DateTime
+  endTime            DateTime
+  status             AppointmentStatus @default(SCHEDULED)
+  type               AppointmentType   @default(PARTICULAR)
+  notes              String?
+  cancelReason       String?
   /// Rótulo colorido do horário (atraso, débito, primeira vez…), escolhido pela clínica.
-  labelId        String?
+  labelId            String?
   /// Chegou na clínica: entra na sala de espera.
-  arrivedAt      DateTime?
+  arrivedAt          DateTime?
   /// Entrou para o atendimento.
-  startedAt      DateTime?
+  startedAt          DateTime?
   /// Terminou o atendimento (junto com status ATTENDED).
-  finishedAt     DateTime?
+  finishedAt         DateTime?
   /// Unidade onde acontece. Nulo = a principal (agendamentos de antes das unidades).
-  unitId         String?
-  createdById    String?
-  updatedById    String?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  unitId             String?
+  /// Situação financeira (financeiro completo). Nulo = agendamento de antes dos itens.
+  billingStatus      BillingStatus?
+  /// "Não cobrar": motivo, quando e quem.
+  noChargeReason     String?
+  noChargeAt         DateTime?
+  noChargeById       String?
+  /// Quem cancelou: PATIENT ou CLINIC (spec 2026-11-18). Nulo nos cancelamentos de antes.
+  cancelledBy        String?
+  /// Motivo da lista da clínica (`cancel_reasons`); o texto continua em `cancelReason`.
+  cancelReasonId     String?
+  /// Por onde chegou a confirmação: WHATSAPP, LINK, PHONE, RECEPTION. WHATSAPP e LINK = "confirmado pelo paciente".
+  confirmationSource String?
+  /// Tipo de atendimento (consulta, avaliação, retorno…). O `type` continua sendo quem paga.
+  careTypeId         String?
+  /// Agenda de recurso (sala, cadeira, equipamento, canal). Nulo = só a do profissional.
+  agendaId           String?
+  /// Agendamento repetido: o mesmo `seriesId` em todos, e a posição na série.
+  seriesId           String?
+  seriesIndex        Int?
+  /// Convênio que paga este agendamento (cadastro de clientes e fornecedores). Só no tipo convênio.
+  insuranceContactId String?
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   tenant       Tenant            @relation(fields: [tenantId], references: [id])
   patient      Patient           @relation(fields: [patientId], references: [id])
@@ -482,11 +1086,15 @@ model Appointment {
   label        AppointmentLabel? @relation(fields: [labelId], references: [id], onDelete: SetNull)
   unit         ClinicUnit?       @relation(fields: [unitId], references: [id], onDelete: SetNull)
   messages     WhatsAppMessage[]
+  items        AppointmentItem[]
 
   @@index([tenantId, professionalId, startTime])
+  @@index([tenantId, billingStatus, startTime])
   @@index([tenantId, unitId, startTime])
   @@index([tenantId, startTime])
   @@index([tenantId, status])
+  @@index([tenantId, seriesId])
+  @@index([tenantId, agendaId, startTime])
   @@map("appointments")
 }
 
@@ -633,33 +1241,13 @@ model WhatsAppMessage {
   @@index([tenantId, appointmentId])
   @@index([tenantId, patientId, createdAt(sort: Desc)])
   @@index([externalId])
-  /// Drives the gateway's retry scan, which runs on a timer against every tenant.
   @@index([status, nextAttemptAt])
   @@map("whatsapp_messages")
 }
 
-model ToothRecord {
-  id          String      @id @default(cuid())
-  tenantId    String
-  patientId   String
-  toothNumber Int
-  status      ToothStatus
-  note        String?
-  updatedById String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-
-  tenant  Tenant  @relation(fields: [tenantId], references: [id])
-  patient Patient @relation(fields: [patientId], references: [id])
-
-  @@unique([patientId, toothNumber])
-  @@index([tenantId, patientId])
-  @@map("tooth_records")
-}
-
 /// Uma marcação do odontograma: o que o dente tem ou vai ter, em quais faces.
-/// Substitui `ToothRecord` (uma situação por dente), que fica só para leitura
-/// até as fichas antigas serem copiadas (docs/producao/2026-10-28-odontograma.sql).
+/// Substituiu a tabela antiga `tooth_records` (uma situação por dente), já
+/// copiada para cá (docs/producao/2026-10-28-odontograma.sql).
 model ToothFinding {
   id             String             @id @default(cuid())
   tenantId       String
@@ -734,16 +1322,22 @@ model Evolution {
  * Image/document attached to a patient (stored in Supabase Storage).
  */
 model PatientFile {
-  id          String   @id @default(cuid())
-  tenantId    String
-  patientId   String
-  bucketPath  String
-  filename    String
-  mimeType    String
-  sizeBytes   Int
-  description String?
-  createdById String?
-  createdAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  tenantId      String
+  patientId     String
+  bucketPath    String
+  filename      String
+  mimeType      String
+  sizeBytes     Int
+  description   String?
+  /// Pasta do paciente (spec 2026-11-18, F3). Nulo = "Sem pasta" (os de antes).
+  folderId      String?
+  /// Atendimento do dia em que o anexo foi feito (aparece no prontuário daquele dia).
+  appointmentId String?
+  /// Foto clínica ou exame: segue a regra do prontuário. Os de antes são todos clínicos.
+  clinical      Boolean  @default(true)
+  createdById   String?
+  createdAt     DateTime @default(now())
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id])
   patient Patient @relation(fields: [patientId], references: [id])
@@ -806,6 +1400,8 @@ model WhatsAppSession {
   tenantId String                   @unique
   status   WhatsAppConnectionStatus @default(DISCONNECTED)
 
+  // `status` até `disconnectedAt`: da conexão antiga por QR, que saiu do sistema.
+  // Ficam até a limpeza do banco (docs/producao/2026-11-10-limpeza-qr.sql).
   /// Number the clinic paired, in E.164 digits (no mask). Filled on connect.
   phoneNumber String?
   displayName String?
@@ -818,7 +1414,7 @@ model WhatsAppSession {
   connectedAt    DateTime?
   disconnectedAt DateTime?
 
-  /// Which automations this clinic wants on its own line.
+  /// Quais mensagens da agenda a clínica quer mandar.
   notifyOnCreate  Boolean @default(true)
   notifyReminder  Boolean @default(true)
   notifyBirthday  Boolean @default(false)
@@ -840,36 +1436,6 @@ model WhatsAppSession {
 
   @@index([status])
   @@map("whatsapp_sessions")
-}
-
-/// Baileys credential store. One row per (tenant, key); values are encrypted
-/// with the tenant-scoped master key, never logged.
-model WhatsAppAuthKey {
-  id       String @id @default(cuid())
-  tenantId String
-  key      String
-  value    String
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([tenantId, key])
-  @@index([tenantId])
-  @@map("whatsapp_auth_keys")
-}
-
-/// Liveness beacon written by the WhatsApp gateway. Single row: the gateway
-/// stamps it on boot and refreshes it periodically, so the app (and whoever is
-/// debugging a deploy) can tell whether the always-on service is really alive
-/// and which port it bound — without shell access to the host.
-model GatewayHeartbeat {
-  id       String   @id @default("gateway")
-  bootedAt DateTime @default(now())
-  beatAt   DateTime @updatedAt
-  port     Int
-  note     String?
-
-  @@map("gateway_heartbeat")
 }
 
 enum CampaignStatus {
@@ -1119,6 +1685,10 @@ enum LeadSource {
   SITE
   MANUAL
   OUTRO
+  /// Anúncio do Facebook (clique para o WhatsApp).
+  FACEBOOK
+  /// Anúncio do Google (pelo link de WhatsApp do Google, `google_ad_clicks`).
+  GOOGLE
 }
 
 enum LeadActivityType {
@@ -1175,6 +1745,18 @@ model Lead {
   /// automações pulam; a conversa continua.
   whatsappOptOut Boolean @default(false)
 
+  /// De onde veio, gravado uma vez no primeiro contato com anúncio (os dados
+  /// que a Meta manda junto, nunca o texto da conversa). Regras em `crm/origin.ts`.
+  originAdId         String?
+  originCampaignId   String?
+  originCampaignName String?
+  originAdName       String?
+  originHeadline     String?
+  originImageUrl     String?
+  /// O assunto do anúncio ("Implante", "Carga imediata"): da tabela ad_topics ou do nome do anúncio.
+  originTopic        String?
+  originAt           DateTime?
+
   /// Campos personalizados da clínica: { [LeadField.id]: valor }. Regras em `crm/custom-fields.ts`.
   fields Json @default("{}")
 
@@ -1210,6 +1792,8 @@ model Lead {
   @@index([tenantId, patientId])
   @@index([tenantId, assignedToId])
   @@index([tenantId, deletedAt])
+  @@index([tenantId, originAdId])
+  @@index([tenantId, originCampaignId])
   @@map("leads")
 }
 
@@ -1509,6 +2093,9 @@ model ChatMessage {
   /// Opções do robô: [{ id, title }]. Botões na API oficial; no QR o texto já
   /// traz as opções numeradas.
   buttons        Json?
+  /// Anúncio de onde a pessoa veio (clique para o WhatsApp), na 1ª mensagem:
+  /// { sourceId, sourceUrl, headline, body, mediaType, imageUrl, … } (`CloudAd`).
+  ad             Json?
 
   /// Fila do envio pelo CRM. `acceptedAt` = o WhatsApp aceitou; daí em diante
   /// quem manda no status são os acks.
@@ -1941,4 +2528,911 @@ model FlowApproval {
 
   @@index([tenantId, resolvedAt, expiresAt])
   @@map("flow_approvals")
+}
+
+// ─── Financeiro completo ─────────────────────────────────
+// Spec: docs/specs/2026-11-16-financeiro-completo.md
+// Dinheiro em Decimal(12,2); datas sem hora em DATE; competência "AAAA-MM".
+
+enum FinDirection {
+  RECEIVABLE
+  PAYABLE
+}
+
+enum FinTitleStatus {
+  OPEN
+  PARTIAL
+  PAID
+  CANCELLED
+  RENEGOTIATED
+}
+
+/// De onde nasceu um título ou um movimento.
+enum FinOrigin {
+  MANUAL
+  APPOINTMENT
+  QUOTE
+  COMMISSION
+  CARD_FEE
+  RENEGOTIATION
+  WALLET
+  RECURRENCE
+  TRANSFER
+}
+
+enum FinAccountKind {
+  CASH
+  BANK
+  DIGITAL
+}
+
+/// O "documento" de uma forma de recebimento ou pagamento.
+enum FinMethodKind {
+  CASH
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  BOLETO
+  TRANSFER
+  CHECK
+  WALLET
+  INSURANCE
+  OTHER
+}
+
+enum FinTxKind {
+  RECEIPT
+  PAYMENT
+  REINFORCEMENT
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  REVERSAL
+  FEE
+}
+
+enum FinContactKind {
+  SUPPLIER
+  INSURANCE
+  CARD_OPERATOR
+  THIRD_PARTY
+  OTHER
+}
+
+/// Linhas da DRE. A ordem e os sinais ficam em `lib/financeiro/dre.ts`.
+enum DreLine {
+  RECEITA_BRUTA
+  IMPOSTOS
+  DEDUCOES_RECEITA
+  OUTRAS_RECEITAS
+  OUTRAS_DEDUCOES
+  CUSTO_SERVICOS
+  CUSTO_PRODUTOS
+  OUTROS_CUSTOS
+  DESPESAS_VARIAVEIS
+  RECUPERACAO_VARIAVEIS
+  DESPESAS_PESSOAL
+  DESPESAS_ADMINISTRATIVAS
+  DESPESAS_FINANCEIRAS
+  RECUPERACAO_FIXAS
+  OUTROS_TRIBUTOS
+  INVESTIMENTOS_ATIVOS
+  INVESTIMENTOS_SERVICOS
+  PROVISAO_IR_CSLL
+  PARTICIPACOES
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum WalletReason {
+  ADVANCE
+  CHANGE
+  REVERSAL
+  RENEGOTIATION
+  USE
+  REFUND
+}
+
+/// Situação financeira de um agendamento (guardada para filtrar rápido).
+enum BillingStatus {
+  NONE
+  TO_RECEIVE
+  BILLED
+  PARTIAL
+  PAID
+  NO_CHARGE
+}
+
+/// Onde o dinheiro está: caixa da recepção, banco ou conta digital.
+/// O saldo não é guardado: é o saldo inicial mais a soma dos movimentos.
+model FinancialAccount {
+  id             String         @id @default(cuid())
+  tenantId       String
+  name           String
+  kind           FinAccountKind @default(CASH)
+  bankName       String?
+  agency         String?
+  number         String?
+  openingBalance Decimal        @default(0) @db.Decimal(12, 2)
+  openingDate    DateTime       @db.Date
+  /// Unidade dona da conta. Nulo = a clínica toda.
+  unitId         String?
+  active         Boolean        @default(true)
+  isDefault      Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id])
+  transactions FinancialTransaction[]
+  methods      FinPaymentMethod[]
+  cashSessions CashSession[]
+
+  @@index([tenantId, active])
+  @@map("financial_accounts")
+}
+
+/// Plano de contas em dois níveis. A linha da DRE fica na subcategoria.
+model FinancialCategory {
+  id        String       @id @default(cuid())
+  tenantId  String
+  parentId  String?
+  name      String
+  direction FinDirection
+  dreLine   DreLine?
+  comment   String?
+  active    Boolean      @default(true)
+  /// Criada pelo sistema (plano padrão). `systemKey` identifica as que o código usa.
+  isSystem  Boolean      @default(false)
+  systemKey String?
+  order     Int          @default(0)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id])
+  parent   FinancialCategory?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children FinancialCategory[] @relation("CategoryTree")
+  titles   FinancialTitle[]
+
+  @@unique([tenantId, systemKey])
+  @@index([tenantId, direction, active])
+  @@index([tenantId, parentId])
+  @@map("financial_categories")
+}
+
+model CostCenter {
+  id        String   @id @default(cuid())
+  tenantId  String
+  parentId  String?
+  name      String
+  active    Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id])
+  parent   CostCenter?  @relation("CostCenterTree", fields: [parentId], references: [id])
+  children CostCenter[] @relation("CostCenterTree")
+
+  @@index([tenantId, parentId])
+  @@map("cost_centers")
+}
+
+/// Cliente ou fornecedor que não é paciente: fornecedor, convênio, operadora
+/// de cartão, profissional terceiro. O documento é cifrado como o CPF do paciente.
+model FinContact {
+  id                String         @id @default(cuid())
+  tenantId          String
+  name              String
+  /// "PF" ou "PJ".
+  personType        String         @default("PJ")
+  documentEncrypted String?        @map("document")
+  documentHash      String?
+  phone             String?
+  email             String?
+  zipCode           String?
+  street            String?
+  addressNumber     String?
+  complement        String?
+  neighborhood      String?
+  city              String?
+  state             String?
+  kind              FinContactKind @default(SUPPLIER)
+  notes             String?
+  active            Boolean        @default(true)
+  createdById       String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  titles FinancialTitle[]
+
+  @@index([tenantId, name])
+  @@index([tenantId, kind, active])
+  @@index([tenantId, documentHash])
+  @@map("fin_contacts")
+}
+
+/// Forma de recebimento ou pagamento.
+model FinPaymentMethod {
+  id                String        @id @default(cuid())
+  tenantId          String
+  name              String
+  kind              FinMethodKind
+  active            Boolean       @default(true)
+  /// "RECEIVE", "PAY" ou "BOTH".
+  usage             String        @default("BOTH")
+  /// Conta de destino sugerida ao escolher a forma.
+  accountId         String?
+  requireDocNumber  Boolean       @default(false)
+  /// Compensação: "SAME_DAY", "DAYS" (D+N) ou "DAY_OF_MONTH" (dia fixo).
+  settlementType    String        @default("SAME_DAY")
+  settlementValue   Int?
+  /// Cartão: operadora (um contato), máximo de parcelas e para onde vai a taxa.
+  operatorContactId String?
+  maxInstallments   Int           @default(1)
+  feeCategoryId     String?
+  feeCostCenterId   String?
+  /// Antecipação do cartão (F7): { mode, percent, categoryId, businessDays }.
+  anticipation      Json?
+  isSystem          Boolean       @default(false)
+  order             Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant  Tenant                @relation(fields: [tenantId], references: [id])
+  account FinancialAccount?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  fees    FinPaymentMethodFee[]
+
+  @@index([tenantId, active, order])
+  @@map("fin_payment_methods")
+}
+
+/// Taxa do cartão por faixa de parcelas ("até 1x: 3,2%", "até 6x: 4,5%").
+model FinPaymentMethodFee {
+  id               String   @id @default(cuid())
+  tenantId         String
+  methodId         String
+  upToInstallments Int
+  percent          Decimal? @db.Decimal(6, 3)
+  fixed            Decimal? @db.Decimal(12, 2)
+  createdAt        DateTime @default(now())
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  method FinPaymentMethod @relation(fields: [methodId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, methodId])
+  @@map("fin_payment_method_fees")
+}
+
+/// Título: uma conta a receber ou a pagar. É o "faturar".
+model FinancialTitle {
+  id                String         @id @default(cuid())
+  tenantId          String
+  /// Número de exibição, sequencial por clínica.
+  code              Int
+  direction         FinDirection
+  origin            FinOrigin      @default(MANUAL)
+  /// Id do agendamento, orçamento, renegociação… conforme a origem.
+  originId          String?
+  patientId         String?
+  contactId         String?
+  professionalId    String?
+  unitId            String?
+  appointmentId     String?
+  quoteId           String?
+  categoryId        String
+  costCenterId      String?
+  accountId         String?
+  methodId          String?
+  issueDate         DateTime       @db.Date
+  dueDate           DateTime       @db.Date
+  /// Mês de competência, "AAAA-MM".
+  competence        String
+  amount            Decimal        @db.Decimal(12, 2)
+  /// Quanto do valor já foi quitado (soma do `principal` dos movimentos vivos).
+  paidAmount        Decimal        @default(0) @db.Decimal(12, 2)
+  status            FinTitleStatus @default(OPEN)
+  installmentNumber Int            @default(1)
+  installmentTotal  Int            @default(1)
+  /// Liga as parcelas do mesmo parcelamento.
+  groupId           String?
+  recurrenceId      String?
+  renegotiationId   String?
+  document          String?
+  documentNumber    String?
+  description       String?
+  cancelReason      String?
+  cancelledAt       DateTime?
+  cancelledById     String?
+  createdById       String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tenant       Tenant                     @relation(fields: [tenantId], references: [id])
+  patient      Patient?                   @relation(fields: [patientId], references: [id])
+  contact      FinContact?                @relation(fields: [contactId], references: [id])
+  category     FinancialCategory          @relation(fields: [categoryId], references: [id])
+  transactions FinancialTransaction[]
+  allocations  FinancialTitleAllocation[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, direction, status, dueDate])
+  @@index([tenantId, patientId, status])
+  @@index([tenantId, contactId])
+  @@index([tenantId, origin, originId])
+  @@index([tenantId, appointmentId])
+  @@index([tenantId, quoteId])
+  @@index([tenantId, competence])
+  @@index([tenantId, groupId])
+  @@map("financial_titles")
+}
+
+/// Rateio do título entre categorias e centros de custo. A soma bate com o valor.
+model FinancialTitleAllocation {
+  id           String   @id @default(cuid())
+  tenantId     String
+  titleId      String
+  categoryId   String
+  costCenterId String?
+  amount       Decimal  @db.Decimal(12, 2)
+  createdAt    DateTime @default(now())
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id])
+  title  FinancialTitle @relation(fields: [titleId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, titleId])
+  @@map("financial_title_allocations")
+}
+
+/// Movimento: dinheiro que entrou ou saiu de verdade. É o "baixar".
+/// Estorno nunca apaga: cria um movimento REVERSAL ligado ao original.
+model FinancialTransaction {
+  id              String         @id @default(cuid())
+  tenantId        String
+  code            Int
+  kind            FinTxKind
+  origin          FinOrigin      @default(MANUAL)
+  originId        String?
+  titleId         String?
+  /// Nulo quando o meio é a carteira do paciente (não movimenta conta).
+  accountId       String?
+  cashSessionId   String?
+  methodId        String?
+  methodKind      FinMethodKind?
+  patientId       String?
+  contactId       String?
+  /// Categoria dos movimentos sem título (reforço, sangria, taxa).
+  categoryId      String?
+  costCenterId    String?
+  document        String?
+  documentNumber  String?
+  /// Dinheiro que andou (sempre positivo).
+  amount          Decimal        @db.Decimal(12, 2)
+  /// Efeito no saldo da conta: positivo entra, negativo sai, zero na carteira.
+  signedAmount    Decimal        @db.Decimal(12, 2)
+  /// Quanto do título este movimento quita.
+  principal       Decimal        @default(0) @db.Decimal(12, 2)
+  discount        Decimal        @default(0) @db.Decimal(12, 2)
+  surcharge       Decimal        @default(0) @db.Decimal(12, 2)
+  interest        Decimal        @default(0) @db.Decimal(12, 2)
+  fine            Decimal        @default(0) @db.Decimal(12, 2)
+  installments    Int            @default(1)
+  cardBrand       String?
+  nsu             String?
+  checkBank       String?
+  checkNumber     String?
+  checkHolder     String?
+  checkDate       DateTime?      @db.Date
+  paidOn          DateTime       @db.Date
+  competence      String
+  /// Quando o dinheiro cai na conta (cartão, boleto). Nulo = no dia.
+  settlementDate  DateTime?      @db.Date
+  /// Vários meios do mesmo recebimento compartilham este id (um recibo só).
+  receiptGroupId  String?
+  /// As duas pontas de uma transferência compartilham este id.
+  transferId      String?
+  /// Este movimento é o estorno de outro.
+  reversalOfId    String?        @unique
+  /// Preenchido no original quando ele foi estornado.
+  reversedAt      DateTime?
+  reverseReason   String?
+  reconciledAt    DateTime?
+  statementLineId String?
+  /// `Payment` antigo copiado para cá na migração (um para um).
+  legacyPaymentId String?        @unique
+  /// `Payment` espelho mantido para as telas antigas.
+  mirrorPaymentId String?
+  description     String?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  tenant      Tenant                @relation(fields: [tenantId], references: [id])
+  title       FinancialTitle?       @relation(fields: [titleId], references: [id])
+  account     FinancialAccount?     @relation(fields: [accountId], references: [id])
+  cashSession CashSession?          @relation(fields: [cashSessionId], references: [id])
+  reversalOf  FinancialTransaction? @relation("TxReversal", fields: [reversalOfId], references: [id])
+  reversal    FinancialTransaction? @relation("TxReversal")
+  receivables CardReceivable[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, paidOn])
+  @@index([tenantId, accountId, paidOn])
+  @@index([tenantId, titleId])
+  @@index([tenantId, cashSessionId])
+  @@index([tenantId, patientId, paidOn])
+  @@index([tenantId, receiptGroupId])
+  @@index([tenantId, competence])
+  @@index([tenantId, mirrorPaymentId])
+  @@map("financial_transactions")
+}
+
+/// Uma linha por parcela de cartão (ou por cheque) a compensar.
+model CardReceivable {
+  id                String    @id @default(cuid())
+  tenantId          String
+  transactionId     String
+  methodId          String?
+  operatorContactId String?
+  /// "CARD" ou "CHECK".
+  kind              String    @default("CARD")
+  installmentNumber Int       @default(1)
+  installmentTotal  Int       @default(1)
+  grossAmount       Decimal   @db.Decimal(12, 2)
+  feeAmount         Decimal   @default(0) @db.Decimal(12, 2)
+  netAmount         Decimal   @db.Decimal(12, 2)
+  expectedDate      DateTime  @db.Date
+  /// "OPEN", "RECONCILED", "CANCELLED" ou "RETURNED" (cheque devolvido).
+  status            String    @default("OPEN")
+  reconciledAt      DateTime?
+  anticipatedAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
+  transaction FinancialTransaction @relation(fields: [transactionId], references: [id])
+
+  @@index([tenantId, status, expectedDate])
+  @@index([tenantId, transactionId])
+  @@map("card_receivables")
+}
+
+/// Sessão de caixa de um usuário numa unidade.
+model CashSession {
+  id            String            @id @default(cuid())
+  tenantId      String
+  code          Int
+  userId        String
+  unitId        String?
+  /// A conta de caixa interno que esta sessão movimenta.
+  accountId     String
+  status        CashSessionStatus @default(OPEN)
+  openedAt      DateTime          @default(now())
+  openingAmount Decimal           @default(0) @db.Decimal(12, 2)
+  closedAt      DateTime?
+  closedById    String?
+  /// Conferência cega: o contado foi digitado antes de ver o esperado.
+  blind         Boolean           @default(false)
+  difference    Decimal?          @db.Decimal(12, 2)
+  closingNote   String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  tenant       Tenant                 @relation(fields: [tenantId], references: [id])
+  user         User                   @relation(fields: [userId], references: [id])
+  account      FinancialAccount       @relation(fields: [accountId], references: [id])
+  transactions FinancialTransaction[]
+  counts       CashSessionCount[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, userId, status])
+  @@map("cash_sessions")
+}
+
+/// Conferência do fechamento, por meio: esperado × contado.
+model CashSessionCount {
+  id            String        @id @default(cuid())
+  tenantId      String
+  sessionId     String
+  methodKind    FinMethodKind
+  expected      Decimal       @db.Decimal(12, 2)
+  counted       Decimal       @db.Decimal(12, 2)
+  justification String?
+  createdAt     DateTime      @default(now())
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id])
+  session CashSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, sessionId])
+  @@map("cash_session_counts")
+}
+
+/// Carteira do paciente: crédito positivo, uso negativo. Saldo = soma.
+model WalletEntry {
+  id            String       @id @default(cuid())
+  tenantId      String
+  patientId     String
+  amount        Decimal      @db.Decimal(12, 2)
+  reason        WalletReason
+  titleId       String?
+  transactionId String?
+  description   String?
+  createdById   String?
+  createdAt     DateTime     @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId, patientId, createdAt])
+  @@map("wallet_entries")
+}
+
+model Renegotiation {
+  id              String    @id @default(cuid())
+  tenantId        String
+  code            Int
+  patientId       String?
+  contactId       String?
+  originalTotal   Decimal   @db.Decimal(12, 2)
+  correctedTotal  Decimal   @db.Decimal(12, 2)
+  discount        Decimal   @default(0) @db.Decimal(12, 2)
+  downPayment     Decimal   @default(0) @db.Decimal(12, 2)
+  installments    Int       @default(1)
+  /// Juros do parcelamento, % ao mês, e o modo: "SIMPLE" ou "PRICE".
+  interestPercent Decimal   @default(0) @db.Decimal(6, 3)
+  interestMode    String    @default("SIMPLE")
+  undoneAt        DateTime?
+  undoneById      String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+
+  tenant Tenant               @relation(fields: [tenantId], references: [id])
+  titles RenegotiationTitle[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, patientId])
+  @@map("renegotiations")
+}
+
+/// Títulos de uma renegociação: os antigos (com a situação que tinham) e os novos.
+model RenegotiationTitle {
+  id              String          @id @default(cuid())
+  tenantId        String
+  renegotiationId String
+  titleId         String
+  /// "OLD" ou "NEW".
+  role            String
+  previousStatus  FinTitleStatus?
+  createdAt       DateTime        @default(now())
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  renegotiation Renegotiation @relation(fields: [renegotiationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, renegotiationId])
+  @@index([tenantId, titleId])
+  @@map("renegotiation_titles")
+}
+
+/// Lançamento recorrente: o molde do título e de quanto em quanto tempo repete.
+model RecurrenceRule {
+  id             String    @id @default(cuid())
+  tenantId       String
+  every          Int       @default(1)
+  /// "DAY", "WEEK", "MONTH" ou "YEAR".
+  unit           String    @default("MONTH")
+  startDate      DateTime  @db.Date
+  endDate        DateTime? @db.Date
+  occurrences    Int?
+  /// Campos do título a repetir (direção, categoria, valor, descrição…).
+  template       Json
+  /// Último vencimento já gerado.
+  generatedUntil DateTime? @db.Date
+  active         Boolean   @default(true)
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, active])
+  @@map("recurrence_rules")
+}
+
+/// Itens do agendamento: o que foi feito e quanto custa.
+model AppointmentItem {
+  id            String   @id @default(cuid())
+  tenantId      String
+  appointmentId String
+  procedureId   String?
+  name          String
+  quantity      Int      @default(1)
+  unitPrice     Decimal  @db.Decimal(12, 2)
+  discount      Decimal  @default(0) @db.Decimal(12, 2)
+  total         Decimal  @db.Decimal(12, 2)
+  /// Veio de um orçamento aprovado: não gera cobrança nova.
+  quoteItemId   String?
+  order         Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  procedure   Procedure?  @relation(fields: [procedureId], references: [id])
+
+  @@index([tenantId, appointmentId])
+  @@index([tenantId, quoteItemId])
+  @@map("appointment_items")
+}
+
+/// Permissões financeiras de um usuário, por cima do perfil.
+model FinancialPermission {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  userId             String   @unique
+  /// Limite de desconto em %. Nulo = o padrão da clínica.
+  maxDiscountPercent Decimal? @db.Decimal(5, 2)
+  /// "RECEIVE", "PAY" ou "BOTH".
+  operation          String   @default("BOTH")
+  /// Contas liberadas. Vazio = todas.
+  accountIds         String[] @default([])
+  /// Nulo = o que o perfil diz.
+  canReverse         Boolean?
+  canSeeReports      Boolean?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@map("financial_permissions")
+}
+
+/// Comprovante, nota ou boleto anexado a um título ou movimento.
+model FinancialAttachment {
+  id            String   @id @default(cuid())
+  tenantId      String
+  titleId       String?
+  transactionId String?
+  bucketPath    String
+  filename      String
+  mimeType      String
+  sizeBytes     Int
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, titleId])
+  @@index([tenantId, transactionId])
+  @@map("financial_attachments")
+}
+
+/// Pedido de liberação: alguém precisa passar do próprio limite (desconto,
+/// tirar juros) e um dono ou administrador autoriza na tela dele. Vale uma vez
+/// e por pouco tempo; no lugar de senha compartilhada.
+model FinancialRelease {
+  id            String    @id @default(cuid())
+  tenantId      String
+  /// "DISCOUNT" (desconto acima do limite) ou "WAIVE_LATE" (tirar juros e multa).
+  kind          String
+  titleId       String?
+  /// O que foi pedido: { percent, amountCents, note }.
+  payload       Json
+  /// "PENDING", "APPROVED", "DENIED".
+  status        String    @default("PENDING")
+  requestedById String
+  decidedById   String?
+  decidedAt     DateTime?
+  usedAt        DateTime?
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, requestedById])
+  @@map("financial_releases")
+}
+
+/// Exceção de comissão: % ou valor fixo diferente para um profissional (e, se quiser, só num procedimento).
+model CommissionException {
+  id             String   @id @default(cuid())
+  tenantId       String
+  professionalId String
+  /// Nulo = vale para todos os procedimentos deste profissional.
+  procedureId    String?
+  /// "PERCENT" ou "FIXED" (valor por item).
+  mode           String   @default("PERCENT")
+  value          Decimal  @db.Decimal(12, 2)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, professionalId])
+  @@map("commission_exceptions")
+}
+
+/// Tipo de repasse (laboratório, anestesista, profissional terceiro): valor padrão e os procedimentos em que entra.
+model TransferType {
+  id           String   @id @default(cuid())
+  tenantId     String
+  name         String
+  mode         String   @default("FIXED")
+  value        Decimal  @db.Decimal(12, 2)
+  /// Quem recebe por padrão (cadastro de clientes e fornecedores). Nulo = o profissional do atendimento.
+  contactId    String?
+  procedureIds String[] @default([])
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, active])
+  @@map("transfer_types")
+}
+
+/// Uma linha de comissão ou repasse, nascida de um item atendido, faturado ou recebido.
+model CommissionEntry {
+  id                   String    @id @default(cuid())
+  tenantId             String
+  /// "COMMISSION" ou "TRANSFER" (repasse).
+  kind                 String    @default("COMMISSION")
+  professionalId       String?
+  contactId            String?
+  transferTypeId       String?
+  appointmentId        String?
+  appointmentItemId    String?
+  procedureId          String?
+  /// O que fez nascer a linha: "EXECUTION", "BILLING" ou "RECEIPT".
+  trigger              String
+  /// No recebimento: o movimento que gerou esta parte (o estorno dele estorna a linha).
+  triggerTransactionId String?
+  description          String
+  base                 Decimal   @db.Decimal(12, 2)
+  /// Como foi calculado, para a tela ("12% da regra do profissional").
+  ruleLabel            String
+  amount               Decimal   @db.Decimal(12, 2)
+  /// Ajuste feito na conferência (positivo ou negativo), com o motivo.
+  adjustment           Decimal   @default(0) @db.Decimal(12, 2)
+  adjustmentReason     String?
+  /// "PENDING", "APPROVED" ou "REVERSED". Paga sai da conta a pagar gerada.
+  status               String    @default("PENDING")
+  occurredOn           DateTime  @db.Date
+  competence           String
+  payableTitleId       String?
+  approvedAt           DateTime?
+  approvedById         String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, professionalId, occurredOn])
+  @@index([tenantId, appointmentId])
+  @@index([tenantId, triggerTransactionId])
+  @@index([tenantId, payableTitleId])
+  @@map("commission_entries")
+}
+
+/// Um extrato bancário importado (OFX ou CSV) para conciliar com os movimentos de uma conta.
+model BankStatementImport {
+  id          String    @id @default(cuid())
+  tenantId    String
+  accountId   String
+  filename    String
+  /// "OFX" ou "CSV".
+  format      String
+  periodFrom  DateTime? @db.Date
+  periodTo    DateTime? @db.Date
+  lineCount   Int       @default(0)
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  tenant Tenant              @relation(fields: [tenantId], references: [id])
+  lines  BankStatementLine[]
+
+  @@index([tenantId, accountId, createdAt])
+  @@map("bank_statement_imports")
+}
+
+/// Uma linha do extrato: casada com um movimento, virou movimento novo, transferência, ou foi descartada.
+model BankStatementLine {
+  id            String    @id @default(cuid())
+  tenantId      String
+  importId      String
+  accountId     String
+  date          DateTime  @db.Date
+  /// Com sinal: positivo entrou, negativo saiu.
+  amount        Decimal   @db.Decimal(12, 2)
+  description   String
+  /// Identificador da linha no banco (FITID do OFX); evita importar a mesma linha duas vezes.
+  externalId    String?
+  /// "PENDING", "MATCHED", "CREATED", "TRANSFER" ou "DISCARDED".
+  status        String    @default("PENDING")
+  transactionId String?
+  resolvedAt    DateTime?
+  resolvedById  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id])
+  statementImport BankStatementImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, accountId, externalId])
+  @@index([tenantId, accountId, status, date])
+  @@index([tenantId, transactionId])
+  @@map("bank_statement_lines")
+}
+
+/// Um aviso da régua de cobrança para uma conta: um por passo (3 dias antes, no dia, 5 dias depois…), nunca repetido.
+model CollectionDispatch {
+  id        String   @id @default(cuid())
+  tenantId  String
+  titleId   String
+  patientId String
+  /// "B3" (3 dias antes), "D0" (no dia), "A5" (5 dias depois).
+  step      String
+  /// "SENT", "SKIPPED" ou "FAILED".
+  status    String
+  reason    String?
+  /// A linha do histórico do WhatsApp (entregue, lida, falhou).
+  messageId String?
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, titleId, step])
+  @@index([tenantId, createdAt])
+  @@map("collection_dispatches")
+}
+
+/// O assunto de um anúncio ou campanha da Meta, escolhido pela clínica na tela
+/// Anúncios ("Implante", "Prótese"). Vale para os leads que vieram dele.
+model AdTopic {
+  id          String   @id @default(cuid())
+  tenantId    String
+  /// 'AD' (um anúncio) ou 'CAMPAIGN' (a campanha toda).
+  scope       String
+  /// O id do anúncio ou da campanha na Meta.
+  externalId  String
+  topic       String
+  procedureId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, scope, externalId])
+  @@map("ad_topics")
+}
+
+/// Um clique num anúncio do Google que abriu o link de WhatsApp da clínica
+/// (/whatsapp/<slug>). O código curto vai na mensagem pronta; quando a pessoa
+/// manda a mensagem, o lead ganha a campanha e o anúncio do clique.
+model GoogleAdClick {
+  id         String    @id @default(cuid())
+  tenantId   String
+  /// O código que vai na mensagem ("G7K2P"), único na clínica.
+  code       String
+  /// O id do clique do Google (marcação automática), para as conversões depois.
+  gclid      String?
+  campaignId String?
+  adId       String?
+  createdAt  DateTime  @default(now())
+  /// Quando a mensagem com o código chegou, e de qual lead.
+  usedAt     DateTime?
+  leadId     String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, code])
+  @@index([tenantId, createdAt])
+  @@map("google_ad_clicks")
 }

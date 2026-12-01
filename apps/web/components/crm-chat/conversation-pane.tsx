@@ -2,14 +2,15 @@
 
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bot, Briefcase, Clock, FileText, Hand, Link2, MessageCircle, Plus, Search, Square, Stethoscope, UserRound } from 'lucide-react';
-import type { ChatThread } from '@/crm/conversations';
+import { ArrowLeft, Bot, Briefcase, Clock, FileText, Hand, Link2, Megaphone, MessageCircle, Plus, Search, Square, Stethoscope, UserRound } from 'lucide-react';
+import type { ChatLine, ChatThread } from '@/crm/conversations';
 import { initials } from '@/crm/format';
 import {
   acceptConversationAction,
   assignConversationAction,
   botOptionsAction,
   linkConversationAction,
+  olderMessagesAction,
   retryChatAction,
   searchLinkTargetsAction,
   sendChatAction,
@@ -64,6 +65,7 @@ export function ConversationPane({
   const c = thread.conversation;
   const [retrying, setRetrying] = useState<string | null>(null);
   const [aviso, setAviso] = useState('');
+  const antigas = useOlderMessages(thread, setAviso);
   // Os robôs do "/" (como o Salesbot do Kommo). Guardado por conversa: a tela atualiza a cada poucos segundos.
   const onChangedRef = useRef(onChanged);
   useEffect(() => {
@@ -103,8 +105,10 @@ export function ConversationPane({
       )}
 
       <ChatMessages
-        messages={thread.messages}
-        truncated={thread.truncated}
+        messages={antigas.messages}
+        truncated={antigas.truncated}
+        onLoadOlder={antigas.load}
+        loadingOlder={antigas.loading}
         contactName={c.contactName ?? c.name}
         retrying={retrying}
         onRetry={async (id) => {
@@ -127,6 +131,51 @@ export function ConversationPane({
       </p>
     </section>
   );
+}
+
+/**
+ * A conversa abre com as 200 mensagens mais recentes (e a tela relê essas a
+ * cada poucos segundos). Rolando para cima, as anteriores vêm de 100 em 100 e
+ * ficam guardadas aqui, na frente das recentes.
+ */
+function useOlderMessages(thread: ChatThread, onAnnounce: (s: string) => void) {
+  const [older, setOlder] = useState<ChatLine[]>([]);
+  // Sem leva anterior carregada, vale o que a leitura das recentes diz.
+  const [hasMore, setHasMore] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(false);
+  const recentes = thread.messages;
+
+  // Chegou mensagem nova e a mais velha das recentes saiu da leitura: guarda,
+  // senão abre um buraco entre as antigas e as recentes.
+  const antes = useRef(recentes);
+  useEffect(() => {
+    const anterior = antes.current;
+    antes.current = recentes;
+    if (hasMore === null || anterior === recentes) return;
+    const ficam = new Set(recentes.map((m) => m.id));
+    const sairam = anterior.filter((m) => !ficam.has(m.id) && (!recentes[0] || m.at <= recentes[0].at));
+    if (sairam.length) setOlder((o) => [...o, ...sairam.filter((m) => !o.some((x) => x.id === m.id))]);
+  }, [recentes, hasMore]);
+
+  const messages = useMemo(() => {
+    if (older.length === 0) return recentes;
+    const ids = new Set(recentes.map((m) => m.id));
+    return [...older.filter((m) => !ids.has(m.id)), ...recentes];
+  }, [older, recentes]);
+
+  const load = async () => {
+    const primeira = messages[0];
+    if (loading || !primeira) return;
+    setLoading(true);
+    const r = await olderMessagesAction(thread.conversation.id, primeira.id).catch(() => ({ ok: false as const, message: 'Confira a internet.' }));
+    setLoading(false);
+    if (!r.ok) return onAnnounce(`Não deu para carregar as mensagens anteriores. ${r.message}`);
+    setOlder((o) => [...r.messages, ...o]);
+    setHasMore(r.hasMore);
+    onAnnounce(r.messages.length ? `${r.messages.length} mensagens anteriores carregadas.` : 'Não há mensagens anteriores.');
+  };
+
+  return { messages, truncated: hasMore ?? thread.truncated, load, loading };
 }
 
 /**
@@ -227,6 +276,7 @@ function PaneComposer({
           </div>
         )}
         {thread.channel === 'cloud' && thread.windowEndsAt && <SessionTimer endsAt={thread.windowEndsAt} />}
+        {thread.adWindow && <AdWindowNote janela={thread.adWindow} fechada={fechada} />}
       </div>
     </>
   );
@@ -410,6 +460,44 @@ function SessionTimer({ endsAt }: { endsAt: string }) {
     <p className={`flex items-center justify-end gap-1.5 bg-surface px-3 pb-2 text-xs ${pouco ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}>
       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
       A sessão de mensagens termina em: <strong className="font-semibold tabular-nums">{h > 0 ? `${h}h ${m}m` : `${m}m`}</strong>
+    </p>
+  );
+}
+
+/** "2d 14h", "5h 20m", "12m". */
+function falta(ms: number): string {
+  const d = Math.floor(ms / 86_400_000);
+  const h = Math.floor((ms % 86_400_000) / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/**
+ * Quem veio de anúncio: respondendo em 24 h, a Meta não cobra os modelos aprovados
+ * por 72 h. Mostra quanto falta, ou até quando responder para a janela abrir.
+ */
+function AdWindowNote({ janela, fechada }: { janela: NonNullable<ChatThread['adWindow']>; fechada: boolean }) {
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const resta = new Date(janela.state === 'open' ? janela.endsAt : janela.replyBy).getTime() - agora;
+  if (resta <= 0) return null;
+  return (
+    <p className="flex flex-wrap items-center justify-end gap-x-1.5 bg-surface px-3 pb-2 text-right text-xs text-muted-foreground">
+      <Megaphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      {janela.state === 'open' ? (
+        <>
+          Veio de anúncio: modelos aprovados sem custo por mais <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong>
+          {fechada && <span className="basis-full">As 24 horas passaram, mas o modelo aprovado ainda sai grátis.</span>}
+        </>
+      ) : (
+        <>
+          Veio de anúncio: responda em <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong> para ganhar 72 horas de modelos
+          sem custo
+        </>
+      )}
     </p>
   );
 }

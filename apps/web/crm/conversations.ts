@@ -1,15 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { decrypt, encrypt, prisma, type Prisma, type TenantPrismaClient } from '@clinicaiq/db';
+import { decrypt, encrypt, prisma, type LeadSource, type Prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { chatKey } from '@/lib/phone';
+import { originOf, readAd } from './ad-origin';
 import { activeCloudAccount, WINDOW_MS, windowOpen } from './cloud';
+import { loadAdWindow } from './ad-window';
 import { previewText } from './chat-ingest';
 import { createLead, OPEN_LEAD, setTags, softDeleteLead, type Actor } from './leads';
 import { conversationHash, conversationHashes, decryptPhone, leadHashesForChat, maskPhone } from './phone';
 import { conversationScope, type Viewer } from './scope-rules';
 import { needsSignature, readCrmPrefs, signText } from './crm-prefs';
+import { INBOX_PAGE } from './inbox-limits';
 
 /**
- * As conversas do WhatsApp no CRM. O gateway grava o que entra e sai da linha
+ * As conversas do WhatsApp no CRM. O webhook da Meta grava o que entra na linha
  * da clínica; aqui ficam as regras do lado do app: ligar a conversa ao lead ou
  * ao paciente, listar, abrir, responder, aceitar e recusar a Entrada.
  *
@@ -127,7 +130,7 @@ export async function classifyConversation(
   const patientId = lead?.patientId ?? (phone && agenda ? await findPatientForChat(db, tenantId, phone) : null);
   const known = Boolean(lead || patientId);
 
-  // updateMany com `classifiedAt: null`: o aviso do gateway e a tela podem chegar juntos.
+  // updateMany com `classifiedAt: null`: o webhook e a tela podem chegar juntos.
   await db.conversation.updateMany({
     where: { id: conv.id, classifiedAt: null },
     data: {
@@ -142,7 +145,7 @@ export async function classifyConversation(
   return lead ? 'lead' : patientId ? 'patient' : 'inbox';
 }
 
-/** As que o aviso do gateway não alcançou. Roda quando alguém abre a tela. */
+/** As que o webhook não classificou. Roda quando alguém abre a tela. */
 export async function classifyPending(db: TenantPrismaClient, tenantId: string): Promise<void> {
   const pending = await db.conversation.findMany({ where: { classifiedAt: null }, select: { id: true }, take: 50 });
   for (const c of pending) await classifyConversation(db, tenantId, c.id);
@@ -266,7 +269,7 @@ export async function listConversations(
   ctx: { tenantId: string; agenda?: boolean } & Viewer,
   tab: InboxTab,
   q = '',
-  take = 60,
+  take = INBOX_PAGE,
   tagId: string | null = null,
 ): Promise<ConversationSummary[]> {
   const rows = await db.conversation.findMany({
@@ -334,6 +337,8 @@ export interface ChatLine {
   templateName: string | null;
   /** Botões que foram junto (robô): a equipe vê o que a pessoa podia tocar. */
   buttons: string[];
+  /** A pessoa veio de um anúncio: o card dele, como no Kommo. */
+  ad: { platform: 'Facebook' | 'Instagram'; headline: string | null; body: string | null; url: string | null; imageUrl: string | null } | null;
 }
 
 export interface ChatThread {
@@ -341,8 +346,8 @@ export interface ChatThread {
   messages: ChatLine[];
   /** Há mensagens mais antigas que as mostradas. */
   truncated: boolean;
-  /** Por onde a clínica responde. */
-  channel: 'cloud' | 'gateway';
+  /** Por onde a clínica responde: a API oficial, ou nenhum canal ligado ainda. */
+  channel: 'cloud' | 'none';
   /** API oficial: dá para escrever livre (24 h desde a última mensagem da pessoa). */
   windowOpen: boolean;
   /** Dá para mandar arquivo por este canal. */
@@ -351,9 +356,81 @@ export interface ChatThread {
   bot: { id: string; name: string } | null;
   /** Quando fecha a janela de 24 h (ISO), se aberta. */
   windowEndsAt: string | null;
+  /**
+   * Janela grátis do anúncio (72 h, `ad-window.ts`): aberta até `endsAt`, ou esperando a
+   * primeira resposta da clínica até `replyBy`. Nulo: a conversa não veio de anúncio, ou já passou.
+   */
+  adWindow: { state: 'open'; endsAt: string } | { state: 'waiting'; replyBy: string } | null;
 }
 
 const THREAD_LIMIT = 200;
+
+function adCard(raw: unknown): ChatLine['ad'] {
+  const ad = readAd(raw);
+  if (!ad) return null;
+  return {
+    platform: originOf(ad, '') === 'INSTAGRAM' ? 'Instagram' : 'Facebook',
+    headline: ad.headline ?? null,
+    body: ad.body,
+    url: ad.sourceUrl ?? null,
+    imageUrl: ad.imageUrl,
+  };
+}
+
+// Duas mensagens no mesmo milissegundo: a criada depois vem depois.
+const THREAD_ORDER: Prisma.ChatMessageOrderByWithRelationInput[] = [{ at: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }];
+
+type ChatMessageRow = Prisma.ChatMessageGetPayload<{ include: { sentBy: { select: { name: true } } } }>;
+
+function toChatLine(m: ChatMessageRow, tenantId: string): ChatLine {
+  return {
+    id: m.id,
+    direction: m.direction,
+    origin: m.origin,
+    kind: m.kind,
+    text: open(m.textEncrypted, tenantId),
+    at: m.at.toISOString(),
+    status: m.status,
+    accepted: Boolean(m.acceptedAt),
+    error: m.errorMessage,
+    sentBy: m.sentBy?.name ?? null,
+    hasMedia: Boolean(m.mediaRef),
+    mimeType: m.mimeType,
+    templateName: m.templateName,
+    buttons: Array.isArray(m.buttons) ? (m.buttons as { title?: unknown }[]).map((b) => String(b?.title ?? '')).filter(Boolean) : [],
+    ad: adCard(m.ad),
+  };
+}
+
+/**
+ * As mensagens de antes de `beforeId`, para quem rola a conversa para cima
+ * (a conversa abre com as 200 mais recentes). Vêm da mais antiga para a mais nova.
+ */
+export async function loadOlderMessages(
+  db: TenantPrismaClient,
+  tenantId: string,
+  conversationId: string,
+  beforeId: string,
+  take = 100,
+): Promise<{ messages: ChatLine[]; hasMore: boolean }> {
+  const ref = await db.chatMessage.findFirst({ where: { id: beforeId, conversationId }, select: { id: true } });
+  if (!ref) return { messages: [], hasMore: false };
+  const rows = await db.chatMessage.findMany({
+    where: { conversationId },
+    orderBy: THREAD_ORDER,
+    cursor: { id: beforeId },
+    skip: 1,
+    take: take + 1,
+    include: { sentBy: { select: { name: true } } },
+  });
+  return {
+    messages: rows
+      .slice(0, take)
+      .reverse()
+      .map((m) => toChatLine(m, tenantId)),
+    hasMore: rows.length > take,
+  };
+}
 
 export async function loadThread(
   db: TenantPrismaClient,
@@ -369,8 +446,7 @@ export async function loadThread(
   if (!conv) return null;
   const rows = await db.chatMessage.findMany({
     where: { conversationId },
-    // Duas mensagens no mesmo milissegundo: a criada depois vem depois.
-    orderBy: [{ at: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    orderBy: THREAD_ORDER,
     take: THREAD_LIMIT + 1,
     include: { sentBy: { select: { name: true } } },
   });
@@ -378,36 +454,23 @@ export async function loadThread(
   const messages = rows
     .slice(0, THREAD_LIMIT)
     .reverse()
-    .map<ChatLine>((m) => ({
-      id: m.id,
-      direction: m.direction,
-      origin: m.origin,
-      kind: m.kind,
-      text: open(m.textEncrypted, tenantId),
-      at: m.at.toISOString(),
-      status: m.status,
-      accepted: Boolean(m.acceptedAt),
-      error: m.errorMessage,
-      sentBy: m.sentBy?.name ?? null,
-      hasMedia: Boolean(m.mediaRef),
-      mimeType: m.mimeType,
-      templateName: m.templateName,
-      buttons: Array.isArray(m.buttons) ? (m.buttons as { title?: unknown }[]).map((b) => String(b?.title ?? '')).filter(Boolean) : [],
-    }));
-  const [cloud, bot] = await Promise.all([
+    .map((m) => toChatLine(m, tenantId));
+  const [cloud, bot, janela] = await Promise.all([
     activeCloudAccount(tenantId),
     conv.botFlowId ? db.chatbotFlow.findFirst({ where: { id: conv.botFlowId }, select: { id: true, name: true } }) : null,
+    loadAdWindow(db, conversationId),
   ]);
   return {
     conversation: toSummary(conv, tenantId, agenda),
     messages,
     truncated,
-    channel: cloud ? 'cloud' : 'gateway',
+    channel: cloud ? 'cloud' : 'none',
     windowOpen: windowOpen(conv.lastInboundAt),
     // Arquivo sai pela API oficial; sem canal nenhum (desenvolvimento), é simulado.
-    mediaOk: Boolean(cloud) || (!process.env.WHATSAPP_GATEWAY_URL && process.env.NODE_ENV !== 'production'),
+    mediaOk: Boolean(cloud) || process.env.NODE_ENV !== 'production',
     bot,
     windowEndsAt: conv.lastInboundAt && windowOpen(conv.lastInboundAt) ? new Date(conv.lastInboundAt.getTime() + WINDOW_MS).toISOString() : null,
+    adWindow: !cloud || !janela ? null : janela.state === 'open' ? { state: 'open', endsAt: janela.endsAt.toISOString() } : { state: 'waiting', replyBy: janela.replyBy.toISOString() },
   };
 }
 
@@ -462,7 +525,7 @@ export async function ensureConversationForLead(
     });
     return { ok: true, conversationId: conv.id };
   } catch {
-    // A pessoa escreveu no mesmo instante e o gateway criou primeiro.
+    // A pessoa escreveu no mesmo instante e o webhook criou primeiro.
     const again = await db.conversation.findFirst({ where: { phoneHash: { in: conversationHashes(key, tenantId) } }, select: { id: true } });
     return again ? { ok: true, conversationId: again.id } : { ok: false, message: 'Não foi possível abrir a conversa.' };
   }
@@ -588,13 +651,24 @@ export async function retryChatMessage(
 }
 
 /**
- * Sem gateway (desenvolvimento e testes) a mensagem "sai" na hora — senão a tela
- * ficaria com o relógio para sempre.
+ * Sem a API oficial, no desenvolvimento e nos testes, a mensagem "sai" na hora —
+ * senão a tela ficaria com o relógio para sempre.
  */
 export async function simulateSent(db: TenantPrismaClient, chatMessageId: string): Promise<void> {
   await db.chatMessage.updateMany({
     where: { id: chatMessageId, status: 'PENDING' },
     data: { status: 'SENT', acceptedAt: new Date(), attempts: 1 },
+  });
+}
+
+/** Mensagem do CRM que deveria sair sem a API oficial ligada (produção). */
+export const NO_CHANNEL_MESSAGE = 'Não enviada: conecte o WhatsApp oficial da clínica para mandar mensagens.';
+
+/** Sem canal em produção: a mensagem vira "não enviada", com o motivo, em vez de ficar no relógio. */
+export async function failNoChannel(db: TenantPrismaClient, chatMessageId: string): Promise<void> {
+  await db.chatMessage.updateMany({
+    where: { id: chatMessageId, status: 'PENDING' },
+    data: { status: 'FAILED', errorMessage: NO_CHANNEL_MESSAGE, nextAttemptAt: null, claimedUntil: null },
   });
 }
 
@@ -610,7 +684,7 @@ export async function acceptConversation(
   /** `userId: null`: número novo aceito sozinho ao chegar (`crm/inbound.ts`). */
   actor: Actor,
   conversationId: string,
-  opts: { name?: string; stageId?: string | null; pipelineId?: string | null; tagIds?: string[] } = {},
+  opts: { name?: string; stageId?: string | null; pipelineId?: string | null; tagIds?: string[]; source?: LeadSource } = {},
 ): Promise<{ ok: true; leadId: string } | { ok: false; message: string }> {
   const conv = await db.conversation.findFirst({
     where: { id: conversationId },
@@ -634,13 +708,17 @@ export async function acceptConversation(
   const r = await createLead(db, actor, {
     name: opts.name?.trim() || (conv.patient?.name ?? conv.contactName ?? 'Contato do WhatsApp'),
     phone,
-    source: 'WHATSAPP',
+    source: opts.source ?? 'WHATSAPP',
     patientId: conv.patientId,
     stageId: opts.stageId || null,
     pipelineId: opts.pipelineId || null,
   });
   if (!r.ok) return r;
-  if (opts.tagIds?.length) await setTags(db, actor, r.leadId, opts.tagIds);
+  if (opts.tagIds?.length) {
+    // Soma às que o lead já ganhou ao nascer (a tag do canal), sem tirar.
+    const ja = (await db.leadTagOnLead.findMany({ where: { leadId: r.leadId }, select: { tagId: true } })).map((t) => t.tagId);
+    await setTags(db, actor, r.leadId, [...new Set([...ja, ...opts.tagIds])]);
+  }
   // createLead já liga pela chave do número; garante mesmo se o número da
   // conversa e o do lead diferirem na forma.
   await db.conversation.update({

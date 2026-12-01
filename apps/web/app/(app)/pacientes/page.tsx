@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { listPatients } from './actions';
+import { listPatients, listPatientsFull, patientFilterOptions } from './actions';
+import { PatientListFull } from './_components/patient-list-full';
+import { currentAccess } from '@/lib/guard';
+import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { readPatientFilters } from '@/lib/patient-filters';
 import { PatientTable } from './_components/patient-table';
 import { PatientAvatar } from './_components/patient-avatar';
 import { PatientStatusBadge } from './_components/patient-status-badge';
@@ -54,25 +58,34 @@ async function PatientsContent({
   );
 }
 
+async function PatientsFull({ params }: { params: Record<string, string | string[] | undefined> }) {
+  const filters = readPatientFilters(params);
+  const page = Math.max(1, Number(params.page ?? 1) || 1);
+  const [data, options] = await Promise.all([listPatientsFull(filters, page), patientFilterOptions()]);
+  return <PatientListFull rows={data.patients} total={data.total} pages={data.pages} page={page} filters={filters} options={options} recent={data.recent} />;
+}
+
 export default async function PatientsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const search = params.q ?? '';
+  const search = typeof params.q === 'string' ? params.q : '';
   const page = Math.max(1, Number(params.page ?? 1));
+  const acesso = await currentAccess();
+  const completo = acesso ? await pacienteAgendaEnabled(acesso.tenantId) : false;
 
   return (
-    <div className="p-6 lg:p-8 max-w-7xl">
-      <header className="mb-6 flex items-center justify-between">
+    <div className="mx-auto max-w-6xl p-6 lg:p-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Lista de pacientes</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">Gerencie os pacientes da clínica</p>
         </div>
         <Link
           href="/pacientes/novo"
-          className="touch-target inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="touch-target inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12h14" /><path d="M12 5v14" />
@@ -82,7 +95,7 @@ export default async function PatientsPage({
       </header>
 
       <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Carregando...</div>}>
-        <PatientsContent search={search} page={page} />
+        {completo ? <PatientsFull params={params} /> : <PatientsContent search={search} page={page} />}
       </Suspense>
     </div>
   );

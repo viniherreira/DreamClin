@@ -75,13 +75,14 @@ As mesmas da tela, mais estritas:
 - **nunca faz encaixe**, mesmo com `allowOverlap` ligado;
 - dentro do expediente, fora do almoço e de horário bloqueado;
 - nada no passado;
+- o expediente é o da escala por dia (folgas e plantões), e feriado bloqueado vale como na tela;
 - confirmar, remarcar e cancelar só agendamento futuro em `SCHEDULED`, `CONFIRMED` ou `RESCHEDULED`;
 - remarcar não muda a situação, como o arrastar da agenda;
 - **não envia WhatsApp** na hora. Os lembretes automáticos da clínica valem para o que o agente marcar;
 - avisa o CRM (`notifyCrm`) como a tela;
 - `createdById` e `updatedById` ficam nulos.
 
-Códigos de erro: `slot_taken`, `blocked_slot`, `outside_hours`, `past_time`, `not_found`, `invalid_state`, `subscription_blocked`, `unit_required`, `not_enabled`.
+Códigos de erro: `slot_taken`, `blocked_slot`, `outside_hours`, `past_time`, `not_found`, `invalid_state`, `subscription_blocked`, `unit_required`, `not_enabled`, `holiday`.
 
 ### Sem repetir
 

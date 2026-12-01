@@ -13,6 +13,7 @@ import {
   inboxCounts,
   linkConversation,
   listConversations,
+  loadOlderMessages,
   loadThread,
   markRead,
   notALead,
@@ -23,6 +24,7 @@ import {
   type InboxTab,
 } from '@/crm/conversations';
 import { OPEN_LEAD } from '@/crm/leads';
+import { INBOX_MAX, INBOX_PAGE } from '@/crm/inbox-limits';
 import { readCrmPrefs } from '@/crm/crm-prefs';
 import { prisma } from '@clinicaiq/db';
 import { assignConversation } from '@/crm/assignment';
@@ -53,6 +55,8 @@ async function assinatura(g: { tenantId: string; userId: string }): Promise<stri
   return eu?.name.trim().split(/\s+/)[0] || null;
 }
 
+const inboxTake = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(INBOX_MAX, Math.max(INBOX_PAGE, Math.floor(n))) : INBOX_PAGE);
+
 const asTab = (t: string): InboxTab => ((INBOX_TABS as readonly string[]).includes(t) ? (t as InboxTab) : 'all');
 
 /**
@@ -64,13 +68,15 @@ export async function refreshInboxAction(input: {
   q: string;
   selectedId: string | null;
   tagId?: string | null;
+  /** Quantas conversas a lista já mostra (cresce conforme a pessoa rola). */
+  take?: number;
 }): Promise<Result<{ snapshot: InboxSnapshot }>> {
   const g = await guardCrmAction('crm', { write: false });
   if (!g.ok) return g;
   // A tela de Conversas aberta também dá o compasso do relógio do CRM.
   nudgeTick();
   const [list, counts, thread] = await Promise.all([
-    listConversations(g.db, g, asTab(input.tab), input.q, 60, input.tagId || null),
+    listConversations(g.db, g, asTab(input.tab), input.q, inboxTake(input.take), input.tagId || null),
     inboxCounts(g.db, g),
     input.selectedId ? loadThread(g.db, g.tenantId, input.selectedId, g, g.agenda) : Promise.resolve(null),
   ]);
@@ -102,10 +108,26 @@ export async function loadThreadAction(conversationId: string): Promise<Result<{
   return { ok: true, thread };
 }
 
+/** As mensagens de antes da primeira que a tela mostra (rolando a conversa para cima). */
+export async function olderMessagesAction(
+  conversationId: string,
+  beforeId: string,
+): Promise<Result<{ messages: ChatThread['messages']; hasMore: boolean }>> {
+  if (typeof conversationId !== 'string' || typeof beforeId !== 'string' || !beforeId) return { ok: false, message: 'Conversa inválida.' };
+  const g = await guardConversation('crm', conversationId, { write: false });
+  if (!g.ok) return g;
+  return { ok: true, ...(await loadOlderMessages(g.db, g.tenantId, conversationId, beforeId)) };
+}
+
+/** Sem a API oficial, em produção, não há por onde a mensagem sair. */
+const SEM_CANAL = { ok: false as const, message: 'Conecte o WhatsApp oficial da clínica em Configurações › WhatsApp para mandar mensagens.' };
+const semCanal = (cloud: unknown) => !cloud && process.env.NODE_ENV === 'production';
+
 export async function sendChatAction(conversationId: string, text: string): Promise<Result> {
   const g = await guardConversation('crm', conversationId);
   if (!g.ok) return g;
   const cloud = await activeCloudAccount(g.tenantId);
+  if (semCanal(cloud)) return SEM_CANAL;
   const r = await writeChatMessage(g.db, g, conversationId, text, new Date(), { checkWindow: Boolean(cloud), signAs: await assinatura(g) });
   if (!r.ok) return r;
   // Responde já; a entrega ao WhatsApp segue depois.
@@ -114,8 +136,8 @@ export async function sendChatAction(conversationId: string, text: string): Prom
 }
 
 /**
- * Manda uma foto, documento, áudio ou vídeo, com legenda opcional. Por enquanto
- * só pela API oficial (e simulado no desenvolvimento): o gateway de QR não manda arquivo.
+ * Manda uma foto, documento, áudio ou vídeo, com legenda opcional, pela API
+ * oficial (simulado no desenvolvimento).
  */
 export async function sendMediaAction(conversationId: string, form: FormData): Promise<Result> {
   const g = await guardConversation('crm', conversationId);
@@ -130,9 +152,7 @@ export async function sendMediaAction(conversationId: string, form: FormData): P
   }
 
   const cloud = await activeCloudAccount(g.tenantId);
-  if (!cloud && (process.env.WHATSAPP_GATEWAY_URL || process.env.NODE_ENV === 'production')) {
-    return { ok: false, message: 'Mandar arquivos pelo CRM precisa da API oficial do WhatsApp.' };
-  }
+  if (semCanal(cloud)) return SEM_CANAL;
   if (!mediaStoreReady()) return { ok: false, message: 'O envio de arquivos ainda não está configurado.' };
 
   let ref: string;
@@ -175,6 +195,7 @@ export async function startLeadChatAction(leadId: string, text: string): Promise
   const conv = await ensureConversationForLead(g.db, g.tenantId, leadId);
   if (!conv.ok) return conv;
   const cloud = await activeCloudAccount(g.tenantId);
+  if (semCanal(cloud)) return SEM_CANAL;
   const r = await writeChatMessage(g.db, g, conv.conversationId, text, new Date(), { checkWindow: Boolean(cloud), signAs: await assinatura(g) });
   if (!r.ok) return r;
   after(() => dispatchChat(g.tenantId, r.messageId));

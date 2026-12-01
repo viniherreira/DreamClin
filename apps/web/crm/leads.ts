@@ -3,6 +3,10 @@ import { isClosedStage, mainPipeline, stageByRole, type StageLike } from './pipe
 import { conversationHashes, encryptPhone, phoneHash } from './phone';
 import { queueTriggeredBot } from './bot-queue';
 import { queueStageAutomations } from './stage-queue';
+import { conversionForRole } from './meta-conversions-rules';
+import { reportConversion } from './meta-conversions';
+import { runAfter } from './run-after';
+import { fillInterestFromTags } from './auto-tags';
 
 /**
  * Operações do lead. Cada uma grava a mudança e o registro no histórico na
@@ -132,7 +136,7 @@ export async function moveLead(
   },
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const { tenantId } = actor;
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx) => {
     const [lead, stages] = await Promise.all([
       tx.lead.findFirst({ where: { id: leadId, tenantId, deletedAt: null } }),
       tx.pipelineStage.findMany({ where: { tenantId } }),
@@ -192,8 +196,14 @@ export async function moveLead(
         },
       });
     }
-    return { ok: true as const };
+    return { ok: true as const, conversion: mudouEtapa ? conversionForRole(target.role) : null };
   });
+  if (!r.ok) return r;
+  // Entrou em Agendados ou Fechou: avisa a Meta (só quem veio de anúncio),
+  // depois da resposta. Importação de planilha não conta.
+  const conversion = r.conversion;
+  if (conversion && input.origin?.reason !== 'import') runAfter(() => reportConversion(tenantId, leadId, conversion));
+  return { ok: true };
 }
 
 // ─── Criar e editar ──────────────────────────────────────────────────────────
@@ -222,7 +232,7 @@ export async function createLead(
   input: NewLeadInput,
 ): Promise<{ ok: true; leadId: string } | { ok: false; message: string }> {
   const { tenantId } = actor;
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx) => {
     const [stages, funis] = await Promise.all([
       tx.pipelineStage.findMany({ where: { tenantId } }),
       tx.pipeline.findMany({ where: { tenantId } }),
@@ -288,6 +298,8 @@ export async function createLead(
     });
     return { ok: true as const, leadId: lead.id };
   });
+  // A tag do canal de entrada (fora da transação: se falhar, o lead fica).
+  return r;
 }
 
 export type LeadPatch = Partial<
@@ -301,10 +313,9 @@ export async function updateLead(
   patch: LeadPatch,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const { tenantId } = actor;
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, tenantId, deletedAt: null } });
     if (!lead) return { ok: false as const, message: 'Lead não encontrado.' };
-
     const data: Prisma.LeadUncheckedUpdateInput = { updatedById: actor.userId };
     if (patch.name !== undefined) data.name = patch.name.trim();
     if (patch.title !== undefined) data.title = patch.title?.trim() || null;
@@ -330,6 +341,8 @@ export async function updateLead(
     }
     return { ok: true as const };
   });
+  // Mudou a origem à mão: a tag do canal acompanha.
+  return r;
 }
 
 /** Liga o lead a um paciente (depois de converter ou vincular). */
@@ -375,7 +388,8 @@ export async function addNote(db: TenantPrismaClient, actor: Actor, leadId: stri
 /** Troca as tags do lead pela lista dada, registrando o que entrou e saiu. */
 export async function setTags(db: TenantPrismaClient, actor: Actor, leadId: string, tagIds: string[]) {
   const { tenantId } = actor;
-  return db.$transaction(async (tx) => {
+  let entraram: string[] = [];
+  const r = await db.$transaction(async (tx) => {
     const lead = await tx.lead.findFirst({ where: { id: leadId, tenantId, deletedAt: null }, select: { id: true } });
     if (!lead) return { ok: false as const, message: 'Lead não encontrado.' };
 
@@ -390,6 +404,7 @@ export async function setTags(db: TenantPrismaClient, actor: Actor, leadId: stri
 
     if (saem.length) await tx.leadTagOnLead.deleteMany({ where: { tenantId, leadId, tagId: { in: saem } } });
     if (entram.length) {
+      entraram = entram;
       await tx.leadTagOnLead.createMany({ data: entram.map((tagId) => ({ tenantId, leadId, tagId })) });
       // Robô com gatilho "tag posta no lead" (Salesbot do Kommo).
       await queueTriggeredBot(tx, tenantId, leadId, { tagIds: entram });
@@ -405,6 +420,9 @@ export async function setTags(db: TenantPrismaClient, actor: Actor, leadId: stri
     }
     return { ok: true as const };
   });
+  // Tag de procedimento que entrou preenche o interesse vazio (fora da transação: nunca desfaz a troca).
+  if (r.ok && entraram.length) await fillInterestFromTags(db, leadId, entraram);
+  return r;
 }
 
 export async function softDeleteLead(db: TenantPrismaClient, actor: Actor, leadId: string) {

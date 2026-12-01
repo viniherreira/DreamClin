@@ -23,6 +23,7 @@ import { wallDate } from './dates';
 import {
   agendaRulesOf,
   fail,
+  isHoliday,
   procedureOf,
   professionalOf,
   READS,
@@ -41,6 +42,8 @@ interface Outcome {
 type Run = (tx: Tx) => Promise<Outcome>;
 
 const OPEN: AppointmentStatus[] = ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED'];
+
+const HOLIDAY = fail('holiday', 'a clínica não marca em feriado');
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** "02/12 às 14:00" da hora de parede. Entra no resumo, que não leva nome. */
@@ -97,6 +100,7 @@ async function criar(tenantId: string, args: Args): Promise<Result | Run> {
     agendaRulesOf(tenantId),
   ]);
   if (!paciente || !pro || (args.procedimentoId && !proc)) return fail('not_found', 'cadastro não encontrado');
+  if (await isHoliday(tenantId, args.data!, rules)) return HOLIDAY;
   const end = new Date(start.getTime() + (proc?.durationMinutes || rules.defaultDurationMinutes) * 60_000);
   const day = await workingDay(tenantId, pro.id, start, onde);
 
@@ -141,6 +145,7 @@ async function remarcar(tenantId: string, args: Args): Promise<Result | Run> {
   // Agendamento antigo sem unidade é da principal, como na agenda.
   const onde = await unitFor(tenantId, atual.unitId ?? mainUnit(await listUnits(tenantId))?.id);
   if (!onde) return fail('unit_required', 'a unidade do agendamento não está ativa');
+  if (await isHoliday(tenantId, args.data!, await agendaRulesOf(tenantId))) return HOLIDAY;
   const end = new Date(start.getTime() + (atual.endTime.getTime() - atual.startTime.getTime()));
   const day = await workingDay(tenantId, atual.professionalId, start, onde);
 

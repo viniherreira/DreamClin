@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { format, addDays, addMonths, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, Plus, LayoutGrid, Columns2, CalendarDays, Lock, FileBarChart, AlertTriangle } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, LayoutGrid, Columns2, CalendarDays, Loader2, Lock, FileBarChart, AlertTriangle, List, Printer } from 'lucide-react';
+import { DatePickerButton } from '@/components/ui/date-field';
 import { MiniCalendar } from './mini-calendar';
 import { ProfessionalFilter } from './professional-filter';
 import { CalendarGrid } from './calendar-grid';
@@ -15,9 +16,14 @@ import { WaitingRoom } from './waiting-room';
 import { MonthGrid } from './month-grid';
 import { BlockSlotModal } from './block-slot-modal';
 import { getAgendaData, deleteBlockedSlot } from '../actions';
+import { agendaMonthMarks } from '../view-actions';
+import { AgendaList } from './agenda-list';
+import { FindInAgenda } from './find-in-agenda';
+import { parsePrefs, PREFS_KEY, type ListSort } from '@/lib/agenda-view';
+import { owesMoney } from '@/lib/financeiro/billing';
 import { GridContext } from './grid-context';
 import { makeGrid } from '@/lib/agenda-rules';
-import { wallClockTime } from '@/lib/tz';
+import { clinicToday, wallClockTime } from '@/lib/tz';
 
 type AgendaData = Awaited<ReturnType<typeof getAgendaData>>;
 type AgendaView = 'day' | 'week' | 'month';
@@ -43,14 +49,21 @@ interface AgendaShellProps {
   initialData: AgendaData;
   /** Abre o "Novo agendamento" já com este paciente (link "Agendar avaliação" do CRM). */
   prefillPatient?: Patient | null;
+  /** Abre o "Novo agendamento" neste horário (telas Horários livres e Lista de espera). */
+  prefillSlot?: { time: string; professionalId?: string } | null;
 }
 
-export function AgendaShell({ initialDate, initialView, initialData, prefillPatient = null }: AgendaShellProps) {
+/** "Qui, 26 nov 2026": o dia no topo da agenda quando a tela não é bem larga. */
+const DIAS_CURTOS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+export function AgendaShell({ initialDate, initialView, initialData, prefillPatient = null, prefillSlot = null }: AgendaShellProps) {
   const router = useRouter();
 
   const [currentDate, setCurrentDate] = useState(initialDate);
   const [view, setView] = useState<AgendaView>(initialView);
-  const [mode, setMode] = useState<'grouped' | 'sidebyside'>('sidebyside');
+  const [mode, setMode] = useState<'grouped' | 'sidebyside' | 'list'>('sidebyside');
+  const [sort, setSort] = useState<ListSort>('horario');
+  const novaAgenda = Boolean(initialData.agendaNova);
   const [data, setData] = useState<AgendaData>(initialData);
   // Início, fim e intervalo da grade: Configurações → Agenda → Regras da agenda.
   const grid = useMemo(() => makeGrid(data.rules), [data.rules]);
@@ -60,14 +73,15 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
   const [modal, setModal] = useState<ModalState>({ open: false, defaultDate: initialDate });
   const [blockModal, setBlockModal] = useState<BlockModalState>({ open: false, defaultDate: initialDate });
   const [removingBlockId, setRemovingBlockId] = useState<string | null>(null);
+  const [soDevendo, setSoDevendo] = useState(false);
 
   // Veio com paciente na URL: abre o agendamento e limpa a URL, para um
   // recarregar não abrir o modal de novo. `history.replaceState`, e não
   // `router.replace`: este último é uma navegação que vai ao servidor, e o
   // "Agendar" clicado enquanto ela corre fica na fila atrás dela.
   useEffect(() => {
-    if (!prefillPatient) return;
-    setModal({ open: true, defaultDate: initialDate, defaultPatient: prefillPatient });
+    if (!prefillPatient && !prefillSlot) return;
+    setModal({ open: true, defaultDate: initialDate, defaultPatient: prefillPatient ?? undefined, defaultTime: prefillSlot?.time, defaultProfessionalId: prefillSlot?.professionalId });
     window.history.replaceState(null, '', `/agenda?date=${initialDate}&view=${initialView}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -84,6 +98,34 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
       return next;
     });
   }, [data.professionals]);
+
+  // Agenda nova: lembra profissionais escondidos, o layout, a ordem da lista e
+  // "só quem falta pagar" neste navegador. Sem acesso ao armazenamento, segue o padrão.
+  const [prefsLidas, setPrefsLidas] = useState(false);
+  useEffect(() => {
+    if (!novaAgenda) return;
+    let p = parsePrefs(null);
+    try {
+      p = parsePrefs(window.localStorage.getItem(PREFS_KEY));
+    } catch {
+      /* navegador sem armazenamento */
+    }
+    if (p.hidden.length) setVisibleProfessionals(new Set(initialData.professionals.map((x) => x.id).filter((id) => !p.hidden.includes(id))));
+    setMode(p.layout);
+    setSort(p.sort);
+    setSoDevendo(p.onlyOwing);
+    setPrefsLidas(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!novaAgenda || !prefsLidas) return;
+    const hidden = data.professionals.map((p) => p.id).filter((id) => !visibleProfessionals.has(id));
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ hidden, layout: mode, onlyOwing: soDevendo, sort }));
+    } catch {
+      /* navegador sem armazenamento */
+    }
+  }, [novaAgenda, prefsLidas, visibleProfessionals, mode, soDevendo, sort, data.professionals]);
 
   async function navigate(dateStr: string, nextView?: AgendaView) {
     setLoading(true);
@@ -111,7 +153,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
   }
   function goPrev() { navigate(passo(-1)); }
   function goNext() { navigate(passo(1)); }
-  function goToday() { navigate(format(new Date(), 'yyyy-MM-dd')); }
+  function goToday() { navigate(clinicToday()); }
 
   function openNewModal(professionalId?: string, timeStr?: string, dateOverride?: string) {
     setEditing(null);
@@ -158,6 +200,8 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
       type: detail.type,
       status: detail.status,
       notes: detail.notes,
+      careTypeId: (detail as { careTypeId?: string | null }).careTypeId ?? null,
+      agendaId: (detail as { agendaId?: string | null }).agendaId ?? null,
     });
     setModal({ open: true, defaultDate: currentDate });
   }
@@ -179,10 +223,10 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentDate, view, modal.open, detailId]);
 
+  const diaCurto = (iso: string) => `${DIAS_CURTOS[parseISO(iso).getDay()]}, ${format(parseISO(iso), 'd MMM yyyy', { locale: ptBR })}`;
   const dateLabel = format(parseISO(currentDate), "EEEE, d 'de' MMMM 'de' yyyy", { locale: ptBR });
-  // Plain string compare against the browser's calendar date — immune to
-  // timezone/parse quirks that could make other days read as "today".
-  const todayActive = currentDate === format(new Date(), 'yyyy-MM-dd');
+  // O dia da clínica (igual no servidor e no navegador), comparado como texto.
+  const todayActive = currentDate === clinicToday();
   const hasProfessionals = data.professionals.length > 0;
 
   return (
@@ -190,7 +234,17 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
       <div className="flex h-full overflow-hidden bg-background">
         {/* Sidebar — hidden on small screens; header arrows/mini date nav cover mobile */}
         <aside className="hidden w-60 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border bg-surface p-4 lg:flex">
-          <MiniCalendar selectedDate={currentDate} onSelect={(d) => navigate(d)} />
+          <MiniCalendar selectedDate={currentDate} onSelect={(d) => navigate(d)} marksFor={novaAgenda ? agendaMonthMarks : undefined} />
+          {novaAgenda && (
+            <div className="border-t border-border pt-4">
+              <FindInAgenda
+                onPick={async (d, id) => {
+                  await navigate(d, view === 'month' ? 'day' : undefined);
+                  setDetailId(id);
+                }}
+              />
+            </div>
+          )}
           <div className="border-t border-border pt-4">
             <ProfessionalFilter
               professionals={data.professionals}
@@ -199,8 +253,16 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
             />
           </div>
           <div className="border-t border-border pt-4">
-            <WaitingRoom appointments={data.appointments} onOpen={setDetailId} />
+            <WaitingRoom appointments={data.appointments} onOpen={setDetailId} billing={data.finance?.billing} />
           </div>
+          {data.finance && (
+            <div className="border-t border-border pt-4">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4 rounded accent-primary" checked={soDevendo} onChange={(e) => setSoDevendo(e.target.checked)} />
+                Só quem falta pagar
+              </label>
+            </div>
+          )}
         </aside>
 
         {/* Main */}
@@ -225,24 +287,30 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               </button>
             </div>
 
-            {/* Date — own centered row on mobile (tap opens the native picker),
-                inline on desktop. */}
-            <div className="relative order-last min-w-full text-center sm:order-none sm:min-w-0 sm:flex-1 sm:text-left">
-              <h1 className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground first-letter:uppercase sm:text-sm" aria-live="polite">
-                <CalendarDays className="h-4 w-4 text-primary sm:hidden" aria-hidden="true" />
-                <span className="sm:hidden">{format(parseISO(currentDate), 'EEEE, dd/MM/yyyy', { locale: ptBR })}</span>
-                <span className="hidden sm:inline">
-                  {view === 'month' ? format(parseISO(currentDate), "MMMM 'de' yyyy", { locale: ptBR }) : dateLabel}
-                </span>
-                {loading && <span className="text-xs font-normal text-muted-foreground" aria-hidden="true">…</span>}
+            {/* O dia, numa linha só: na tela estreita em linha própria; clicar abre o calendário. */}
+            <div className="order-last flex min-w-full justify-center sm:order-none sm:mr-auto sm:min-w-0 sm:shrink-0 sm:justify-start">
+              <h1 className="max-w-full" aria-live="polite">
+                <DatePickerButton
+                  value={currentDate}
+                  onPick={(d) => navigate(d)}
+                  className="group inline-flex h-9 max-w-full items-center gap-2 rounded-lg px-2.5 text-sm font-semibold text-foreground hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <CalendarDays className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate whitespace-nowrap first-letter:uppercase">
+                    {view === 'month' ? (
+                      format(parseISO(currentDate), "MMMM 'de' yyyy", { locale: ptBR })
+                    ) : (
+                      <>
+                        <span className="2xl:hidden">{diaCurto(currentDate)}</span>
+                        <span className="hidden 2xl:inline">{dateLabel}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="sr-only">, escolher outra data</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
+                  {loading && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" />}
+                </DatePickerButton>
               </h1>
-              <input
-                type="date"
-                value={currentDate}
-                onChange={(e) => e.target.value && navigate(e.target.value)}
-                aria-label="Escolher data"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0 sm:hidden"
-              />
             </div>
 
             <div className="segmented" role="group" aria-label="Modo de visualização">
@@ -258,7 +326,19 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               <button type="button" onClick={() => setMode('sidebyside')} title="Lado a lado" aria-label="Visualização lado a lado" aria-pressed={mode === 'sidebyside'} className="segmented-item !px-2">
                 <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+              {novaAgenda && (
+                <button type="button" onClick={() => setMode('list')} title="Lista" aria-label="Visualização em lista" aria-pressed={mode === 'list'} className="segmented-item !px-2">
+                  <List className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
+
+            {novaAgenda && (
+              <a href={`/agenda/imprimir?date=${currentDate}&view=${view === 'month' ? 'day' : view}`} target="_blank" rel="noreferrer" className="btn-ghost btn-sm !h-9 sm:px-3" aria-label="Imprimir a agenda" title="Imprimir a agenda">
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden 2xl:inline">Imprimir</span>
+              </a>
+            )}
 
             <Link
               href={`/financeiro?type=agendamentos&from=${currentDate}&to=${currentDate}#detalhe`}
@@ -267,7 +347,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               title="Ver este dia no relatório"
             >
               <FileBarChart className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden lg:inline">Relatório</span>
+              <span className="hidden 2xl:inline">Relatório</span>
             </Link>
 
             <button
@@ -279,7 +359,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               title="Bloquear horário (almoço, férias, feriado)"
             >
               <Lock className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Bloquear</span>
+              <span className="hidden 2xl:inline">Bloquear</span>
             </button>
 
             <button
@@ -289,12 +369,24 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               aria-label="Novo agendamento (N)"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Novo agendamento</span>
+              <span className="hidden 2xl:inline">Novo agendamento</span>
+              <span className="hidden sm:inline 2xl:hidden">Agendar</span>
               <span className="sm:hidden">Novo</span>
             </button>
           </header>
 
           {/* WhatsApp down: confirmations silently stop, so say so where bookings happen. */}
+          {(() => {
+            // Agenda nova: os feriados do período (nacionais e da clínica).
+            const feriados = (data.agendaNova?.holidays ?? []).filter((h) => (view === 'day' ? h.date === currentDate : true));
+            if (!feriados.length) return null;
+            return (
+              <p role="note" className="mx-4 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                Feriado: {feriados.map((h) => `${h.date.slice(8, 10)}/${h.date.slice(5, 7)} ${h.name}`).join(' · ')}
+                {data.agendaNova?.blockHolidays ? ' (a clínica não marca em feriado)' : ''}
+              </p>
+            );
+          })()}
           {data.whatsappHealth?.problem && (
             <div
               role="status"
@@ -303,10 +395,10 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">{data.whatsappHealth.problem}</span>
               <Link
-                href="/whatsapp"
+                href={data.whatsappHealth.help?.href ?? '/whatsapp'}
                 className="shrink-0 font-medium underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                {data.whatsappHealth.paired ? 'Reconectar' : 'Conectar'}
+                {data.whatsappHealth.help?.label ?? (data.whatsappHealth.paired ? 'Reconectar' : 'Conectar')}
               </Link>
             </div>
           )}
@@ -314,7 +406,15 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
           {/* Grid / empty state. `isolate`: as camadas da grade (cabeçalhos fixos) ficam
               aqui dentro e não passam por cima do menu da unidade no topo. */}
           <div className="isolate flex-1 overflow-auto overscroll-contain bg-surface">
-            {hasProfessionals && view === 'month' ? (
+            {hasProfessionals && mode === 'list' ? (
+              <AgendaList
+                appointments={data.appointments.filter((a) => visibleProfessionals.has(a.professionalId) && (!soDevendo || owesMoney(data.finance?.billing?.[a.id])))}
+                sort={sort}
+                onSort={setSort}
+                onOpen={setDetailId}
+                showDate={view !== 'day'}
+              />
+            ) : hasProfessionals && view === 'month' ? (
               <MonthGrid
                 dateStr={currentDate}
                 appointments={data.appointments}
@@ -344,12 +444,15 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
                   appointments={data.appointments}
                   blockedSlots={data.blockedSlots}
                   workingHours={data.workingHours}
+                  workingDays={data.workingDays}
                   visibleProfessionals={visibleProfessionals}
-                  mode={mode}
+                  mode={mode === 'list' ? 'sidebyside' : mode}
                   onAppointmentClick={(id) => setDetailId(id)}
                   onBlockedSlotClick={(id) => setRemovingBlockId(id)}
                   onSlotClick={(professionalId, slotDate, timeStr) => openNewModal(professionalId, timeStr, slotDate)}
                   onDayClick={(d) => navigate(d, 'day')}
+                  billing={data.finance?.billing}
+                  onlyOwing={soDevendo}
                 />
                 <div className="h-10" aria-hidden="true" />
               </>
@@ -384,11 +487,13 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
         }}
         professionals={data.professionals}
         procedures={data.procedures}
+        finance={data.finance ? { showPrices: data.finance.showPrices, insurers: data.finance.insurers } : null}
         defaultDuration={data.rules.defaultDurationMinutes}
         defaultDate={modal.defaultDate}
         defaultTime={modal.defaultTime}
         defaultProfessionalId={modal.defaultProfessionalId}
         defaultPatient={modal.defaultPatient ?? null}
+        agendaNova={data.agendaNova}
         editing={editing}
         onSuccess={() => {
           refreshData();

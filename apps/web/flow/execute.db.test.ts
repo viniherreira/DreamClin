@@ -53,6 +53,8 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
     for (const { id, pro } of [a, b, parada, gama]) {
       await prisma.flowExecution.deleteMany({ where: { tenantId: id } });
       await prisma.blockedSlot.deleteMany({ where: { tenantId: id } });
+      await prisma.scheduleException.deleteMany({ where: { tenantId: id } });
+      await prisma.holiday.deleteMany({ where: { tenantId: id } });
       await prisma.appointment.deleteMany({ where: { tenantId: id } });
       await prisma.professionalSchedule.deleteMany({ where: { professionalId: pro } });
       await prisma.patient.deleteMany({ where: { tenantId: id } });
@@ -231,6 +233,46 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
 
     const r = await run(gama, 'listar_procedimentos', {});
     expect(r).toEqual({ ok: true, data: { procedimentos: [{ id: ativo.id, nome: 'Avaliação', duracaoMinutos: 20 }] } });
+  });
+
+  // Um teste anterior deu à clínica uma segunda unidade: aqui ela é sempre informada.
+  const principal = async () => {
+    const units = await prisma.clinicUnit.findMany({ where: { tenantId: a.id, active: true }, orderBy: { createdAt: 'asc' } });
+    return units[0].id;
+  };
+  const horariosDe = async (data: string) => {
+    const r = await run(a, 'horarios_livres', { profissionalId: a.pro, data, unidadeId: await principal() });
+    if (!r.ok) throw new Error(r.error.code); // erro não pode passar por "nenhum horário"
+    return (r.data as { horarios: string[] }).horarios;
+  };
+  const em = async (data: string) => marcar('09:00', { data, unidadeId: await principal() });
+
+  it('folga marcada na escala por dia não é oferecida nem aceita', async () => {
+    // 2099-01-19 é segunda, dia de expediente no horário de sempre.
+    await prisma.scheduleException.create({
+      data: { tenantId: a.id, professionalId: a.pro, date: new Date('2099-01-19T00:00:00Z'), kind: 'OFF' },
+    });
+    expect(await horariosDe('2099-01-19')).toEqual([]);
+    expect(codigo(await run(a, 'criar_agendamento', await em('2099-01-19')))).toBe('outside_hours');
+  });
+
+  it('feriado com bloqueio ligado: o agente não marca nem remarca para ele', async () => {
+    vi.stubEnv('PACIENTE_AGENDA', 'todos');
+    await prisma.holiday.create({ data: { tenantId: a.id, date: new Date('2099-01-26T00:00:00Z'), name: 'Dia da clínica' } });
+    const antes = await run(a, 'criar_agendamento', await em('2099-02-02'));
+    expect(codigo(antes)).toBe('ok');
+
+    // Sem a clínica pedir o bloqueio, o feriado é só um aviso na tela.
+    expect(await horariosDe('2099-01-26')).toContain('09:00');
+    await prisma.tenant.update({
+      where: { id: a.id },
+      data: { settings: { agenda: { allowOverlap: true, defaultDurationMinutes: 30, blockHolidays: true } } },
+    });
+    expect(await horariosDe('2099-01-26')).toEqual([]);
+    expect(codigo(await run(a, 'criar_agendamento', await em('2099-01-26')))).toBe('holiday');
+    const remarcar = { agendamentoId: idDe(antes), data: '2099-01-26', hora: '10:00' };
+    expect(codigo(await run(a, 'remarcar_agendamento', remarcar))).toBe('holiday');
+    vi.unstubAllEnvs();
   });
 
   it('ferramenta desconhecida não executa nada', async () => {

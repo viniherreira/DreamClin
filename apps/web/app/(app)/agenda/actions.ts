@@ -10,11 +10,12 @@ import {
   startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO,
 } from 'date-fns';
 import { PROFESSIONAL_COLORS } from './_components/constants';
-import { buildWorkingHoursMap } from '@/lib/working-hours';
-import { findBlocked, findConflict } from '@/lib/agenda-booking';
+import { buildWorkingDaysMap, buildWorkingHoursMap } from '@/lib/working-hours';
+import { clinicHolidays, findBlocked, findConflict, holidayBlock } from '@/lib/agenda-booking';
 import { getUnitContext } from '@/lib/units';
 import { unitAppointmentWhere } from '@/lib/unit-rules';
 import { readAgendaRules } from '@/lib/agenda-rules';
+import { wallClockTime } from '@/lib/tz';
 
 /** Regras da agenda da clínica (Configurações → Agenda → Regras da agenda). */
 async function agendaRules(tenantId: string) {
@@ -30,6 +31,17 @@ import { getWhatsAppHealth, prepareAppointmentMessage, deliverPrepared } from '@
 import type { Preparation } from '@/lib/whatsapp';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { appointmentStatusEvent, notifyCrm } from '@/crm/notify';
+import { agendaFinance, AgendaAbort } from '@/fin/agenda-bridge';
+import { timelineAppointment } from '@/lib/timeline-hooks';
+import { appointmentSnapshot, auditAppointment, auditAppointmentDeleted, loadAppointmentAudit } from '@/lib/appointment-audit-server';
+import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { appointmentBadges, type Badge } from '@/lib/agenda-view';
+import { displayName } from '@/lib/patient-name';
+import { highlightedAnswers, priorityLabel, readCustomAnswers } from '@/lib/patient-fields';
+import { cancelError, cancelReasonText, DEFAULT_CANCEL_REASONS, directStatusChange, isReschedule, statusLabel } from '@/lib/appointment-status';
+import { holidaysBetween } from '@/lib/holidays';
+import { isRepeatKind, occurrences, type RepeatRule } from '@/lib/recurrence';
+import { recordPatientEvent } from '@/lib/patient-timeline';
 
 // ─── Auth helper ─────────────────────────────────────────────────────────────
 
@@ -82,9 +94,9 @@ export async function getAgendaData(dateStr: string, view: 'day' | 'week' | 'mon
     db.appointment.findMany({
       where: { startTime: { gte: from, lte: to }, ...unitAppointmentWhere(unit.id, units.main.id) },
       include: {
-        patient: { select: { id: true, name: true } },
+        patient: { select: { id: true, name: true, socialName: true, birthDate: true } },
         professional: { select: { id: true, name: true, specialty: true } },
-        procedure: { select: { id: true, name: true, durationMinutes: true } },
+        procedure: { select: { id: true, name: true, durationMinutes: true, color: true, category: { select: { color: true } } } },
         label: { select: { id: true, name: true, color: true } },
       },
       orderBy: { startTime: 'asc' },
@@ -151,15 +163,54 @@ export async function getAgendaData(dateStr: string, view: 'day' | 'week' | 'mon
   const daUnidade = noneHere ? professionalsWithColor : atendemAqui;
   // Nesse caso vale o horário de sempre de cada um (senão a grade ficaria toda fechada).
   const horarios = noneHere ? await buildWorkingHoursMap(tenantId, professionals.map((p) => p.id)) : workingHours;
+  // Escala por dia (F7): quem tem escala nova usa ela; os outros, o horário de sempre.
+  const workingDays = await buildWorkingDaysMap(
+    tenantId,
+    professionals.map((p) => p.id),
+    from.toISOString().slice(0, 10),
+    to.toISOString().slice(0, 10),
+    noneHere ? undefined : { unitId: unit.id, mainId: units.main.id, businessHours: unit.businessHours },
+  );
 
+  // Financeiro completo: o cifrão de cada horário e o que a janela de agendar precisa.
+  const fin = await agendaFinance(tenantId);
+  const preco = new Map(serializedProcedures.map((p) => [p.id, p.basePrice]));
+  const finance = fin
+    ? {
+        billing: fin.statuses(appointments, (id) => preco.get(id)),
+        showPrices: fin.showPrices,
+        canReceive: fin.ctx.can('fin_receber'),
+        insurers: await fin.insurers(),
+      }
+    : null;
+
+  // Paciente e agenda novos: o nome social é o nome da agenda.
+  const nomeSocial = await pacienteAgendaEnabled(tenantId);
+  const agendaNova = await agendaNewOptions(tenantId, from.toISOString().slice(0, 10), to.toISOString().slice(0, 10));
+  // Agenda nova: os selos do card (1ª vez, aniversário, confirmou pelo WhatsApp ou link).
+  let selos: Record<string, Badge[]> = {};
+  if (agendaNova && appointments.length) {
+    const jaVieram = await db.appointment.findMany({
+      where: { patientId: { in: [...new Set(appointments.map((a) => a.patientId))] }, status: 'ATTENDED', startTime: { lt: from } },
+      select: { patientId: true },
+      distinct: ['patientId'],
+    });
+    selos = appointmentBadges(
+      appointments.map((a) => ({ id: a.id, patientId: a.patientId, startTime: a.startTime, status: a.status, confirmationSource: a.confirmationSource, birthDate: a.patient.birthDate })),
+      new Set(jaVieram.map((x) => x.patientId)),
+    );
+  }
   return {
-    appointments,
+    appointments: appointments.map(({ patient, ...a }) => ({ ...a, badges: selos[a.id] ?? [], patient: { id: patient.id, name: nomeSocial ? displayName(patient) : patient.name } })),
+    agendaNova,
     blockedSlots,
+    finance,
     professionals: daUnidade,
     unit: { id: unit.id, name: unit.name, multi: units.multi, noneHere },
     rules,
     procedures: serializedProcedures,
     workingHours: horarios,
+    workingDays,
     whatsappHealth,
     labels,
   };
@@ -225,15 +276,27 @@ export type AppointmentFormState =
   | { success: true; appointmentId: string }
   | { success: false; errors: Record<string, string[]>; message?: string };
 
+/**
+ * Hora de parede em UTC (lib/tz.ts): 14:00 vira 14:00Z. Montado com as partes
+ * UTC, e não com `setHours`, que usa o fuso de quem roda: na Vercel (UTC) dava
+ * o mesmo, mas num computador no horário de Brasília deslocava 3 horas.
+ */
 function buildDateTimes(date: string, startTime: string, endTime: string) {
   const [sh, sm] = startTime.split(':').map(Number);
   const [eh, em] = endTime.split(':').map(Number);
-  const base = parseISO(date);
-  const start = new Date(base);
-  start.setHours(sh, sm, 0, 0);
-  const end = new Date(base);
-  end.setHours(eh, em, 0, 0);
+  const [y, m, d] = date.split('-').map(Number);
+  const start = new Date(Date.UTC(y, m - 1, d, sh, sm, 0, 0));
+  const end = new Date(Date.UTC(y, m - 1, d, eh, em, 0, 0));
   return { start, end };
+}
+
+/** Itens e convênio que a janela de agendar manda quando o financeiro novo está ligado. */
+async function financeFields(fin: NonNullable<Awaited<ReturnType<typeof agendaFinance>>>, formData: FormData, type: string) {
+  const lidos = fin.readItems(formData);
+  if (!lidos.ok) return { ok: false as const, message: lidos.message };
+  const convenio = type === 'CONVENIO' ? String(formData.get('insuranceContactId') ?? '').trim() || null : null;
+  if (convenio && !(await fin.insurerOk(convenio))) return { ok: false as const, message: 'Convênio não encontrado.' };
+  return { ok: true as const, items: lidos.items, insuranceContactId: convenio };
 }
 
 // ─── Create appointment ───────────────────────────────────────────────────────
@@ -265,12 +328,23 @@ export async function createAppointment(
     return { success: false, errors: {}, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end);
+  // Agenda nova: tipo de atendimento, sala/equipamento, feriado e repetição.
+  const novo = await readNewAgendaFields(tenantId, formData);
+  if (!novo.ok) return { success: false, errors: {}, message: novo.message };
+  const regrasCriar = await agendaRules(tenantId);
+  if (novo.enabled) {
+    const feriado = await holidayBlock(tenantId, date, regrasCriar.blockHolidays);
+    if (feriado) return { success: false, errors: {}, message: feriado };
+    const sala = await checkResourceConflict(tenantId, novo, start, end);
+    if (sala) return { success: false, errors: {}, message: sala };
+  }
+
+  const conflict = regrasCriar.allowOverlap || novo.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end);
   if (conflict) {
     return {
       success: false,
       errors: {},
-      message: `Conflito com agendamento de ${conflict.patient.name} às ${start.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${conflict.unit ? ` (${conflict.unit.name})` : ''}`,
+      message: `Conflito com agendamento de ${conflict.patient.name} às ${wallClockTime(start)}${conflict.unit ? ` (${conflict.unit.name})` : ''}`,
     };
   }
 
@@ -284,32 +358,55 @@ export async function createAppointment(
   }
 
   const { current: unit } = await getUnitContext(tenantId, userId);
-  const appointment = await prisma.appointment.create({
-    data: {
-      tenantId,
-      unitId: unit.id,
-      patientId,
-      professionalId,
-      procedureId: procedureId || null,
-      startTime: start,
-      endTime: end,
-      status,
-      type,
-      notes: notes || null,
-      createdById: userId,
-      updatedById: userId,
-    },
-  });
+  const fin = await agendaFinance(tenantId);
+  const extra = fin ? await financeFields(fin, formData, type) : { ok: true as const, items: null, insuranceContactId: null };
+  if (!extra.ok) return { success: false, errors: {}, message: extra.message };
+  const dados = {
+    tenantId,
+    unitId: unit.id,
+    patientId,
+    professionalId,
+    procedureId: procedureId || null,
+    startTime: start,
+    endTime: end,
+    status,
+    type,
+    notes: notes || null,
+    createdById: userId,
+    updatedById: userId,
+    ...(fin ? { insuranceContactId: extra.insuranceContactId } : {}),
+    ...(novo.enabled ? { careTypeId: novo.careType?.id ?? null, agendaId: novo.resource?.id ?? null } : {}),
+  };
+  let appointment;
+  try {
+    // Com o financeiro novo, os itens (procedimentos e valores) entram junto, na mesma transação.
+    appointment = fin
+      ? await fin.ctx.db.$transaction(async (tx) => {
+          const criado = await tx.appointment.create({ data: dados });
+          await fin.save(tx, criado.id, extra.items);
+          return criado;
+        })
+      : await prisma.appointment.create({ data: dados });
+  } catch (e) {
+    if (e instanceof AgendaAbort) return { success: false, errors: {}, message: e.message };
+    throw e;
+  }
+
+  // Repetição: as outras datas da série, pulando as que dão conflito.
+  if (novo.enabled && novo.rule.kind !== 'none') {
+    await createSeries(tenantId, userId, appointment.id, dados, date, startTime, endTime, novo, regrasCriar);
+  }
 
   // Avisa o CRM depois da resposta; ele nunca falha nem atrasa o agendamento.
   after(() => notifyCrm(tenantId, { type: 'appointment.created', patientId, appointmentId: appointment.id }));
+  after(() => timelineAppointment(tenantId, appointment.id, 'created', userId));
+  await auditAppointment(tenantId, userId, appointment.id, 'APPOINTMENT_CREATED', null);
 
   if (sendWhatsApp) {
     // Record the message *before* returning, while we still control the request.
     // `after()` is an optimisation, not a guarantee — if the platform never runs
-    // the callback, a booking recorded here is still in the outbox and the
-    // gateway sends it within a couple of minutes. Recorded inside `after()`, the
-    // same booking would leave no trace and nobody would ever know.
+    // the callback, a booking recorded here still left a row in the history.
+    // Recorded inside `after()`, the same booking would leave no trace.
     let prepared: Preparation | null = null;
     try {
       prepared = await prepareAppointmentMessage(appointment.id, 'created');
@@ -323,7 +420,7 @@ export async function createAppointment(
       try {
         if (prepared?.kind === 'send') await deliverPrepared(prepared.send);
       } catch (error) {
-        // The row is already in the outbox; the gateway will pick it up.
+        // The row is already in the history, with the failure.
         console.error('[agenda] falha ao enviar WhatsApp de criacao', appointment.id, error);
       }
 
@@ -382,22 +479,54 @@ export async function updateAppointment(
     };
   }
 
-  await prisma.appointment.update({
-    where: { id, tenantId },
-    data: {
-      patientId,
-      professionalId,
-      procedureId: procedureId || null,
-      startTime: start,
-      endTime: end,
-      status,
-      type,
-      notes: notes || null,
-      updatedById: userId,
-    },
-  });
+  const fin = await agendaFinance(tenantId);
+  const extra = fin ? await financeFields(fin, formData, type) : { ok: true as const, items: null, insuranceContactId: null };
+  if (!extra.ok) return { success: false, errors: {}, message: extra.message };
+  const novoEditar = await readNewAgendaFields(tenantId, formData);
+  if (!novoEditar.ok) return { success: false, errors: {}, message: novoEditar.message };
+  if (novoEditar.enabled) {
+    const sala = await checkResourceConflict(tenantId, novoEditar, start, end, id);
+    if (sala) return { success: false, errors: {}, message: sala };
+  }
+  // Auditoria: a foto de antes, para gravar o que mudou.
+  const antes = await appointmentSnapshot(tenantId, id);
+  const antesRemarcar = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { startTime: true, endTime: true, professionalId: true, patientId: true, status: true } });
+  const dados = {
+    patientId,
+    professionalId,
+    procedureId: procedureId || null,
+    startTime: start,
+    endTime: end,
+    status,
+    type,
+    notes: notes || null,
+    updatedById: userId,
+    ...(fin ? { insuranceContactId: extra.insuranceContactId } : {}),
+    ...(novoEditar.enabled ? { careTypeId: novoEditar.careType?.id ?? null, agendaId: novoEditar.resource?.id ?? null } : {}),
+  };
+  try {
+    if (fin) {
+      await fin.ctx.db.$transaction(async (tx) => {
+        const r = await tx.appointment.updateMany({ where: { id, tenantId }, data: dados });
+        if (!r.count) throw new AgendaAbort('Agendamento não encontrado.');
+        await fin.save(tx, id, extra.items);
+      });
+    } else {
+      await prisma.appointment.update({ where: { id, tenantId }, data: dados });
+    }
+  } catch (e) {
+    if (e instanceof AgendaAbort) return { success: false, errors: {}, message: e.message };
+    throw e;
+  }
+  if (fin && status === 'ATTENDED') await fin.attended(id);
 
   after(() => notifyCrm(tenantId, { type: appointmentStatusEvent(status), patientId, appointmentId: id }));
+  // Linha do tempo só quando a situação mudou de verdade (editar a observação não é "confirmou" de novo).
+  if (!antes || antes.status !== status) after(() => timelineAppointment(tenantId, id, 'status', userId));
+  if (antesRemarcar && isReschedule(antesRemarcar, { startTime: start, endTime: end, professionalId })) {
+    await recordReschedule(tenantId, userId, id, antesRemarcar, { startTime: start, endTime: end, professionalId }, 'AGENDA', String(formData.get('rescheduleReason') ?? ''));
+  }
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_UPDATED', antes);
 
   revalidatePath('/agenda');
   return { success: true, appointmentId: id };
@@ -434,11 +563,18 @@ export async function moveAppointment(
     return { success: false, message: `Horário bloqueado${blocked.reason ? ` (${blocked.reason})` : ''}` };
   }
 
+  const antesMover = await appointmentSnapshot(tenantId, id);
+  const antesArrastar = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { startTime: true, endTime: true, professionalId: true, patientId: true, status: true } });
   const movido = await prisma.appointment.update({
     where: { id, tenantId },
     data: { startTime: start, endTime: end, professionalId, updatedById: userId },
   });
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_MOVED', antesMover);
+  if (antesArrastar && isReschedule(antesArrastar, { startTime: start, endTime: end, professionalId })) {
+    await recordReschedule(tenantId, userId, id, antesArrastar, { startTime: start, endTime: end, professionalId }, 'DRAG');
+  }
   after(() => notifyCrm(tenantId, { type: 'appointment.rescheduled', patientId: movido.patientId, appointmentId: id }));
+  after(() => timelineAppointment(tenantId, id, 'rescheduled', userId));
 
   revalidatePath('/agenda');
   return { success: true };
@@ -540,15 +676,20 @@ export async function updateAppointmentStatus(
   const bloqueio = await writeBlocked(tenantId);
   if (bloqueio) return;
 
+  const antesSituacao = await appointmentSnapshot(tenantId, id);
   const atualizado = await prisma.appointment.update({
     where: { id, tenantId },
     data: {
       status,
       cancelReason: status === 'CANCELLED' ? (cancelReason ?? null) : null,
+      ...(status === 'CONFIRMED' ? { confirmationSource: 'RECEPTION' } : {}),
       updatedById: userId,
     },
   });
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_STATUS', antesSituacao);
+  if (status === 'ATTENDED') await (await agendaFinance(tenantId))?.attended(id);
   after(() => notifyCrm(tenantId, { type: appointmentStatusEvent(status), patientId: atualizado.patientId, appointmentId: id }));
+  after(() => timelineAppointment(tenantId, id, 'status', userId));
 
   revalidatePath('/agenda');
 }
@@ -567,7 +708,11 @@ export async function cancelAppointment(id: string, cancelReason?: string) {
  * foreign key. Tenant-scoped: only the owner's row can be removed.
  */
 export async function deleteAppointment(id: string) {
-  const { tenantId } = await requireTenant();
+  const { tenantId, userId } = await requireTenant();
+  // Paciente e agenda novos: excluir (lançado por engano) é do dono e do administrador; os outros cancelam.
+  if ((await pacienteAgendaEnabled(tenantId)) && !(await hasCapability(tenantId, 'agenda_excluir'))) {
+    return { success: false as const, error: 'forbidden' as const, message: 'Só o dono ou o administrador exclui agendamento. Para tirar da agenda, use Cancelar.' };
+  }
 
   const bloqueio = await writeBlocked(tenantId);
   if (bloqueio) return { success: false as const, error: 'blocked' as const };
@@ -578,6 +723,12 @@ export async function deleteAppointment(id: string) {
   });
   if (!appt) return { success: false as const, error: 'not-found' };
 
+  // Financeiro completo: com pagamento não exclui; sem pagamento, as contas em aberto são canceladas.
+  const fin = await agendaFinance(tenantId);
+  const recusa = fin ? await fin.deleting(id) : null;
+  if (recusa) return { success: false as const, error: 'has-payment' as const, message: recusa };
+
+  const antesExcluir = await appointmentSnapshot(tenantId, id);
   await prisma.$transaction([
     prisma.whatsAppMessage.updateMany({
       where: { appointmentId: id, tenantId },
@@ -586,10 +737,10 @@ export async function deleteAppointment(id: string) {
     prisma.appointment.delete({ where: { id, tenantId } }),
   ]);
 
-  await prisma.auditLog.create({
-    data: { tenantId, action: 'APPOINTMENT_DELETED', entity: 'Appointment', entityId: id },
-  });
+  // O agendamento some; a foto de antes fica no registro, com quem excluiu.
+  await auditAppointmentDeleted(tenantId, userId, id, antesExcluir);
   after(() => notifyCrm(tenantId, { type: 'appointment.cancelled', patientId: appt.patientId, appointmentId: id }));
+  after(() => recordPatientEvent(tenantId, appt.patientId, 'appointment.deleted', 'Agendamento excluído da agenda', { refType: 'appointment', refId: id }));
 
   revalidatePath('/agenda');
   revalidatePath('/dashboard');
@@ -623,10 +774,15 @@ export async function advanceAppointment(
   id: string,
   action: FlowAction,
   cancelReason?: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true; openCents?: number } | { ok: false; message: string }> {
   const { tenantId, userId } = await requireTenant();
   const bloqueio = await writeBlocked(tenantId);
   if (bloqueio) return { ok: false, message: bloqueio };
+  const fin = await agendaFinance(tenantId);
+  if (fin && action === 'start') {
+    const travado = await fin.startBlock(id);
+    if (travado) return { ok: false, message: travado };
+  }
 
   const appt = await prisma.appointment.findFirst({
     where: { id, tenantId },
@@ -636,23 +792,30 @@ export async function advanceAppointment(
 
   const mudanca = applyAction(appt, action, new Date());
   if (!mudanca) return { ok: false, message: 'Essa ação não cabe agora. Atualize a agenda.' };
+  const antesPasso = await appointmentSnapshot(tenantId, id);
 
   await prisma.appointment.update({
     where: { id, tenantId },
     data: {
       ...mudanca,
       ...(mudanca.status === 'CANCELLED' ? { cancelReason: cancelReason?.trim() || null } : {}),
-      ...(mudanca.status && mudanca.status !== 'CANCELLED' ? { cancelReason: null } : {}),
+      ...(mudanca.status && mudanca.status !== 'CANCELLED' ? { cancelReason: null, cancelReasonId: null, cancelledBy: null } : {}),
+      ...(mudanca.status === 'CONFIRMED' ? { confirmationSource: 'RECEPTION' } : {}),
+      ...(mudanca.status === 'SCHEDULED' ? { confirmationSource: null } : {}),
       updatedById: userId,
     },
   });
   if (mudanca.status && mudanca.status !== appt.status) {
     const status = mudanca.status;
     after(() => notifyCrm(tenantId, { type: appointmentStatusEvent(status), patientId: appt.patientId, appointmentId: id }));
+    after(() => timelineAppointment(tenantId, id, 'status', userId));
   }
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_STATUS', antesPasso);
+  // Terminou: fatura sozinho (se a clínica ligou) e devolve o que falta receber, para a tela sugerir "Receber agora".
+  const openCents = fin && mudanca.status === 'ATTENDED' ? await fin.attended(id) : undefined;
   revalidatePath('/agenda');
   revalidatePath('/dashboard');
-  return { ok: true };
+  return { ok: true, openCents };
 }
 
 /** Põe ou tira o rótulo de um horário. */
@@ -664,10 +827,26 @@ export async function setAppointmentLabel(id: string, labelId: string | null): P
     const existe = await prisma.appointmentLabel.findFirst({ where: { id: labelId, tenantId }, select: { id: true } });
     if (!existe) return { ok: false, message: 'Rótulo não encontrado.' };
   }
+  const antesRotulo = await appointmentSnapshot(tenantId, id);
   const r = await prisma.appointment.updateMany({ where: { id, tenantId }, data: { labelId, updatedById: userId } });
   if (!r.count) return { ok: false, message: 'Agendamento não encontrado.' };
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_LABEL', antesRotulo);
   revalidatePath('/agenda');
   return { ok: true };
+}
+
+/**
+ * A auditoria do agendamento (aba Auditoria da janela): quem criou e cada
+ * alteração, com antes e depois. Com o paciente e a agenda novos ligados.
+ */
+export async function getAppointmentAuditAction(id: string) {
+  const { tenantId } = await requireTenant();
+  if (!(await pacienteAgendaEnabled(tenantId))) return null;
+  if (await capabilityBlocked(tenantId, 'agenda')) return null;
+  const existe = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { id: true } });
+  const historico = await loadAppointmentAudit(tenantId, id);
+  if (!existe && !historico.length) return null;
+  return historico;
 }
 
 /**
@@ -681,7 +860,7 @@ export async function getAppointmentDetail(id: string) {
   const appointment = await db.appointment.findFirst({
     where: { id },
     include: {
-      patient: { select: { id: true, name: true, controlNumber: true, birthDate: true, phoneEncrypted: true, email: true } },
+      patient: { select: { id: true, name: true, socialName: true, controlNumber: true, birthDate: true, phoneEncrypted: true, email: true, priority: true, priorityType: true, customFields: true } },
       professional: { select: { id: true, name: true } },
       procedure: { select: { id: true, name: true, durationMinutes: true, basePrice: true } },
       label: { select: { id: true, name: true, color: true } },
@@ -743,7 +922,15 @@ export async function getAppointmentDetail(id: string) {
 
   const nomeDe = (uid: string | null) => quem.find((u) => u.id === uid)?.name ?? null;
   const p = appointment.patient;
-  const paciente = { id: p.id, name: p.name, controlNumber: p.controlNumber, birthDate: p.birthDate, email: p.email };
+  // Paciente e agenda novos: nome social, observações marcadas "aparece na agenda" e respostas destacadas.
+  const novo = await pacienteAgendaEnabled(tenantId);
+  const [notasAgenda, campos] = novo
+    ? await Promise.all([
+        db.patientNote.findMany({ where: { patientId, showInAgenda: true }, orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }], take: 5, select: { id: true, content: true } }),
+        db.patientCustomField.findMany({ where: { active: true, highlight: true }, select: { id: true, label: true, type: true, options: true, required: true, hasNote: true, highlight: true, active: true } }),
+      ])
+    : [[], []];
+  const paciente = { id: p.id, name: novo ? displayName(p) : p.name, controlNumber: p.controlNumber, birthDate: p.birthDate, email: p.email };
   return {
     appointment: {
       ...appointment,
@@ -756,8 +943,22 @@ export async function getAppointmentDetail(id: string) {
       whatsapp: phone ? normalizeBrazilPhone(phone) : '',
     },
     lastVisit: ultimo ? { at: ultimo.startTime, professional: ultimo.professional.name } : null,
+    agendaNotes: notasAgenda,
+    alerts: novo ? highlightedAnswers(campos, readCustomAnswers(p.customFields)).map((h) => `${h.label}: ${h.text}`) : [],
+    priority: novo && p.priority ? priorityLabel(p.priorityType) : null,
+    /** Paciente e agenda novos: a aba Auditoria. */
+    audit: novo,
+    /** Rótulo da situação ("Confirmado pelo paciente", "Cancelado pela clínica"). */
+    statusText: statusLabel(appointment.status, { confirmationSource: appointment.confirmationSource, cancelledBy: appointment.cancelledBy }),
+    reschedules: novo ? await loadReschedules(tenantId, id) : [],
+    professionals: novo ? await db.professional.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }) : [],
+    careType: novo && appointment.careTypeId ? await db.careType.findFirst({ where: { id: appointment.careTypeId }, select: { name: true, color: true } }) : null,
+    resource: novo && appointment.agendaId ? await db.agendaResource.findFirst({ where: { id: appointment.agendaId }, select: { name: true } }) : null,
+    series: novo && appointment.seriesId ? { index: (appointment.seriesIndex ?? 0) + 1, total: await db.appointment.count({ where: { seriesId: appointment.seriesId } }) } : null,
     history: historico,
     financial: financeiro,
+    /** Financeiro completo ligado: a aba Financeiro carrega os itens e as contas deste agendamento. */
+    newFinance: Boolean(await agendaFinance(tenantId)),
     createdBy: nomeDe(appointment.createdById),
     updatedBy: nomeDe(appointment.updatedById),
   };
@@ -811,4 +1012,338 @@ export async function deleteAppointmentLabel(id: string): Promise<{ ok: true } |
   revalidatePath('/agenda');
   revalidatePath('/configuracoes');
   return { ok: true };
+}
+
+
+// ─── Situação, cancelamento e remarcação (spec 2026-11-18, F4) ──────────────
+
+type Ok = { ok: true } | { ok: false; message: string };
+
+async function novoLigado(tenantId: string) {
+  return pacienteAgendaEnabled(tenantId);
+}
+
+/** Grava a remarcação: de onde veio e para onde foi. Pediu pelo WhatsApp (situação "remarcado") fica marcado. */
+async function recordReschedule(
+  tenantId: string,
+  userId: string | null,
+  appointmentId: string,
+  before: { startTime: Date; endTime: Date; professionalId: string; patientId: string; status: string },
+  after: { startTime: Date; endTime: Date; professionalId: string },
+  source: 'AGENDA' | 'DRAG' | 'BULK',
+  reason?: string,
+) {
+  if (!(await novoLigado(tenantId))) return;
+  await prisma.appointmentReschedule.create({
+    data: {
+      tenantId,
+      appointmentId,
+      patientId: before.patientId,
+      fromStart: before.startTime,
+      fromEnd: before.endTime,
+      fromProfessionalId: before.professionalId,
+      toStart: after.startTime,
+      toEnd: after.endTime,
+      toProfessionalId: after.professionalId,
+      reason: reason?.trim().slice(0, 200) || null,
+      source,
+      patientAsked: before.status === 'RESCHEDULED',
+      byUserId: userId,
+    },
+  });
+  // Quem pediu para remarcar e ganhou horário novo volta a "a confirmar".
+  if (before.status === 'RESCHEDULED') {
+    await prisma.appointment.updateMany({ where: { id: appointmentId, tenantId, status: 'RESCHEDULED' }, data: { status: 'SCHEDULED', confirmationSource: null } });
+  }
+}
+
+async function loadReschedules(tenantId: string, appointmentId: string) {
+  const rows = await prisma.appointmentReschedule.findMany({ where: { tenantId, appointmentId }, orderBy: { createdAt: 'desc' }, take: 50 });
+  const ids = [...new Set(rows.flatMap((r) => [r.fromProfessionalId, r.toProfessionalId, r.byUserId]).filter((x): x is string => !!x))];
+  const [profs, users] = await Promise.all([
+    prisma.professional.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } }),
+    prisma.user.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } }),
+  ]);
+  const nome = (id: string | null, l: { id: string; name: string }[]) => l.find((x) => x.id === id)?.name ?? null;
+  return rows.map((r) => ({
+    id: r.id,
+    fromStart: r.fromStart,
+    toStart: r.toStart,
+    fromProfessional: nome(r.fromProfessionalId, profs),
+    toProfessional: nome(r.toProfessionalId, profs),
+    reason: r.reason,
+    source: r.source,
+    patientAsked: r.patientAsked,
+    by: nome(r.byUserId, users) ?? 'Sistema',
+    at: r.createdAt,
+  }));
+}
+
+/** Os motivos de cancelamento da clínica (na primeira vez, cria os padrão) e se o motivo é obrigatório. */
+export async function cancelOptionsAction(): Promise<{ reasons: { id: string; name: string }[]; required: boolean } | null> {
+  const { tenantId } = await requireTenant();
+  if (!(await novoLigado(tenantId))) return null;
+  let rows = await prisma.cancelReason.findMany({ where: { tenantId, active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }], select: { id: true, name: true } });
+  if (!rows.length && !(await prisma.cancelReason.count({ where: { tenantId } }))) {
+    await prisma.cancelReason.createMany({ data: DEFAULT_CANCEL_REASONS.map((name, order) => ({ tenantId, name, order })), skipDuplicates: true });
+    rows = await prisma.cancelReason.findMany({ where: { tenantId, active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }], select: { id: true, name: true } });
+  }
+  return { reasons: rows, required: (await agendaRules(tenantId)).cancelReasonRequired };
+}
+
+/**
+ * Cancelar com quem cancelou (paciente ou clínica) e o motivo da lista. O
+ * horário fica livre e o agendamento continua no histórico.
+ */
+export async function cancelAppointmentFull(id: string, input: { cancelledBy: string; reasonId?: string | null; reasonText?: string | null; scope?: 'one' | 'next' | 'all' }): Promise<Ok> {
+  const { tenantId, userId } = await requireTenant();
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'agenda'));
+  if (bloqueio) return { ok: false, message: bloqueio };
+  const appt = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { id: true, patientId: true, status: true, arrivedAt: true, startedAt: true } });
+  if (!appt) return { ok: false, message: 'Agendamento não encontrado.' };
+  if (appt.status === 'CANCELLED') return { ok: false, message: 'Este agendamento já está cancelado.' };
+  if (appt.status === 'ATTENDED') return { ok: false, message: 'Atendimento já finalizado não se cancela. Reabra antes, se precisar.' };
+  const motivo = input.reasonId ? await prisma.cancelReason.findFirst({ where: { id: input.reasonId, tenantId }, select: { name: true } }) : null;
+  if (input.reasonId && !motivo) return { ok: false, message: 'Motivo não encontrado.' };
+  const outro = motivo?.name === 'Outro';
+  const erro = cancelError(input, { required: (await agendaRules(tenantId)).cancelReasonRequired, otherSelected: outro });
+  if (erro) return { ok: false, message: erro };
+  const antes = await appointmentSnapshot(tenantId, id);
+  await prisma.appointment.update({
+    where: { id, tenantId },
+    data: {
+      status: 'CANCELLED',
+      cancelledBy: input.cancelledBy,
+      cancelReasonId: input.reasonId || null,
+      cancelReason: cancelReasonText(motivo?.name, input.reasonText, outro),
+      arrivedAt: null,
+      startedAt: null,
+      finishedAt: null,
+      updatedById: userId,
+    },
+  });
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_STATUS', antes);
+  // Série: "este e os próximos" ou "todos", sem mexer nos já atendidos, faltas e cancelados.
+  if (input.scope === 'next' || input.scope === 'all') {
+    const serie = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { seriesId: true, startTime: true } });
+    if (serie?.seriesId) {
+      const outros = await prisma.appointment.findMany({
+        where: {
+          tenantId,
+          seriesId: serie.seriesId,
+          id: { not: id },
+          status: { in: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED'] },
+          ...(input.scope === 'next' ? { startTime: { gt: serie.startTime } } : {}),
+        },
+        select: { id: true },
+      });
+      for (const o of outros) {
+        const fotoOutro = await appointmentSnapshot(tenantId, o.id);
+        await prisma.appointment.update({
+          where: { id: o.id, tenantId },
+          data: { status: 'CANCELLED', cancelledBy: input.cancelledBy, cancelReasonId: input.reasonId || null, cancelReason: cancelReasonText(motivo?.name, input.reasonText, outro), updatedById: userId },
+        });
+        await auditAppointment(tenantId, userId, o.id, 'APPOINTMENT_STATUS', fotoOutro, { note: 'cancelado junto com a série' });
+      }
+    }
+  }
+  after(() => notifyCrm(tenantId, { type: 'appointment.cancelled', patientId: appt.patientId, appointmentId: id }));
+  after(() => timelineAppointment(tenantId, id, 'status', userId));
+  revalidatePath('/agenda');
+  revalidatePath('/dashboard');
+  return { ok: true };
+}
+
+/** Trocar a situação direto pela lista da janela (cancelar usa `cancelAppointmentFull`). */
+export async function setStatusDirectAction(id: string, target: 'SCHEDULED' | 'CONFIRMED' | 'ATTENDED' | 'MISSED'): Promise<Ok & { openCents?: number }> {
+  const { tenantId, userId } = await requireTenant();
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'agenda'));
+  if (bloqueio) return { ok: false, message: bloqueio };
+  if (!['SCHEDULED', 'CONFIRMED', 'ATTENDED', 'MISSED'].includes(target)) return { ok: false, message: 'Situação inválida.' };
+  const appt = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { id: true, patientId: true, status: true, arrivedAt: true, startedAt: true, finishedAt: true } });
+  if (!appt) return { ok: false, message: 'Agendamento não encontrado.' };
+  const mudanca = directStatusChange(appt, target, new Date());
+  if (!mudanca) return { ok: true };
+  const antes = await appointmentSnapshot(tenantId, id);
+  await prisma.appointment.update({
+    where: { id, tenantId },
+    data: {
+      ...mudanca,
+      cancelReason: null,
+      cancelReasonId: null,
+      cancelledBy: null,
+      ...(target === 'CONFIRMED' ? { confirmationSource: 'RECEPTION' } : target === 'SCHEDULED' ? { confirmationSource: null } : {}),
+      updatedById: userId,
+    },
+  });
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_STATUS', antes);
+  after(() => notifyCrm(tenantId, { type: appointmentStatusEvent(target), patientId: appt.patientId, appointmentId: id }));
+  after(() => timelineAppointment(tenantId, id, 'status', userId));
+  const fin = await agendaFinance(tenantId);
+  const openCents = fin && target === 'ATTENDED' ? await fin.attended(id) : undefined;
+  revalidatePath('/agenda');
+  revalidatePath('/dashboard');
+  return { ok: true, openCents };
+}
+
+/**
+ * Remarcar: o mesmo agendamento vai para outro dia, hora ou profissional
+ * (itens, cobrança e conversa continuam presos nele) e fica o registro de
+ * onde veio, para onde foi, quem remarcou e o motivo.
+ */
+export async function rescheduleAppointmentAction(
+  id: string,
+  input: { date: string; startTime: string; endTime: string; professionalId: string; reason?: string },
+): Promise<Ok> {
+  const { tenantId, userId } = await requireTenant();
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'agenda'));
+  if (bloqueio) return { ok: false, message: bloqueio };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !/^\d{2}:\d{2}$/.test(input.startTime) || !/^\d{2}:\d{2}$/.test(input.endTime)) return { ok: false, message: 'Data ou horário inválido.' };
+  const { start, end } = buildDateTimes(input.date, input.startTime, input.endTime);
+  if (end <= start) return { ok: false, message: 'O fim precisa ser depois do início.' };
+  const foreign = await refOutsideTenant(tenantId, { professionalId: input.professionalId });
+  if (foreign) return { ok: false, message: refErrorMessage(foreign) };
+  const antes = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { startTime: true, endTime: true, professionalId: true, patientId: true, status: true } });
+  if (!antes) return { ok: false, message: 'Agendamento não encontrado.' };
+  if (['CANCELLED', 'ATTENDED', 'MISSED'].includes(antes.status)) return { ok: false, message: 'Só dá para remarcar o que ainda vai acontecer.' };
+  if (!isReschedule(antes, { startTime: start, endTime: end, professionalId: input.professionalId })) return { ok: false, message: 'Escolha outro dia, horário ou profissional.' };
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, input.professionalId, start, end, id);
+  if (conflict) return { ok: false, message: `Conflito com o agendamento de ${conflict.patient.name} às ${wallClockTime(conflict.startTime)}.` };
+  const blocked = await findBlocked(prisma, tenantId, input.professionalId, start, end);
+  if (blocked) return { ok: false, message: `Horário bloqueado${blocked.reason ? ` (${blocked.reason})` : ''}.` };
+  const foto = await appointmentSnapshot(tenantId, id);
+  await prisma.appointment.update({ where: { id, tenantId }, data: { startTime: start, endTime: end, professionalId: input.professionalId, arrivedAt: null, startedAt: null, updatedById: userId } });
+  await recordReschedule(tenantId, userId, id, antes, { startTime: start, endTime: end, professionalId: input.professionalId }, 'AGENDA', input.reason);
+  await auditAppointment(tenantId, userId, id, 'APPOINTMENT_MOVED', foto, { note: input.reason?.trim() || undefined });
+  after(() => notifyCrm(tenantId, { type: 'appointment.rescheduled', patientId: antes.patientId, appointmentId: id }));
+  after(() => timelineAppointment(tenantId, id, 'rescheduled', userId, { from: antes.startTime }));
+  revalidatePath('/agenda');
+  return { ok: true };
+}
+
+
+// ─── Tipos de atendimento, salas, feriados e repetição (spec 2026-11-18, F4) ─
+
+type NewFields =
+  | { ok: false; message: string }
+  | {
+      ok: true;
+      enabled: boolean;
+      careType: { id: string; allowOverlap: boolean; durationMinutes: number } | null;
+      resource: { id: string; name: string; allowOverlap: boolean } | null;
+      rule: RepeatRule;
+    };
+
+/** Lê do formulário o tipo de atendimento, a sala/equipamento e a repetição (só com a agenda nova). */
+async function readNewAgendaFields(tenantId: string, formData: FormData): Promise<NewFields> {
+  if (!(await pacienteAgendaEnabled(tenantId))) return { ok: true, enabled: false, careType: null, resource: null, rule: { kind: 'none' } };
+  const careTypeId = String(formData.get('careTypeId') ?? '');
+  const agendaId = String(formData.get('agendaId') ?? '');
+  const careType = careTypeId ? await prisma.careType.findFirst({ where: { id: careTypeId, tenantId }, select: { id: true, allowOverlap: true, durationMinutes: true } }) : null;
+  if (careTypeId && !careType) return { ok: false, message: 'Tipo de atendimento não encontrado.' };
+  const resource = agendaId ? await prisma.agendaResource.findFirst({ where: { id: agendaId, tenantId }, select: { id: true, name: true, allowOverlap: true } }) : null;
+  if (agendaId && !resource) return { ok: false, message: 'Sala ou equipamento não encontrado.' };
+  const kind = String(formData.get('repeat') ?? 'none');
+  const rule: RepeatRule = {
+    kind: isRepeatKind(kind) ? kind : 'none',
+    count: Number(formData.get('repeatCount') ?? 0) || undefined,
+    until: String(formData.get('repeatUntil') ?? '') || undefined,
+    everyDays: Number(formData.get('repeatEvery') ?? 0) || undefined,
+  };
+  return { ok: true, enabled: true, careType, resource, rule };
+}
+
+async function checkResourceConflict(
+  tenantId: string,
+  f: { resource: { id: string; name: string; allowOverlap: boolean } | null; careType: { allowOverlap: boolean } | null },
+  start: Date,
+  end: Date,
+  excludeId?: string,
+): Promise<string | null> {
+  if (!f.resource || f.resource.allowOverlap || f.careType?.allowOverlap) return null;
+  const outro = await prisma.appointment.findFirst({
+    where: { tenantId, agendaId: f.resource.id, status: { notIn: ['CANCELLED', 'MISSED'] }, ...(excludeId ? { NOT: { id: excludeId } } : {}), AND: [{ startTime: { lt: end } }, { endTime: { gt: start } }] },
+    select: { startTime: true, patient: { select: { name: true } } },
+  });
+  return outro ? `${f.resource.name} já está ocupada às ${wallClockTime(outro.startTime)} (${outro.patient.name}).` : null;
+}
+
+/** Cria as outras datas da série com os mesmos dados, pulando conflito, bloqueio e feriado bloqueado. */
+async function createSeries(
+  tenantId: string,
+  userId: string,
+  firstId: string,
+  dados: Record<string, unknown>,
+  date: string,
+  startTime: string,
+  endTime: string,
+  f: Extract<NewFields, { ok: true }>,
+  rules: Awaited<ReturnType<typeof agendaRules>>,
+) {
+  const datas = occurrences(date, f.rule).slice(1);
+  await prisma.appointment.update({ where: { id: firstId, tenantId }, data: { seriesId: firstId, seriesIndex: 0 } });
+  let i = 1;
+  for (const d of datas) {
+    const { start, end } = buildDateTimes(d, startTime, endTime);
+    const prof = String(dados.professionalId);
+    const ruim =
+      (await holidayBlock(tenantId, d, rules.blockHolidays)) ||
+      (rules.allowOverlap || f.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, prof, start, end)) ||
+      (await findBlocked(prisma, tenantId, prof, start, end)) ||
+      (await checkResourceConflict(tenantId, f, start, end));
+    if (ruim) continue;
+    const criado = await prisma.appointment.create({ data: { ...(dados as Parameters<typeof prisma.appointment.create>[0]['data']), startTime: start, endTime: end, seriesId: firstId, seriesIndex: i++ } });
+    await auditAppointment(tenantId, userId, criado.id, 'APPOINTMENT_CREATED', null, { note: 'repetição' });
+  }
+}
+
+/** Antes de salvar a repetição: as datas e quais dão conflito (essas serão puladas). */
+export async function previewSeriesAction(input: {
+  date: string;
+  startTime: string;
+  endTime: string;
+  professionalId: string;
+  agendaId?: string;
+  careTypeId?: string;
+  repeat: string;
+  repeatCount?: number;
+  repeatUntil?: string;
+  repeatEvery?: number;
+}): Promise<{ date: string; problem: string | null }[]> {
+  const { tenantId } = await requireTenant();
+  if (!(await pacienteAgendaEnabled(tenantId))) return [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !isRepeatKind(input.repeat)) return [];
+  const fd = new FormData();
+  fd.set('careTypeId', input.careTypeId ?? '');
+  fd.set('agendaId', input.agendaId ?? '');
+  const f = await readNewAgendaFields(tenantId, fd);
+  if (!f.ok) return [];
+  if (await refOutsideTenant(tenantId, { professionalId: input.professionalId })) return [];
+  const rules = await agendaRules(tenantId);
+  const datas = occurrences(input.date, { kind: input.repeat, count: input.repeatCount, until: input.repeatUntil, everyDays: input.repeatEvery });
+  const out: { date: string; problem: string | null }[] = [];
+  for (const d of datas) {
+    const { start, end } = buildDateTimes(d, input.startTime, input.endTime);
+    const conflito = rules.allowOverlap || f.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, input.professionalId, start, end);
+    const bloqueio = await findBlocked(prisma, tenantId, input.professionalId, start, end);
+    out.push({
+      date: d,
+      problem:
+        (await holidayBlock(tenantId, d, rules.blockHolidays)) ??
+        (conflito ? `conflito com ${conflito.patient.name}` : bloqueio ? 'horário bloqueado' : await checkResourceConflict(tenantId, f, start, end)),
+    });
+  }
+  return out;
+}
+
+/** Tipos de atendimento, salas e feriados do período, para a agenda e a janela de agendar. */
+async function agendaNewOptions(tenantId: string, from: string, to: string) {
+  if (!(await pacienteAgendaEnabled(tenantId))) return null;
+  const [careTypes, resources, custom, rules] = await Promise.all([
+    prisma.careType.findMany({ where: { tenantId, active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }], select: { id: true, name: true, color: true, durationMinutes: true, allowOverlap: true } }),
+    prisma.agendaResource.findMany({ where: { tenantId, active: true }, orderBy: [{ order: 'asc' }, { name: 'asc' }], select: { id: true, name: true, color: true } }),
+    clinicHolidays(tenantId, from, to),
+    agendaRules(tenantId),
+  ]);
+  return { careTypes, resources, holidays: holidaysBetween(from, to, custom), blockHolidays: rules.blockHolidays };
 }

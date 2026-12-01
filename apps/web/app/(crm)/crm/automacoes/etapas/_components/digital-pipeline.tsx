@@ -60,7 +60,11 @@ const DELAYS: { value: number; label: string }[] = [
   { value: 30, label: 'Depois de 30 minutos' },
   { value: 60, label: 'Depois de 1 hora' },
   { value: 180, label: 'Depois de 3 horas' },
+  { value: 720, label: 'Depois de 12 horas' },
   { value: 1440, label: 'Depois de 1 dia' },
+  // 2 dias e 2 dias e meio: cabem na janela grátis de 72 horas do anúncio (follow-up).
+  { value: 2880, label: 'Depois de 2 dias' },
+  { value: 3600, label: 'Depois de 2 dias e meio' },
   { value: 4320, label: 'Depois de 3 dias' },
   { value: 10080, label: 'Depois de 7 dias' },
 ];
@@ -184,7 +188,7 @@ export function DigitalPipeline({
         )}
         <p className="min-w-0 flex-1 text-xs text-muted-foreground">
           Cada coluna é uma etapa. O gatilho roda sozinho quando o lead é criado ou movido para a etapa e as condições batem. Se o lead sair antes
-          da hora, a ação com atraso não acontece. Mensagens e bots não vão para quem respondeu SAIR.
+          da hora, a ação com atraso não acontece. Mensagens e bots não vão para quem pediu para não receber mensagens.
         </p>
         <Link href={`/crm?funil=${currentId}`} className="btn-outline btn-sm">
           Voltar ao funil
@@ -396,7 +400,8 @@ function AutomationDialog({
   const [to, setTo] = useState(cond.to ?? '18:00');
   const [sources, setSources] = useState<LeadSourceKey[]>(cond.sources ?? []);
   const [condTags, setCondTags] = useState<string[]>(cond.tagIds ?? []);
-  const temCondicao = Boolean(cond.days || cond.from || cond.sources || cond.tagIds);
+  const [adWindow, setAdWindow] = useState(Boolean(cond.adWindow));
+  const temCondicao = Boolean(cond.days || cond.from || cond.sources || cond.tagIds || cond.adWindow);
   const [condAberta, setCondAberta] = useState(temCondicao);
 
   const t = templates.find((x) => x.id === templateId);
@@ -421,6 +426,7 @@ function AutomationDialog({
         ...(hours ? { from, to } : {}),
         ...(sources.length ? { sources } : {}),
         ...(condTags.length ? { tagIds: condTags } : {}),
+        ...(adWindow ? { adWindow: true } : {}),
       }
     : {};
 
@@ -537,6 +543,18 @@ function AutomationDialog({
                         ))}
                       </div>
                     </fieldset>
+                    <div>
+                      <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" checked={adWindow} onChange={(e) => setAdWindow(e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
+                        <span>
+                          Só dentro da janela grátis do anúncio (72 horas)
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            Para quem chegou por anúncio do Facebook ou Instagram e foi respondido em até 24 horas: a Meta não cobra os modelos
+                            aprovados nas 72 horas seguintes. Fora desse prazo, esta automação não roda.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
                     {tags.length > 0 && (
                       <TagPicker legend="Com alguma destas tags (nenhuma marcada: qualquer lead)" tags={tags} value={condTags} onChange={setCondTags} />
                     )}

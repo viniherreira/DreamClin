@@ -1,13 +1,13 @@
-import { encrypt, getTenantClient } from '@clinicaiq/db';
+import { encrypt, getTenantClient, type Prisma } from '@clinicaiq/db';
+import type { CloudAd } from '@clinicaiq/whatsapp';
 import { chatKey } from '@/lib/phone';
 import { conversationHash, conversationHashes } from './phone';
 
 /**
  * Gravar no CRM uma mensagem que chegou pela API oficial (webhook da Meta).
  *
- * É o mesmo que o gateway faz para o QR (`apps/whatsapp-gateway/src/chat-log.ts`):
- * conversa por número, mensagem cifrada, sem duplicar pelo id do WhatsApp, e o
- * resumo da conversa só mexido pela mensagem mais nova. Mudar os dois juntos.
+ * Conversa por número, mensagem cifrada, sem duplicar pelo id do WhatsApp, e o
+ * resumo da conversa só mexido pela mensagem mais nova.
  */
 
 function masterKey(): string {
@@ -45,6 +45,8 @@ export interface IngestInput {
   mimeType?: string | null;
   /** Botões que foram junto (aviso da agenda), para a conversa mostrar. */
   buttons?: { id: string; title: string }[];
+  /** Anúncio de onde a pessoa veio (clique para o WhatsApp). */
+  ad?: CloudAd;
   at: Date;
 }
 
@@ -95,6 +97,7 @@ export async function ingestChat(tenantId: string, input: IngestInput): Promise<
         mediaRef: input.mediaRef ?? null,
         mimeType: input.mimeType ?? null,
         ...(input.buttons?.length ? { buttons: input.buttons } : {}),
+        ...(input.ad ? { ad: input.ad as unknown as Prisma.InputJsonValue } : {}),
       },
     ],
     skipDuplicates: true,

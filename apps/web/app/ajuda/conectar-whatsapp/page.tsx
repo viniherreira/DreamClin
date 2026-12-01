@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { LegalPage } from '@/components/legal-page';
 import { COMPANY } from '@/lib/company';
+import { pageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: `Como conectar o WhatsApp · ${COMPANY.brand}`,
-  description: `Passo a passo para a clínica ligar o próprio número de WhatsApp ao ${COMPANY.brand} pela API oficial da Meta.`,
-};
+export const metadata: Metadata = pageMetadata({
+  title: 'Como conectar o WhatsApp oficial da clínica',
+  description: `Passo a passo para a clínica ligar o próprio número de WhatsApp ao ${COMPANY.brand} pela API oficial da Meta, sem QR code e sem celular ligado.`,
+  path: '/ajuda/conectar-whatsapp',
+});
 
 /**
  * Ajuda para a clínica ligar o próprio número pelo botão "Conectar com a Meta"
@@ -116,6 +118,10 @@ export default function ConectarWhatsAppPage() {
 
       <h2>Se algo der errado</h2>
       <ul>
+        <li>
+          <strong>&ldquo;ID do app inválido&rdquo; depois de colocar o número:</strong> isso acontece quando a conexão é feita pelo
+          navegador do celular. Faça pelo computador e use o celular só para confirmar no WhatsApp Business (ou ler o QR code).
+        </li>
         <li>
           <strong>A janela da Meta não abre:</strong> libere as janelas (pop-up) para o {b} no navegador e desligue bloqueadores de
           anúncio ou VPN.

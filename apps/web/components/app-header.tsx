@@ -13,6 +13,7 @@ import { Logo, LogoMark } from './logo';
 import { UserMenu } from './user-menu';
 import { UnitSwitcher, type UnitChoice } from './unit-switcher';
 import { AvailabilityToggle } from './crm-availability';
+import { PatientPalette } from './patient-palette';
 
 export function AppHeader({
   clinicName,
@@ -24,12 +25,19 @@ export function AppHeader({
   canPlanos,
   space = 'clinic',
   showSwitcher = false,
+  crmTheme,
   units = null,
   crmOnly = false,
   agentes = false,
   crmManager,
   crmAvailable,
+  patientPalette = false,
+  finance = false,
 }: {
+  /** Paciente e agenda novos: a busca vira a janela do Ctrl+K. */
+  patientPalette?: boolean;
+  /** Financeiro completo: o menu do celular mostra os mesmos itens da lateral. */
+  finance?: boolean;
   /** É Gestor no CRM: o menu do celular mostra o mesmo que a lateral. */
   crmManager?: boolean;
   /** No CRM: se a pessoa está disponível para receber leads (a chave do topo). */
@@ -44,6 +52,8 @@ export function AppHeader({
   canPlanos: boolean;
   space?: Space;
   showSwitcher?: boolean;
+  /** O tema do CRM vale só nas telas do CRM (no plano só CRM, Configurações usa o menu do CRM e o tema normal). */
+  crmTheme?: boolean;
   /** Mais de uma unidade que a pessoa vê: o seletor de unidade. */
   units?: UnitChoice | null;
   /** A clínica contratou só o CRM. */
@@ -56,7 +66,7 @@ export function AppHeader({
   const buscaId = useId();
   const [busca, setBusca] = useState('');
   // O menu do celular precisa esconder exatamente o mesmo que a lateral.
-  const itens = withAgentes(navFor(role, space, crmOnly, crmManager), agentes);
+  const itens = withAgentes(navFor(role, space, crmOnly, crmManager, finance, patientPalette), agentes);
   const ativo = activeHref(itens, pathname);
   const atual = itens.find((i) => i.href === ativo);
   // A busca rápida de paciente, como a do topo do Clínica nas Nuvens: Enter abre a lista filtrada.
@@ -102,7 +112,8 @@ export function AppHeader({
 
         {units && <UnitSwitcher units={units} />}
 
-        {buscaPaciente && (
+        {buscaPaciente && patientPalette && <PatientPalette />}
+        {buscaPaciente && !patientPalette && (
           <form
             role="search"
             className="relative hidden w-72 lg:block"
@@ -128,7 +139,7 @@ export function AppHeader({
 
         {crmAvailable !== undefined && <AvailabilityToggle initial={crmAvailable} />}
         {/* O CRM guarda o tema dele, à parte do resto (components/crm-theme.tsx). */}
-        {space === 'crm' ? <CrmThemeToggle /> : <ThemeToggle />}
+        {(crmTheme ?? space === 'crm') ? <CrmThemeToggle /> : <ThemeToggle />}
         <div className="mx-1 h-6 w-px bg-border" aria-hidden="true" />
 
         <UserMenu

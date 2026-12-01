@@ -1,6 +1,13 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// `agenda-mirror` lê os módulos da clínica (lib/access), que é só do servidor.
+vi.mock('server-only', () => ({}));
+
+// As tags automáticas (canal e procedimento) têm o próprio teste (auto-tags.db.test.ts);
+// aqui ficam desligadas para as contas de tags deste arquivo continuarem exatas.
+const SEM_TAGS_AUTO = { crm: { autoTags: false } };
 
 /** As conversas do CRM contra o banco de desenvolvimento, numa clínica descartável. */
 const envFile = resolve(__dirname, '..', '.env.local');
@@ -17,7 +24,7 @@ describe.skipIf(!process.env.DATABASE_URL)('conversas (banco)', async () => {
   const key = process.env.ENCRYPTION_MASTER_KEY!;
 
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const tenant = await prisma.tenant.create({ data: { clerkOrgId: `conv_${suffix}`, name: 'Conversas', slug: `conv-${suffix}` } });
+  const tenant = await prisma.tenant.create({ data: { clerkOrgId: `conv_${suffix}`, name: 'Conversas', slug: `conv-${suffix}`, settings: SEM_TAGS_AUTO } });
   const user = await prisma.user.create({ data: { tenantId: tenant.id, name: 'Recepção', email: `r-${suffix}@teste.local`, role: 'RECEPTIONIST' } });
   const outra = await prisma.user.create({ data: { tenantId: tenant.id, name: 'Dona', email: `d-${suffix}@teste.local`, role: 'OWNER' } });
   const db = getTenantClient(tenant.id);
@@ -25,7 +32,7 @@ describe.skipIf(!process.env.DATABASE_URL)('conversas (banco)', async () => {
   await ensureDefaultPipeline(db, tenant.id);
 
   let seq = 0;
-  /** O que o gateway gravaria: conversa sem classificar e uma mensagem do contato. */
+  /** O que o webhook gravaria: conversa sem classificar e uma mensagem do contato. */
   async function chegou(phone: string, name: string, text = 'Oi!') {
     const k = chatKey(phone);
     const conv = await prisma.conversation.create({
@@ -241,5 +248,21 @@ describe.skipIf(!process.env.DATABASE_URL)('conversas (banco)', async () => {
     await c.classifyConversation(db, tenant.id, id);
     expect(await c.linkConversation(db, id, { patientId: p.id })).toEqual({ ok: true });
     expect(await get(id)).toMatchObject({ patientId: p.id, status: 'ACTIVE' });
+  });
+
+  it('lembrete da agenda só entra no CRM para quem já é do CRM', async () => {
+    const { crmKnowsPatient } = await import('./agenda-mirror');
+    // Paciente que só agendou: sem conversa nem lead, o lembrete não abre conversa.
+    expect(await crmKnowsPatient(tenant.id, '11 98765-1077')).toBe(false);
+    // Já conversa no CRM.
+    const id = await chegou('11 98765-1077', 'Paula');
+    expect(await crmKnowsPatient(tenant.id, '11 98765-1077')).toBe(true);
+    // Conversa recusada não conta.
+    await prisma.conversation.update({ where: { id }, data: { status: 'DECLINED' } });
+    expect(await crmKnowsPatient(tenant.id, '11 98765-1077')).toBe(false);
+    // Tem lead com esse telefone (mesmo digitado sem o 9).
+    const lead = await createLead(db, actor, { name: 'Rui', phone: '11 8765-1078' });
+    if (!lead.ok) throw new Error(lead.message);
+    expect(await crmKnowsPatient(tenant.id, '11 98765-1078')).toBe(true);
   });
 });

@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Building2 } from 'lucide-react';
 import { LogoMark } from './logo';
+import { firstLetters } from '@/lib/initials';
 
 type RailItem = { href: string; label: string; short?: string; icon: React.ComponentType<{ className?: string }> };
 
@@ -18,18 +18,11 @@ export function CrmRail({
   active,
   counts,
   clinicName,
-  showSwitcher,
-  clinicHome = '/dashboard',
-  crmOnly = false,
 }: {
   items: RailItem[];
   active: string | undefined;
   counts: Record<string, number>;
   clinicName: string;
-  showSwitcher: boolean;
-  clinicHome?: string;
-  /** Só o CRM contratado: a chave do topo não aparece, então o atalho fica aqui. */
-  crmOnly?: boolean;
 }) {
   return (
     <nav aria-label="Menu principal" className="hidden w-[92px] shrink-0 flex-col bg-rail text-rail-foreground md:flex print:!hidden">
@@ -74,20 +67,9 @@ export function CrmRail({
       </ul>
 
       <div className="space-y-1 px-1.5 pb-3">
-        {showSwitcher && crmOnly && (
-          <nav aria-label="Trocar de módulo">
-            <Link
-              href={clinicHome}
-              className="flex flex-col items-center gap-1 rounded-lg px-1 py-2.5 text-[11px] font-medium leading-tight hover:bg-rail-active/60 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
-            >
-              <Building2 className="h-[22px] w-[22px]" aria-hidden="true" />
-              Clínica
-            </Link>
-          </nav>
-        )}
         <div className="flex justify-center pt-1" title={clinicName}>
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-gradient text-xs font-semibold text-white">
-            <span aria-hidden="true">{clinicName.slice(0, 2).toUpperCase()}</span>
+            <span aria-hidden="true">{firstLetters(clinicName, 2)}</span>
             <span className="sr-only">Clínica: {clinicName}</span>
           </span>
         </div>

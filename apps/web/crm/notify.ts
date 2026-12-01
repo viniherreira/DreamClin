@@ -60,6 +60,8 @@ export async function notifyPatientCreated(tenantId: string, patientId: string):
 const QUOTE_OPEN = ['DRAFT', 'SENT', 'VIEWED'] as const;
 
 async function applyEvent(tenantId: string, event: ClinicEvent) {
+  // Pagamento recebido ainda não move o lead: nenhuma automação usa este aviso por enquanto.
+  if (event.type === 'payment.received') return;
   const db = getTenantClient(tenantId);
   const refId = 'appointmentId' in event ? event.appointmentId : event.quoteId;
   const ref = 'appointmentId' in event ? { appointmentId: refId } : { quoteId: refId };
@@ -147,14 +149,15 @@ async function applyEvent(tenantId: string, event: ClinicEvent) {
     },
   });
 
+  // O valor antes de mover: o aviso de "fechou" à Meta leva o valor do orçamento.
+  if (plan.wonValueCents !== undefined) {
+    await db.lead.update({ where: { id: lead.id, tenantId }, data: { estimatedValueCents: plan.wonValueCents } });
+  }
+
   if (plan.moveTo && plan.moveTo !== lead.stageId) {
     await moveLead(db, automacao, lead.id, { stageId: plan.moveTo, origin: { event: event.type, ...ref } });
     // As automações "na hora" da etapa nova (mensagem, tarefa…) saem já.
     await runDueAutomations(new Date(), { tenantId });
-  }
-
-  if (plan.wonValueCents !== undefined) {
-    await db.lead.update({ where: { id: lead.id, tenantId }, data: { estimatedValueCents: plan.wonValueCents } });
   }
 
   if (plan.completes?.length) {

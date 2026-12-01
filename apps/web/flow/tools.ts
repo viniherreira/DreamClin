@@ -2,12 +2,14 @@ import 'server-only';
 
 /** Leituras do conector. Tudo pelo cliente do tenant da ligação; nada de telefone, CPF ou prontuário. */
 import { getTenantClient, prisma } from '@clinicaiq/db';
-import { readAgendaRules } from '@/lib/agenda-rules';
+import { holidayBlock } from '@/lib/agenda-booking';
+import { readAgendaRules, type AgendaRules } from '@/lib/agenda-rules';
 import { clinicNow, freeSlots } from '@/lib/availability';
+import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { wallClockTime } from '@/lib/tz';
 import { mainUnit } from '@/lib/unit-rules';
 import { listUnits } from '@/lib/units';
-import { buildWorkingHoursMap } from '@/lib/working-hours';
+import { buildWorkingDaysMap } from '@/lib/working-hours';
 import { wallDate } from './dates';
 
 export type Result =
@@ -27,14 +29,21 @@ export async function unitFor(tenantId: string, unidadeId?: string) {
 
 export type Onde = NonNullable<Awaited<ReturnType<typeof unitFor>>>;
 
-/** Expediente do profissional no dia (nulo = não atende). */
+/** Expediente naquele dia (nulo = não atende): vale a escala por dia, com folgas e plantões. */
 export async function workingDay(tenantId: string, professionalId: string, date: Date, onde: Onde) {
-  const map = await buildWorkingHoursMap(tenantId, [professionalId], {
+  const day = date.toISOString().slice(0, 10);
+  const map = await buildWorkingDaysMap(tenantId, [professionalId], day, day, {
     unitId: onde.unit.id,
     mainId: onde.main.id,
     businessHours: onde.unit.businessHours,
   });
-  return map[professionalId]?.[date.getUTCDay()] ?? null;
+  return map[professionalId]?.[day] ?? null;
+}
+
+/** O feriado vale como na tela: só com a agenda nova e o bloqueio ligado. */
+export async function isHoliday(tenantId: string, date: string, rules: AgendaRules): Promise<boolean> {
+  if (!rules.blockHolidays || !(await pacienteAgendaEnabled(tenantId))) return false;
+  return (await holidayBlock(tenantId, date, true)) !== null;
 }
 
 /** Agora no relógio de parede da clínica, no mesmo formato do banco. */
@@ -111,6 +120,9 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
   const duracao = proc?.durationMinutes || rules.defaultDurationMinutes;
   const agora = clinicNow();
   if (args.data! < agora.date) return { ok: true, data: { horarios: [], duracaoMinutos: duracao } };
+  if (await isHoliday(tenantId, args.data!, rules)) {
+    return { ok: true, data: { horarios: [], duracaoMinutos: duracao, aviso: 'feriado: a clínica não marca nesse dia' } };
+  }
 
   const fim = new Date(dia.getTime() + 24 * 60 * 60_000);
   const db = getTenantClient(tenantId);

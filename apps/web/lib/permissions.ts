@@ -36,7 +36,42 @@ export type Capability =
   /** CRM: leads, funil, tarefas e conversão em paciente. */
   | 'crm'
   /** CRM: etapas do funil, tags, motivos de perda e excluir lead. */
-  | 'crm_config';
+  | 'crm_config'
+  // ── Financeiro completo (spec 2026-11-16). A capacidade `financeiro` acima
+  // continua valendo para as telas antigas; estas são as do módulo novo.
+  /** Ver contas a receber e a pagar e as movimentações. */
+  | 'fin_ver'
+  /** Receber: na agenda, no orçamento, na ficha e nas contas. */
+  | 'fin_receber'
+  /** Lançar e pagar contas a pagar. */
+  | 'fin_pagar'
+  /** Abrir, movimentar e fechar o próprio caixa. */
+  | 'fin_caixa'
+  /** Ver e fechar o caixa de outra pessoa. */
+  | 'fin_caixas_outros'
+  /** Estornar pagamento e cancelar título. */
+  | 'fin_estornar'
+  /** Renegociar dívida. */
+  | 'fin_renegociar'
+  /** Conferir, aprovar e faturar comissões. */
+  | 'fin_comissoes'
+  /** Ver as próprias comissões (o profissional, se a clínica liberar). */
+  | 'fin_comissoes_proprias'
+  /** Relatórios gerenciais: visão geral, fluxo de caixa e DRE. */
+  | 'fin_relatorios'
+  /** Configurações do financeiro: contas, categorias, formas, regras. */
+  | 'fin_config'
+  // ── Paciente e agenda (spec 2026-11-18).
+  /** Exportar a lista de pacientes e a ficha (a recepção, só se a clínica liberar). */
+  | 'pacientes_exportar'
+  /** Excluir agendamento lançado por engano (some da agenda, fica na auditoria). */
+  | 'agenda_excluir'
+  /** Alterações em massa na agenda. */
+  | 'agenda_massa'
+  /** Apagar anexos do paciente (o profissional, só os que ele mesmo subiu). */
+  | 'anexos_apagar'
+  /** Escalas, tipos de atendimento, agendas, motivos de cancelamento e feriados. */
+  | 'agenda_config';
 
 /**
  * O que cada papel alcança.
@@ -74,11 +109,29 @@ const DIA_A_DIA: readonly Capability[] = [
 const CRM: readonly Capability[] = ['crm'];
 const CRM_ADMIN: readonly Capability[] = ['crm', 'crm_config'];
 
+/**
+ * Financeiro novo. A recepção trabalha sem depender do dono (recebe, lança,
+ * opera o caixa, renegocia); fica trancado o que é difícil de desfazer ou é
+ * de gestão: estorno, caixa dos outros, comissões, relatórios e configuração.
+ * O profissional só vê as próprias comissões, e só se a clínica liberar
+ * (`Tenant.settings.finance.professionalSeesCommissions`, conferido em `fin/guard.ts`).
+ */
+const FIN_RECEPCAO: readonly Capability[] = ['fin_ver', 'fin_receber', 'fin_pagar', 'fin_caixa', 'fin_renegociar', 'fin_comissoes_proprias'];
+const FIN_GESTAO: readonly Capability[] = [...FIN_RECEPCAO, 'fin_caixas_outros', 'fin_estornar', 'fin_comissoes', 'fin_relatorios', 'fin_config'];
+
+/**
+ * Paciente e agenda: a recepção configura o dia a dia da agenda; exportar,
+ * excluir, mexer em massa e apagar anexos ficam com quem responde pela clínica.
+ * Exportar pela recepção depende da clínica (`Tenant.settings.patients.receptionCanExport`,
+ * conferido em `lib/access.ts`); apagar anexo pelo profissional, só os dele (na action).
+ */
+const PAC_GESTAO: readonly Capability[] = ['pacientes_exportar', 'agenda_excluir', 'agenda_massa', 'anexos_apagar', 'agenda_config'];
+
 const GRANTS: Record<Role, readonly Capability[]> = {
-  OWNER: [...DIA_A_DIA, ...ADMIN_ONLY, ...CRM_ADMIN],
-  ADMIN: [...DIA_A_DIA, ...ADMIN_ONLY, ...CRM_ADMIN],
-  RECEPTIONIST: [...DIA_A_DIA, ...CRM],
-  PROFESSIONAL: [...DIA_A_DIA, ...CRM],
+  OWNER: [...DIA_A_DIA, ...ADMIN_ONLY, ...CRM_ADMIN, ...FIN_GESTAO, ...PAC_GESTAO],
+  ADMIN: [...DIA_A_DIA, ...ADMIN_ONLY, ...CRM_ADMIN, ...FIN_GESTAO, ...PAC_GESTAO],
+  RECEPTIONIST: [...DIA_A_DIA, ...CRM, ...FIN_RECEPCAO, 'agenda_config'],
+  PROFESSIONAL: [...DIA_A_DIA, ...CRM, 'fin_comissoes_proprias'],
 };
 
 /**
@@ -112,6 +165,22 @@ const LABEL: Record<Capability, string> = {
   privacidade: 'os dados de privacidade e o histórico de alterações',
   crm: 'o CRM',
   crm_config: 'a configuração do funil do CRM',
+  fin_ver: 'as contas e movimentações do financeiro',
+  fin_receber: 'os recebimentos',
+  fin_pagar: 'as contas a pagar',
+  fin_caixa: 'o caixa',
+  fin_caixas_outros: 'o caixa de outras pessoas',
+  fin_estornar: 'estornos e cancelamentos',
+  fin_renegociar: 'as renegociações',
+  fin_comissoes: 'o faturamento de comissões',
+  fin_comissoes_proprias: 'as comissões',
+  fin_relatorios: 'os relatórios gerenciais do financeiro',
+  fin_config: 'as configurações do financeiro',
+  pacientes_exportar: 'exportar pacientes',
+  agenda_excluir: 'excluir agendamentos',
+  agenda_massa: 'as alterações em massa da agenda',
+  anexos_apagar: 'apagar anexos',
+  agenda_config: 'as configurações da agenda',
 };
 
 export function capabilityDeniedMessage(capability: Capability): string {

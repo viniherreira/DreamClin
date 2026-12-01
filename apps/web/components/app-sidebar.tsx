@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useLiveUnread } from './crm-chat/unread';
 import {
   LayoutDashboard, CalendarDays, Users, Stethoscope, FileText, Wallet,
-  Bot, MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap,
+  Bot, MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap, TrendingUp, Receipt, Banknote, ClipboardList, Percent, Cake, CalendarCheck, Hourglass, Sun,
 } from 'lucide-react';
 import { CrmRail } from './crm-rail';
 import { ClinicSidebar } from './clinic-sidebar';
@@ -47,6 +47,32 @@ export const CLINIC_NAV: NavItem[] = [
 ];
 
 /**
+ * Os itens do financeiro completo: entram no grupo Financeiro só na clínica com
+ * a bandeira ligada (`fin/flag.ts`). As outras telas do financeiro ficam nas
+ * abas do topo de cada uma (`components/fin/fin-nav.tsx`).
+ */
+export const FINANCE_NAV: NavItem[] = [
+  { href: '/financeiro/caixa', label: 'Caixa', icon: Banknote, capability: 'fin_caixa', group: 'Financeiro' },
+  { href: '/financeiro/a-faturar', label: 'A faturar', icon: ClipboardList, capability: 'fin_ver', group: 'Financeiro' },
+  { href: '/financeiro/contas', label: 'Contas', icon: Receipt, capability: 'fin_ver', group: 'Financeiro' },
+  { href: '/financeiro/comissoes', label: 'Comissões', icon: Percent, capability: 'fin_comissoes', group: 'Financeiro' },
+];
+
+/**
+ * Telas do paciente e da agenda novos (spec 2026-11-18), só com a bandeira
+ * `pacienteAgendaEnabled`. Cada item entra logo depois do endereço da chave.
+ */
+export const PATIENT_AGENDA_NAV: Record<string, NavItem[]> = {
+  '/agenda': [
+    { href: '/agenda/confirmacoes', label: 'Confirmações', icon: CalendarCheck, capability: 'agenda', group: 'Atendimento' },
+    { href: '/agenda/lista-de-espera', label: 'Lista de espera', icon: Hourglass, capability: 'agenda', group: 'Atendimento' },
+    { href: '/agenda/meu-dia', label: 'Meu dia', icon: Sun, capability: 'agenda', group: 'Atendimento' },
+    { href: '/relatorios/agenda', label: 'Relatórios da agenda', icon: BarChart3, capability: 'agenda_config', group: 'Atendimento' },
+  ],
+  '/pacientes': [{ href: '/pacientes/aniversariantes', label: 'Aniversariantes', icon: Cake, capability: 'pacientes', group: 'Atendimento' }],
+};
+
+/**
  * O menu do espaço CRM. Transmissões e Chatbot entram nas próximas etapas. O
  * próprio espaço só abre para quem tem `crm` (ver `crm/guard.ts`).
  */
@@ -57,7 +83,8 @@ export const CRM_NAV: NavItem[] = [
   { href: '/crm/leads', label: 'Leads', icon: List, capability: 'crm' },
   { href: '/crm/tarefas', label: 'Tarefas', icon: ListChecks, capability: 'crm' },
   { href: '/crm/automacoes', label: 'Automações', icon: Zap, capability: 'crm' },
-  { href: '/crm/whatsapp', label: 'WhatsApp', icon: Smartphone, capability: 'crm_config' },
+  { href: '/crm/anuncios', label: 'Anúncios', icon: TrendingUp, capability: 'crm' },
+  { href: '/crm/whatsapp', label: 'Canais', icon: Smartphone, capability: 'crm_config' },
   // Todo mundo entra (o próprio perfil); a equipe, os funis e o resto são do gestor.
   { href: '/crm/configuracoes', label: 'Configurações do CRM', short: 'Configurações', icon: Settings, capability: 'crm' },
 ];
@@ -67,8 +94,14 @@ export const CRM_NAV: NavItem[] = [
  * do cargo no CRM (`crmManager`), não do perfil da clínica; sem ele informado,
  * vale o padrão do perfil.
  */
-export function navFor(role: string | null | undefined, space: Space = 'clinic', crmOnly = false, crmManager?: boolean) {
-  const nav = space === 'crm' ? CRM_NAV : CLINIC_NAV.filter((item) => !crmOnly || item.href === '/configuracoes');
+export function navFor(role: string | null | undefined, space: Space = 'clinic', crmOnly = false, crmManager?: boolean, finance = false, patientAgenda = false) {
+  // Os itens do financeiro novo entram logo depois de "Financeiro"; os do paciente e da agenda, depois da tela deles.
+  const clinica = CLINIC_NAV.flatMap((item) => [
+    item,
+    ...(finance && item.href === '/financeiro' ? FINANCE_NAV : []),
+    ...(patientAgenda ? (PATIENT_AGENDA_NAV[item.href] ?? []) : []),
+  ]);
+  const nav = space === 'crm' ? CRM_NAV : clinica.filter((item) => !crmOnly || item.href === '/configuracoes');
   return nav.filter((item) => {
     if (!item.capability) return true;
     if (item.capability === 'crm_config' && crmManager !== undefined) return can(role, 'crm') && crmManager;
@@ -103,10 +136,19 @@ export function AppSidebar({
   crmOnly = false,
   crmManager,
   agentes = false,
+  finance = false,
+  patientAgenda = false,
+  standing,
 }: {
   /** A central de agentes está disponível para esta pessoa. */
   agentes?: boolean;
   clinicName: string;
+  /** A situação do plano, no cartão da clínica. */
+  standing?: { label: string; tone: 'ok' | 'warn' | 'blocked' };
+  /** Financeiro completo ligado nesta clínica. */
+  finance?: boolean;
+  /** Paciente e agenda novos ligados nesta clínica. */
+  patientAgenda?: boolean;
   /** É Gestor no CRM (mostra Equipe, WhatsApp e Configurações do CRM). */
   crmManager?: boolean;
   role: string;
@@ -119,15 +161,15 @@ export function AppSidebar({
   counts?: Record<string, number>;
 }) {
   const pathname = usePathname();
-  const itens = withAgentes(navFor(role, space, crmOnly, crmManager), agentes);
+  const itens = withAgentes(navFor(role, space, crmOnly, crmManager, finance, patientAgenda), agentes);
   const unread = useLiveUnread(counts['/crm/conversas'] ?? 0);
   const contagem: Record<string, number> = { ...counts, '/crm/conversas': unread };
   const ativo = activeHref(itens, pathname);
 
   if (space === 'crm') {
     return (
-      <CrmRail items={itens} active={ativo} counts={contagem} clinicName={clinicName} showSwitcher={showSwitcher} clinicHome={clinicHomeFor(crmOnly)} crmOnly={crmOnly} />
+      <CrmRail items={itens} active={ativo} counts={contagem} clinicName={clinicName} />
     );
   }
-  return <ClinicSidebar items={itens} active={ativo} clinicName={clinicName} showSwitcher={showSwitcher} clinicHome={clinicHomeFor(crmOnly)} />;
+  return <ClinicSidebar items={itens} active={ativo} clinicName={clinicName} showSwitcher={showSwitcher} clinicHome={clinicHomeFor(crmOnly)} standing={standing} />;
 }

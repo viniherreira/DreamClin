@@ -4,6 +4,7 @@ import { LogoMark } from '@/components/logo';
 import { clinicNow } from '@/lib/availability';
 import { getBookingInfo } from './actions';
 import { BookingFlow } from './booking-flow';
+import { firstLetters } from '@/lib/initials';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const info = await getBookingInfo((await params).slug);
@@ -20,11 +21,11 @@ export default async function AgendarPage({ params }: { params: Promise<{ slug: 
   if (!info) notFound();
 
   return (
-    <div className="min-h-screen bg-canvas text-foreground">
+    <div className="min-h-[100dvh] bg-canvas text-foreground">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-4 sm:px-6">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-base font-bold text-primary-hover" aria-hidden="true">
-            {info.name.slice(0, 2).toUpperCase()}
+            {firstLetters(info.name, 2)}
           </div>
           <div className="min-w-0">
             <p className="truncate text-base font-semibold">{info.name}</p>
@@ -34,16 +35,33 @@ export default async function AgendarPage({ params }: { params: Promise<{ slug: 
       </header>
 
       <main id="main-content" className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
-        <h1 className="text-2xl font-bold tracking-tight">Agende seu horário</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Escolha o profissional, o dia e o horário. A confirmação chega pelo WhatsApp.</p>
-        <BookingFlow
-          slug={slug}
-          units={info.units}
-          professionals={info.professionals}
-          procedures={info.procedures}
-          today={clinicNow().date}
-          maxDaysAhead={info.maxDaysAhead}
-        />
+        {info.paused ? (
+          <div className="rounded-xl border border-border bg-surface p-6">
+            <h1 className="text-xl font-bold tracking-tight">Agendamento online indisponível no momento</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Para marcar seu horário, fale direto com a clínica
+              {info.phone ? (
+                <>
+                  {' '}pelo telefone <span className="font-medium text-foreground tabular-nums">{info.phone}</span>
+                </>
+              ) : null}
+              .
+            </p>
+          </div>
+        ) : (
+          <>
+            <h1 className="text-2xl font-bold tracking-tight">Agende seu horário</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Escolha o profissional, o dia e o horário. A confirmação chega pelo WhatsApp.</p>
+            <BookingFlow
+              slug={slug}
+              units={info.units}
+              professionals={info.professionals}
+              procedures={info.procedures}
+              today={clinicNow().date}
+              maxDaysAhead={info.maxDaysAhead}
+            />
+          </>
+        )}
       </main>
 
       <footer className="mx-auto flex max-w-3xl items-center justify-center gap-2 px-4 pb-8 text-xs text-muted-foreground">

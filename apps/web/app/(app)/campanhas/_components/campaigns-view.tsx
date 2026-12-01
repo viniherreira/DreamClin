@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Megaphone, Plus, Send, UserX } from 'lucide-react';
 import type { listCampaigns } from '../actions';
 import { NewCampaign } from './new-campaign';
+import { instantDateTimeBR } from '@/lib/tz';
 
 type Data = Awaited<ReturnType<typeof listCampaigns>>;
 
@@ -46,13 +46,10 @@ export function CampaignsView({ data }: { data: Data }) {
         <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/40">
           <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <div>
-            <p className="font-medium text-amber-900 dark:text-amber-200">WhatsApp não conectado</p>
+            <p className="font-medium text-amber-900 dark:text-amber-200">Campanhas em breve pelo WhatsApp oficial</p>
             <p className="mt-1 text-amber-800 dark:text-amber-300">
-              Conecte o número da clínica em{' '}
-              <Link href="/whatsapp" className="font-medium underline">
-                WhatsApp
-              </Link>{' '}
-              para poder enviar campanhas.
+              O envio de campanhas está pausado enquanto passa para a API oficial da Meta. As campanhas
+              anteriores continuam aqui embaixo.
             </p>
           </div>
         </div>
@@ -74,9 +71,7 @@ export function CampaignsView({ data }: { data: Data }) {
         <strong className="font-medium text-foreground">Como o envio é feito:</strong> as mensagens
         saem espaçadas (uma a cada 12 a 28 segundos, com pausas maiores a cada 20), porque disparo em
         massa é o que faz o WhatsApp bloquear um número. Uma campanha de 100 pessoas leva cerca de
-        40 minutos. Pode fechar a tela, o envio continua. Toda mensagem já vai com a opção de
-        responder <strong className="font-medium text-foreground">SAIR</strong>, e quem responde
-        isso para de receber automaticamente.
+        40 minutos. Pode fechar a tela, o envio continua.
       </div>
 
       {/* History */}
@@ -129,7 +124,7 @@ export function CampaignsView({ data }: { data: Data }) {
                   </div>
 
                   <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    {new Date(c.createdAt).toLocaleString('pt-BR')}
+                    {instantDateTimeBR(c.createdAt)}
                   </p>
                 </li>
               );

@@ -9,7 +9,12 @@ import { FinanceFilters } from './_components/finance-filters';
 import { FinancialDetail } from './_components/financial-detail';
 
 import { requireCapability } from '@/lib/guard';
-export const metadata = { title: 'Financeiro · DreamClin' };
+import { FinNav } from '@/components/fin/fin-nav';
+import { finContext } from '@/fin/guard';
+import { finPage } from '@/fin/page';
+import { redirect } from 'next/navigation';
+import { OverviewView } from './_components/overview-view';
+export const metadata = { title: 'Financeiro' };
 
 const TYPES: ReportType[] = ['recebimentos', 'orcamentos', 'agendamentos'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -37,10 +42,38 @@ interface PageProps {
  * do topo valem para os dois, e cada número do resumo abre o detalhe dele.
  */
 export default async function FinanceiroPage({ searchParams }: PageProps) {
-  await requireCapability('financeiro');
-
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : undefined);
+
+  // Financeiro completo ligado: a visão geral nova (o relatório antigo continua em ?antigo=1).
+  const fin = await finContext();
+  if (fin?.can('fin_ver') && one('antigo') !== '1') {
+    // A visão geral é da gestão; a recepção começa o dia pelo caixa.
+    if (!fin.can('fin_relatorios')) redirect(fin.can('fin_caixa') ? '/financeiro/caixa' : '/financeiro/contas');
+    const { nav } = await finPage('fin_relatorios');
+    return (
+      <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+        <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Visão geral</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Como está o dinheiro da clínica.</p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/financeiro/relatorios" className="btn-outline btn-md">
+              Relatórios
+            </Link>
+            <Link href="/financeiro?antigo=1" className="btn-ghost btn-md">
+              Relatório detalhado antigo
+            </Link>
+          </div>
+        </header>
+        <FinNav access={nav} />
+        <OverviewView today={clinicToday()} />
+      </div>
+    );
+  }
+  await requireCapability('financeiro');
+  const abas = fin?.can('fin_ver') ? { reverse: fin.can('fin_estornar'), cash: fin.can('fin_caixa'), reports: fin.can('fin_relatorios') } : null;
 
   const today = clinicToday();
   const from = DATE_RE.test(one('from') ?? '') ? (one('from') as string) : `${today.slice(0, 8)}01`;
@@ -72,10 +105,15 @@ export default async function FinanceiroPage({ searchParams }: PageProps) {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Financeiro</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          <span className="capitalize">{periodLabel(from, to)}</span>
+          {periodLabel(from, to)}
           <span className="print:hidden"> · resumo, recebimentos, orçamentos e agendamentos do período</span>
         </p>
       </header>
+      {abas && (
+        <div className="print:hidden">
+          <FinNav access={abas} />
+        </div>
+      )}
 
       <div className="print:hidden">
         <FinanceFilters
@@ -243,7 +281,9 @@ function CommissionsCard({
 
 function RevenueChart({ points, total }: { points: SeriesPoint[]; total: number }) {
   if (points.length === 0) return null;
-  const max = Math.max(1, ...points.map((p) => p.value));
+  const peak = Math.max(0, ...points.map((p) => p.value));
+  // A escala nunca é zero, para as barras vazias não dividirem por zero.
+  const max = Math.max(1, peak);
   const grouping = points[0].grouping;
   // Keep tick labels readable when there are many buckets.
   const step = Math.ceil(points.length / 12);
@@ -254,7 +294,7 @@ function RevenueChart({ points, total }: { points: SeriesPoint[]; total: number 
         <h2 className="text-sm font-semibold">
           Recebimentos por {grouping === 'day' ? 'dia' : 'mês'}
         </h2>
-        <span className="text-xs text-muted-foreground">pico {brl(max)}</span>
+        <span className="text-xs text-muted-foreground">{peak > 0 ? `pico ${brl(peak)}` : 'sem recebimentos no período'}</span>
       </div>
       <div
         className="flex h-36 items-end gap-1"
@@ -270,7 +310,7 @@ function RevenueChart({ points, total }: { points: SeriesPoint[]; total: number 
                 title={`${p.label}: ${brl(p.value)}`}
               />
             </div>
-            <span className="truncate text-center text-[9px] text-muted-foreground">
+            <span className="truncate text-center text-[10px] text-muted-foreground">
               {i % step === 0 ? p.label : ' '}
             </span>
           </div>
@@ -310,11 +350,11 @@ function Kpi({
   const inner = (
     <>
       <div className="flex items-center gap-2 text-muted-foreground">
-        <Icon className="h-4 w-4" aria-hidden="true" />
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <p className="text-xs font-medium">{label}</p>
         {href && <ArrowRight className="ml-auto h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100 print:hidden" aria-hidden="true" />}
       </div>
-      <p className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${toneCls}`}>{value}</p>
+      <p className={`mt-2 break-words text-lg font-semibold tracking-tight tabular-nums sm:text-2xl ${toneCls}`}>{value}</p>
       <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
     </>
   );

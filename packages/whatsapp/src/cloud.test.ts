@@ -105,6 +105,13 @@ describe('CloudApi', () => {
     expect(f.mock.calls[1][0]).toBe('https://graph.facebook.com/v23.0/waba/message_templates?after=X');
   });
 
+  it('lista os números da conta (coexistência não manda o id do número)', async () => {
+    const f = vi.fn(async () => ok({ data: [{ id: '1279209198609150', display_phone_number: '+55 11 90000-5000' }, { id: 'lixo' }] }));
+    const api = new CloudApi({ token: 't', phoneNumberId: '', wabaId: 'W1', fetchImpl: f as unknown as typeof fetch });
+    expect((await api.listPhoneNumbers()).map((n) => n.id)).toEqual(['1279209198609150']);
+    expect(String((f.mock.calls[0] as unknown as [string])[0])).toContain('/W1/phone_numbers');
+  });
+
   it('troca o código do cadastro pelo token', async () => {
     const f = vi.fn(async () => ok({ access_token: 'TOKEN' }));
     expect(await exchangeSignupCode({ appId: 'a', appSecret: 's', code: 'c', fetchImpl: f as unknown as typeof fetch })).toBe('TOKEN');
@@ -121,6 +128,13 @@ describe('erros da Meta', () => {
     expect(describeGraphError(400, { error: { code } }).userMessage).toContain(trecho);
   });
   it('5xx pode tentar de novo', () => expect(describeGraphError(503, {}).retryable).toBe(true));
+  it('mostra o motivo de verdade em vez de "Invalid parameter"', () => {
+    const e = describeGraphError(400, {
+      error: { code: 100, message: 'Invalid parameter', error_user_msg: 'Já existe conteúdo em Português (BR) para este modelo.' },
+    });
+    expect(e.userMessage).toBe('A Meta recusou: Já existe conteúdo em Português (BR) para este modelo.');
+    expect(describeGraphError(400, { error: { code: 100, message: 'Invalid parameter' } }).userMessage).toBe('A Meta recusou: Invalid parameter');
+  });
 });
 
 describe('variáveis de modelo', () => {
@@ -214,6 +228,58 @@ describe('parseCloudWebhook', () => {
       }),
     );
     expect(ev[0]).toMatchObject({ kind: 'echo', to: '551187654321', content: { text: 'Até amanhã' } });
+  });
+
+  it('mensagem que veio de anúncio traz o anúncio (referral)', () => {
+    const ev = parseCloudWebhook(
+      envelope('messages', {
+        messages: [
+          {
+            from: '5511999990000',
+            id: 'wamid.AD',
+            timestamp: '1760000000',
+            type: 'text',
+            text: { body: 'Quero saber da prótese' },
+            referral: {
+              source_url: 'https://fb.me/4YAcPbZJ2',
+              source_id: '120226305854810726',
+              source_type: 'ad',
+              headline: 'Prótese de Mama',
+              body: 'Apenas este mês…',
+              media_type: 'image',
+              image_url: 'https://scontent.xx.fbcdn.net/v/t45.abc',
+              ctwa_clid: 'CLID1',
+              welcome_message: { text: 'Oi!' },
+            },
+          },
+        ],
+      }),
+    );
+    expect(ev[0]).toMatchObject({
+      kind: 'message',
+      content: {
+        text: 'Quero saber da prótese',
+        ad: {
+          sourceId: '120226305854810726',
+          sourceType: 'ad',
+          sourceUrl: 'https://fb.me/4YAcPbZJ2',
+          headline: 'Prótese de Mama',
+          body: 'Apenas este mês…',
+          mediaType: 'image',
+          imageUrl: 'https://scontent.xx.fbcdn.net/v/t45.abc',
+          videoUrl: null,
+          ctwaClid: 'CLID1',
+        },
+      },
+    });
+  });
+
+  it('referral vazio ou com link estranho não vira anúncio nem link', () => {
+    const msg = (referral: object) =>
+      parseCloudWebhook(envelope('messages', { messages: [{ from: '1', id: 'x', type: 'text', text: { body: 'oi' }, referral }] }))[0];
+    expect((msg({}) as { content: object }).content).not.toHaveProperty('ad');
+    const ad = (msg({ headline: 'Promo', source_url: 'javascript:alert(1)', image_url: 'http://x' }) as { content: { ad: object } }).content.ad;
+    expect(ad).toMatchObject({ headline: 'Promo', sourceUrl: null, imageUrl: null });
   });
 
   it('ignora o que não é do WhatsApp e o que não é conversa', () => {

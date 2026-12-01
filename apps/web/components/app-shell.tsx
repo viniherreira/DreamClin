@@ -2,10 +2,13 @@ import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { prisma } from '@clinicaiq/db';
 import { AppSidebar } from '@/components/app-sidebar';
+import { financeEnabled } from '@/fin/flag';
+import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { AppHeader } from '@/components/app-header';
 import { SubscriptionBanner } from '@/components/subscription-banner';
-import type { Space } from '@/components/module-switcher';
+import { planScreens, type Space } from '@/components/module-switcher';
 import { getTenantAccess, getTenantModules } from '@/lib/access';
+import { standingLabel } from '@/lib/subscription';
 import { can, type Role } from '@/lib/permissions';
 import { effectiveRights } from '@/lib/crm-rights';
 import { conversationScope } from '@/crm/scope-rules';
@@ -66,22 +69,26 @@ export async function AppShell({
   const seat = Boolean(me?.crmSeat) || modules.crmWholeTeam;
   guard?.({ role, crm: modules.crm, seat, clinic: modules.clinic });
   const crmOnly = !modules.clinic;
+  const finance = space === 'clinic' && (await financeEnabled(tenant.id));
+  const patientAgenda = space === 'clinic' && (await pacienteAgendaEnabled(tenant.id));
+
+  const entraNoCrm = modules.crm && seat && can(role, 'crm');
+  // Cada plano vê só o que comprou (ver planScreens).
+  const { showSwitcher, shownSpace } = planScreens({ clinic: modules.clinic, crm: modules.crm, entraNoCrm, space });
 
   // Item "Agentes" no menu. Falha em silêncio: o menu nunca derruba a tela.
   const agentes =
-    space === 'clinic' && me
+    shownSpace === 'clinic' && me
       ? Boolean(await contaDaCentral(tenant.id, me.role as Role).catch(() => null))
       : false;
 
-  // O seletor só aparece para quem consegue entrar no CRM.
-  const showSwitcher = modules.crm && seat && can(role, 'crm');
   // O quadro de permissões manda (o cargo é só o ponto de partida dele).
   const rights = effectiveRights(role, me?.crmRole, me?.crmRights);
   const crmManager = rights.config;
 
   // Conversas não lidas, no menu do CRM.
   const unread =
-    space === 'crm' && showSwitcher
+    shownSpace === 'crm' && entraNoCrm
       ? await prisma.conversation
           .count({
             where: {
@@ -106,16 +113,19 @@ export async function AppShell({
   // dentro das listas longas não podem esticar a página — a tela de Conversas
   // ficava com uma rolagem enorme e vazia embaixo.
   return (
-    <div className="relative flex h-screen overflow-clip bg-background">
+    <div className="relative flex h-[100dvh] overflow-clip bg-background">
       <AppSidebar
         clinicName={tenant.name}
         role={role}
-        space={space}
+        space={shownSpace}
         showSwitcher={showSwitcher}
         counts={{ '/crm/conversas': unread }}
         crmOnly={crmOnly}
         crmManager={crmManager}
         agentes={agentes}
+        finance={finance}
+        patientAgenda={patientAgenda}
+        standing={standingLabel(access)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader
@@ -126,15 +136,18 @@ export async function AppShell({
           roleLabel={ROLE_LABEL[role] ?? 'Sem perfil'}
           canConfig={can(me?.role, 'configuracoes')}
           canPlanos={can(me?.role, 'planos')}
-          space={space}
+          space={shownSpace}
+          crmTheme={space === 'crm'}
           showSwitcher={showSwitcher}
           units={units}
           crmOnly={crmOnly}
           crmManager={crmManager}
           agentes={agentes}
-          crmAvailable={space === 'crm' && showSwitcher ? (me?.crmAvailable ?? true) : undefined}
+          crmAvailable={shownSpace === 'crm' && entraNoCrm ? (me?.crmAvailable ?? true) : undefined}
+          patientPalette={patientAgenda}
+          finance={finance}
         />
-        <SubscriptionBanner access={access} />
+        <SubscriptionBanner access={access} canManage={can(me?.role, 'planos')} />
         <main id="main-content" className="flex-1 overflow-auto bg-canvas">
           {children}
         </main>

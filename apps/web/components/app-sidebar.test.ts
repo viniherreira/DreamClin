@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { activeHref, navFor, withAgentes, CLINIC_NAV, CRM_NAV } from './app-sidebar';
-import { clinicHomeFor } from './module-switcher';
+import { clinicHomeFor, planScreens } from './module-switcher';
 
 /**
  * O que cada perfil enxerga no menu.
@@ -83,13 +83,13 @@ describe('navFor — espaço do CRM', () => {
   });
 
   it('a recepção trabalha o funil; só dono e admin configuram', () => {
-    expect(crm('RECEPTIONIST')).toEqual(['/crm/painel', '/crm', '/crm/conversas', '/crm/leads', '/crm/tarefas', '/crm/automacoes', '/crm/configuracoes']);
+    expect(crm('RECEPTIONIST')).toEqual(['/crm/painel', '/crm', '/crm/conversas', '/crm/leads', '/crm/tarefas', '/crm/automacoes', '/crm/anuncios', '/crm/configuracoes']);
     expect(crm('OWNER')).toEqual(CRM_NAV.map((i) => i.href));
     expect(crm('ADMIN')).toContain('/crm/configuracoes');
   });
 
   it('o profissional usa o CRM, mas sem as configurações', () => {
-    expect(crm('PROFESSIONAL')).toEqual(['/crm/painel', '/crm', '/crm/conversas', '/crm/leads', '/crm/tarefas', '/crm/automacoes', '/crm/configuracoes']);
+    expect(crm('PROFESSIONAL')).toEqual(['/crm/painel', '/crm', '/crm/conversas', '/crm/leads', '/crm/tarefas', '/crm/automacoes', '/crm/anuncios', '/crm/configuracoes']);
   });
 
   it('as configurações do CRM seguem o cargo no CRM, não o perfil', () => {
@@ -123,6 +123,18 @@ describe('clínica só com o CRM', () => {
     expect(navFor('OWNER', 'crm', true).map((i) => i.href)).toEqual(navFor('OWNER', 'crm').map((i) => i.href));
     expect(clinicHomeFor(true)).toBe('/configuracoes');
     expect(clinicHomeFor(false)).toBe('/dashboard');
+  });
+
+  it('cada plano vê só o que comprou', () => {
+    // Completo: a chave Clínica/CRM aparece.
+    expect(planScreens({ clinic: true, crm: true, entraNoCrm: true, space: 'clinic' })).toEqual({ showSwitcher: true, shownSpace: 'clinic' });
+    // Completo, mas a pessoa não entra no CRM: sem chave.
+    expect(planScreens({ clinic: true, crm: true, entraNoCrm: false, space: 'clinic' }).showSwitcher).toBe(false);
+    // Só a Agenda: nada de CRM.
+    expect(planScreens({ clinic: true, crm: false, entraNoCrm: false, space: 'clinic' })).toEqual({ showSwitcher: false, shownSpace: 'clinic' });
+    // Só o CRM: nada de "Clínica"; Configurações abre com o menu do CRM.
+    expect(planScreens({ clinic: false, crm: true, entraNoCrm: true, space: 'clinic' })).toEqual({ showSwitcher: false, shownSpace: 'crm' });
+    expect(planScreens({ clinic: false, crm: true, entraNoCrm: true, space: 'crm' })).toEqual({ showSwitcher: false, shownSpace: 'crm' });
   });
 });
 

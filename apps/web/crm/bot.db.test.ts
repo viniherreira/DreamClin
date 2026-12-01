@@ -4,11 +4,14 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
+// As tags automáticas (canal e procedimento) têm o próprio teste (auto-tags.db.test.ts);
+// aqui ficam desligadas para as contas de tags deste arquivo continuarem exatas.
+const SEM_TAGS_AUTO = { crm: { autoTags: false } };
+
 const envFile = resolve(__dirname, '..', '.env.local');
 if (!process.env.DATABASE_URL && existsSync(envFile)) process.loadEnvFile(envFile);
 process.env.ENCRYPTION_MASTER_KEY ??= 'unit-test-master-key-not-a-real-secret';
-// Sem gateway: as mensagens do robô são dadas como enviadas.
-delete process.env.WHATSAPP_GATEWAY_URL;
+// Sem a API oficial (testes): as mensagens do robô são dadas como enviadas.
 
 describe.skipIf(!process.env.DATABASE_URL)('robô (banco)', async () => {
   const { prisma, getTenantClient, encrypt, decrypt } = await import('@clinicaiq/db');
@@ -23,7 +26,7 @@ describe.skipIf(!process.env.DATABASE_URL)('robô (banco)', async () => {
   const key = process.env.ENCRYPTION_MASTER_KEY!;
 
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const tenant = await prisma.tenant.create({ data: { clerkOrgId: `bot_${suffix}`, name: 'Robô', slug: `bot-${suffix}` } });
+  const tenant = await prisma.tenant.create({ data: { clerkOrgId: `bot_${suffix}`, name: 'Robô', slug: `bot-${suffix}`, settings: SEM_TAGS_AUTO } });
   const user = await prisma.user.create({ data: { tenantId: tenant.id, name: 'Rita', email: `r-${suffix}@teste.local`, role: 'RECEPTIONIST' } });
   const db = getTenantClient(tenant.id);
   await ensureDefaultPipeline(db, tenant.id);
@@ -351,12 +354,17 @@ describe.skipIf(!process.env.DATABASE_URL)('robô (banco)', async () => {
     await wakeBots(new Date(Date.now() + 1000));
     expect((await saidas(c1)).at(-1)).toBe('Você agora é VIP!');
 
-    // Sem resposta: a equipe falou por último há 25 horas.
+    // Sem resposta: a pessoa escreveu há 26 h e a equipe respondeu há 25 h. A
+    // janela de 24 h do WhatsApp fechou: o robô (só texto livre) não começa.
     const c2 = await escreve('11 96666-0051', 'Quanto custa?');
     await db.conversation.updateMany({ where: { id: c2 }, data: { status: 'ACTIVE', botFlowId: null, botStepId: null, botWakeAt: null } });
-    // A pergunta da pessoa veio antes (26 h), a resposta da equipe depois (25 h).
     await db.chatMessage.updateMany({ where: { conversationId: c2, direction: 'INBOUND' }, data: { at: new Date(Date.now() - 26 * 3_600_000) } });
+    await db.conversation.updateMany({ where: { id: c2 }, data: { lastInboundAt: new Date(Date.now() - 26 * 3_600_000) } });
     await writeChatMessage(db, actor, c2, 'Custa R$ 900. Quer agendar?', new Date(Date.now() - 25 * 3_600_000));
+    expect(await startNoReplyBots(new Date())).toBe(0);
+    expect(await saidas(c2)).not.toContain('Ainda tem interesse?');
+    // A pessoa tinha escrito há 23 h (janela aberta): começa.
+    await db.conversation.updateMany({ where: { id: c2 }, data: { lastInboundAt: new Date(Date.now() - 23 * 3_600_000) } });
     expect(await startNoReplyBots(new Date())).toBeGreaterThanOrEqual(1);
     expect((await saidas(c2)).at(-1)).toBe('Ainda tem interesse?');
     // A última agora é do robô: não começa de novo.

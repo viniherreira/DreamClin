@@ -1,16 +1,6 @@
 export type { WhatsAppProvider, SendMessageParams, SendMessageResult, WebhookPayload } from './types';
 export { MockWhatsAppProvider } from './mock-provider';
 export { MetaWhatsAppProvider } from './meta-provider';
-export {
-  GatewayWhatsAppProvider,
-  getGatewayProvider,
-  gatewayConfigured,
-} from './gateway-provider';
-export type {
-  GatewayConfig,
-  GatewayConnectionStatus,
-  GatewaySessionStatus,
-} from './gateway-provider';
 export { getWhatsAppProvider } from './factory';
 export {
   WHATSAPP_TEMPLATES,
@@ -47,4 +37,4 @@ export {
 } from './cloud-api';
 export type { CloudButton, CloudConfig, GraphTemplate } from './cloud-api';
 export { cloudContent, parseCloudWebhook, verifyMetaSignature } from './cloud-webhook';
-export type { CloudContent, CloudEvent, CloudKind } from './cloud-webhook';
+export type { CloudAd, CloudContent, CloudEvent, CloudKind } from './cloud-webhook';

@@ -32,6 +32,10 @@ import { PatientStatusBadge } from '../_components/patient-status-badge';
 import { RecordTabs } from './_components/record-tabs';
 import { Odontogram } from './_components/odontogram';
 import { FinancialSection } from './_components/financial-section';
+import { PatientFinancePanel } from './_components/patient-finance-panel';
+import { finContext } from '@/fin/guard';
+import { financeAdvanced } from '@/fin/flag';
+import { financeOptions } from '../../configuracoes/finance-actions';
 import { AnamnesisSection } from './_components/anamnesis-section';
 import { EvolutionsSection } from './_components/evolutions-section';
 import { ImagesSection } from './_components/images-section';
@@ -39,9 +43,16 @@ import { CopyButton } from './_components/copy-button';
 import { LgpdCard } from './_components/lgpd-card';
 import { ANONYMIZED_PREFIX } from '@/lib/patient-lgpd';
 import { ANAMNESIS_QUESTIONS } from './_components/anamnesis-questions';
-import { CLINIC_TZ, wallClockTime } from '@/lib/tz';
+import { CLINIC_TZ, ageFromBirth, clinicToday, wallClockTime } from '@/lib/tz';
 import { CrmPatientDeals } from '@/components/crm-patient-deals';
 import { getReceiptMethods } from '@/lib/clinic-settings';
+import { currentAccess } from '@/lib/guard';
+import { getTenantModules, hasCapability } from '@/lib/access';
+import { can } from '@/lib/permissions';
+import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { loadProfileExtras } from './profile-data';
+import { ProfileFull } from './_components/profile-full';
+import { docsOverview } from './docs-actions';
 
 export const metadata = { title: 'Ficha do paciente' };
 
@@ -63,14 +74,7 @@ function formatCpf(cpf: string) {
   return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 }
 
-function calcAge(birthDate: Date | null) {
-  if (!birthDate) return null;
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  if (today.getMonth() < birth.getMonth() || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) age--;
-  return age >= 0 ? age : null;
-}
+const calcAge = (birthDate: Date | null) => ageFromBirth(birthDate);
 
 /** Calendar label from a stored wall-clock UTC datetime (server may be UTC). */
 function wallDateLabel(d: Date | string, pattern = 'dd/MM/yyyy') {
@@ -144,7 +148,10 @@ export default async function PatientPage({
   searchParams: Promise<{ aba?: string }>;
 }) {
   const [{ id }, { aba }] = await Promise.all([params, searchParams]);
-  const [patient, record, methods] = await Promise.all([getPatient(id), getPatientRecord(id), getReceiptMethods()]);
+  const [patient, record, methods, fin] = await Promise.all([getPatient(id), getPatientRecord(id), getReceiptMethods(), finContext()]);
+  // Financeiro completo: a aba Financeiro mostra as contas novas do paciente.
+  const finOpcoes = fin?.can('fin_ver') ? await financeOptions() : null;
+  const finAvancado = fin ? await financeAdvanced(fin.tenantId) : false;
   if (!patient) notFound();
 
   const age = calcAge(patient.birthDate);
@@ -376,6 +383,76 @@ export default async function PatientPage({
       : []),
   ];
 
+  // Paciente e agenda novos (spec 2026-11-18, F2): o perfil com abas agrupadas.
+  const acesso = await currentAccess();
+  if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
+    const [extras, modules, podeExportar, docs] = await Promise.all([
+      loadProfileExtras(acesso.tenantId, patient.id),
+      getTenantModules(acesso.tenantId),
+      hasCapability(acesso.tenantId, 'pacientes_exportar'),
+      docsOverview(patient.id),
+    ]);
+    const travado = <Locked what="ao prontuário" />;
+    const financeiro = fin?.can('fin_ver') ? (
+      <PatientFinancePanel patient={{ id: patient.id, name: patient.name }} options={finOpcoes} today={clinicToday()} advanced={finAvancado} />
+    ) : record.canSeeFinance ? (
+      <FinancialSection
+        patientId={patient.id}
+        contracted={record.financial.contracted}
+        paid={record.financial.paid}
+        balance={record.financial.balance}
+        payments={record.financial.payments}
+        acceptedQuotes={record.financial.acceptedQuotes}
+        quotes={record.financial.quotes}
+        methods={methods}
+      />
+    ) : (
+      <Locked what="ao financeiro" />
+    );
+    return (
+      <ProfileFull
+        tenantId={acesso.tenantId}
+        meId={acesso.userId}
+        role={acesso.role}
+        patient={{
+          id: patient.id,
+          name: patient.name,
+          socialName: patient.socialName,
+          controlNumber: patient.controlNumber,
+          active: patient.active,
+          birthDate: patient.birthDate,
+          email: patient.email,
+          priority: patient.priority,
+          priorityType: patient.priorityType,
+          insurances: patient.insurances,
+        }}
+        extras={extras}
+        aba={aba}
+        anamnesisAlerts={alertas}
+        anamnesisMissing={!record.anamnesis}
+        clinical={{
+          odontograma: record.canSeeRecord ? <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
+          anamnese: record.canSeeRecord ? <AnamnesisSection patientId={patient.id} initial={record.anamnesis} /> : travado,
+          evolucoes: record.canSeeRecord ? <EvolutionsSection patientId={patient.id} evolutions={record.evolutions} professionals={record.professionals} /> : travado,
+          imagens: record.canSeeRecord ? <ImagesSection patientId={patient.id} files={record.files} storageEnabled={record.storageEnabled} /> : travado,
+          planBadge: plano.length,
+          evolutions: record.evolutions.length,
+          files: record.files.length,
+        }}
+        finance={financeiro}
+        dados={<div id="lgpd">{dados}</div>}
+        quotes={record.financial.quotes}
+        canExport={podeExportar}
+        canPrivacy={record.canManagePrivacy}
+        canFinance={record.canSeeFinance}
+        canCrm={modules.crm && can(acesso.role, 'crm')}
+        canEdit={can(acesso.role, 'pacientes')}
+        toggleActive={togglePatientActive.bind(null, patient.id)}
+        docs={docs}
+      />
+    );
+  }
+
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6 lg:p-8">
       <Link
@@ -538,7 +615,9 @@ export default async function PatientPage({
             id: 'financeiro',
             label: 'Financeiro',
             icon: <Wallet />,
-            content: record.canSeeFinance ? (
+            content: fin?.can('fin_ver') ? (
+              <PatientFinancePanel patient={{ id: patient.id, name: patient.name }} options={finOpcoes} today={clinicToday()} advanced={finAvancado} />
+            ) : record.canSeeFinance ? (
               <FinancialSection
                 patientId={patient.id}
                 contracted={record.financial.contracted}

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { instantDateTimeShortBR } from '@/lib/tz';
 import {
   declararAceiteDeCampanhaParaTodos,
   savePrivacySettings,
@@ -192,7 +193,7 @@ export function PrivacyPanel({
             <p className="mt-1 text-sm text-muted-foreground">
               Se a sua clínica já tem o aceite dessas pessoas (no papel, no balcão ou na ficha
               antiga), registre aqui de uma vez. Fica gravado no registro de atividades com o seu
-              nome e a data, e quem já respondeu <strong>SAIR</strong> continua de fora.
+              nome e a data, e quem já pediu para não receber mensagens continua de fora.
             </p>
 
             {!confirmando ? (
@@ -330,12 +331,7 @@ export function PrivacyPanel({
                 {audit.map((e) => (
                   <tr key={e.id} className="hover:bg-surface-alt/50">
                     <td className="whitespace-nowrap px-5 py-2.5 tabular-nums text-muted-foreground">
-                      {new Date(e.createdAt).toLocaleString('pt-BR', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {instantDateTimeShortBR(e.createdAt)}
                     </td>
                     <td className="px-5 py-2.5">{e.userName ?? '-'}</td>
                     <td className="px-5 py-2.5">

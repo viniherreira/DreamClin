@@ -126,6 +126,7 @@ const FALHAS: Record<string, string> = {
   blocked_slot: 'Horário bloqueado',
   outside_hours: 'Fora do expediente',
   past_time: 'Horário já passou',
+  holiday: 'Feriado',
   not_found: 'Cadastro não encontrado',
   invalid_state: 'Consulta já não estava em aberto',
   subscription_blocked: 'Assinatura com pendência',

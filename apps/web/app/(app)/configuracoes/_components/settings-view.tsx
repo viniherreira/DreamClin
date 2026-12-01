@@ -16,6 +16,15 @@ import { ScheduleModal } from './schedule-modal';
 import { SettingsLayout, type SettingsSection } from './settings-layout';
 import { AgendaRulesPanel } from './agenda-rules-panel';
 import { PaymentMethodsPanel } from './payment-methods-panel';
+import { CostCentersPanel, FinanceAccountsPanel, FinanceCategoriesPanel } from './finance-structure-panels';
+import { FinanceContactsPanel, FinanceMethodsPanel, FinancePermissionsPanel, FinanceRulesPanel } from './finance-rules-panels';
+import { FinanceCommissionPanel } from './finance-commission-panel';
+import { FinanceCollectionPanel } from './finance-collection-panel';
+import { PatientCustomFieldsPanel, PatientOriginsPanel, PatientRulesPanel } from './patients-panels';
+import { DocumentTemplatesPanel, FolderDefaultsPanel, QuestionnairesPanel } from './docs-panels';
+import { CancelReasonsPanel } from './cancel-reasons-panel';
+import { CareTypesPanel, HolidaysPanel, ResourcesPanel } from './agenda-config-panels';
+import { SchedulesPanel } from './schedules-panel';
 import type { AgendaRules } from '@/lib/agenda-rules';
 import { TeamPanel } from './team-panel';
 import { PrivacyPanel } from './privacy-panel';
@@ -91,6 +100,10 @@ interface Props {
   podePrivacidade: boolean;
   /** A clínica tem a agenda. Só com o CRM, sobram dados, aparência, equipe, plano e privacidade. */
   agenda?: boolean;
+  /** Financeiro completo ligado nesta clínica, para quem pode configurar. */
+  finance?: { advanced: boolean } | null;
+  /** Paciente e agenda novos ligados nesta clínica (spec 2026-11-18). */
+  patientAgenda?: boolean;
 }
 
 const SO_CRM = ['clinica', 'aparencia', 'equipe', 'plano', 'privacidade'];
@@ -116,6 +129,8 @@ export function SettingsView({
   podePlano,
   podePrivacidade,
   agenda = true,
+  finance = null,
+  patientAgenda = false,
 }: Props) {
   const unidadesAtivas = units.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }));
   // Os grupos e as seções do menu lateral, na ordem do dia a dia da clínica.
@@ -179,7 +194,36 @@ export function SettingsView({
       ),
     },
     { id: 'documentos', group: 'Atendimento', label: 'Documentos', panel: <DocumentsPanel settings={documents} /> },
-    { id: 'pagamentos', group: 'Financeiro', label: 'Formas de recebimento', panel: <PaymentMethodsPanel methods={rules.paymentMethods} /> },
+    ...(patientAgenda
+      ? [
+          { id: 'pac-campos', group: 'Pacientes', label: 'Campos do cadastro', panel: <PatientRulesPanel /> },
+          { id: 'pac-adicionais', group: 'Pacientes', label: 'Informações adicionais', panel: <PatientCustomFieldsPanel /> },
+          { id: 'pac-origens', group: 'Pacientes', label: 'Origens do paciente', panel: <PatientOriginsPanel /> },
+          { id: 'pac-pastas', group: 'Pacientes', label: 'Padrão de pastas', panel: <FolderDefaultsPanel /> },
+          { id: 'modelos-doc', group: 'Atendimento', label: 'Modelos de documento', panel: <DocumentTemplatesPanel /> },
+          { id: 'questionarios', group: 'Atendimento', label: 'Questionários', panel: <QuestionnairesPanel /> },
+          { id: 'escalas', group: 'Agenda', label: 'Escalas', panel: <SchedulesPanel /> },
+          { id: 'tipos-atendimento', group: 'Agenda', label: 'Tipos de atendimento', panel: <CareTypesPanel /> },
+          { id: 'salas', group: 'Agenda', label: 'Salas e equipamentos', panel: <ResourcesPanel /> },
+          { id: 'feriados', group: 'Agenda', label: 'Feriados', panel: <HolidaysPanel /> },
+          { id: 'motivos-cancelamento', group: 'Agenda', label: 'Motivos de cancelamento', panel: <CancelReasonsPanel /> },
+        ]
+      : []),
+    { id: 'pagamentos', group: 'Financeiro', label: finance ? 'Formas (financeiro antigo)' : 'Formas de recebimento', panel: <PaymentMethodsPanel methods={rules.paymentMethods} /> },
+    // Financeiro completo: só com a bandeira da clínica ligada e para quem configura.
+    ...(finance
+      ? [
+          { id: 'fin-contas', group: 'Financeiro', label: 'Contas', panel: <FinanceAccountsPanel units={unidadesAtivas} /> },
+          { id: 'fin-categorias', group: 'Financeiro', label: 'Categorias', panel: <FinanceCategoriesPanel /> },
+          { id: 'fin-centros', group: 'Financeiro', label: 'Centros de custo', panel: <CostCentersPanel advanced={finance.advanced} /> },
+          { id: 'fin-formas', group: 'Financeiro', label: 'Formas de recebimento e pagamento', panel: <FinanceMethodsPanel /> },
+          { id: 'fin-contatos', group: 'Financeiro', label: 'Clientes e fornecedores', panel: <FinanceContactsPanel /> },
+          { id: 'fin-regras', group: 'Financeiro', label: 'Regras do financeiro', panel: <FinanceRulesPanel /> },
+          { id: 'fin-comissoes', group: 'Financeiro', label: 'Comissões e repasses', panel: <FinanceCommissionPanel /> },
+          { id: 'fin-regua', group: 'Financeiro', label: 'Régua de cobrança', panel: <FinanceCollectionPanel /> },
+          { id: 'fin-permissoes', group: 'Financeiro', label: 'Permissões financeiras', panel: <FinancePermissionsPanel /> },
+        ]
+      : []),
     {
       id: 'comunicacao',
       group: 'Comunicação',
@@ -509,7 +553,7 @@ function ClinicSection({ clinic, agenda }: { clinic: Clinic; agenda: boolean }) 
           </div>
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="clinic-doc" className="text-sm font-medium">CNPJ ou CPF</label>
+          <label htmlFor="clinic-doc" className="block text-sm font-medium">CNPJ ou CPF</label>
           <input
             id="clinic-doc"
             name="document"

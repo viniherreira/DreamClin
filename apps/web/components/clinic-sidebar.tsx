@@ -7,6 +7,7 @@ import { ChevronDown, ChevronsLeft, ChevronsRight, Search } from 'lucide-react';
 import { Logo, LogoMark } from './logo';
 import { ModuleSwitcher } from './module-switcher';
 import type { LucideIcon } from 'lucide-react';
+import { firstLetters } from '@/lib/initials';
 
 export interface ClinicNavItem {
   href: string;
@@ -34,10 +35,13 @@ export function ClinicSidebar({
   clinicName,
   showSwitcher,
   clinicHome,
+  standing = { label: 'Ativo', tone: 'ok' },
 }: {
   items: ClinicNavItem[];
   active: string | undefined;
   clinicName: string;
+  /** A situação do plano (teste, fatura em aberto, só leitura), sempre à vista. */
+  standing?: { label: string; tone: 'ok' | 'warn' | 'blocked' };
   showSwitcher: boolean;
   clinicHome?: string;
 }) {
@@ -206,7 +210,7 @@ export function ClinicSidebar({
       <div className="border-t border-border p-3">
         <div className={`flex items-center gap-2.5 rounded-lg ${recolhido ? 'justify-center' : 'bg-surface-alt px-3 py-2.5'}`} title={clinicName}>
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-gradient text-xs font-semibold text-white">
-            <span aria-hidden="true">{clinicName.slice(0, 2).toUpperCase()}</span>
+            <span aria-hidden="true">{firstLetters(clinicName, 2)}</span>
           </div>
           {recolhido ? (
             <span className="sr-only">Clínica: {clinicName}</span>
@@ -214,8 +218,11 @@ export function ClinicSidebar({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{clinicName}</p>
               <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                Ativo
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${standing.tone === 'blocked' ? 'bg-destructive' : standing.tone === 'warn' ? 'bg-amber-500' : 'bg-success'}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{standing.label}</span>
               </p>
             </div>
           )}

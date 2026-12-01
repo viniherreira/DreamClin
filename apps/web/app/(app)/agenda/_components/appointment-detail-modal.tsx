@@ -10,11 +10,15 @@ import {
   Armchair, CalendarClock, Check, CheckCheck, ChevronDown, Clock, FileText, MessageCircle, MoreHorizontal,
   Pencil, RotateCcw, Stethoscope, Tag, Trash2, UserRound, Wallet, X,
 } from 'lucide-react';
-import { wallClockTime } from '@/lib/tz';
+import { ageFromBirth, instantDateBR, wallClockTime, wallDateBR, wallDateShortBR } from '@/lib/tz';
 import { ACTION_LABELS, STAGE_LABELS, actionsFor, stageOf, waitingMinutes, type FlowAction } from '@/lib/appointment-flow';
 import { labelClasses } from '@/lib/label-colors';
 import { advanceAppointment, deleteAppointment, getAppointmentDetail, setAppointmentLabel } from '../actions';
 import { STATUS_STYLES, TYPE_LABELS } from './constants';
+import { AppointmentFinanceTab } from './appointment-finance-tab';
+import { AppointmentAuditTab } from './appointment-audit-tab';
+import { AppointmentStatusPanel } from './appointment-status-panel';
+import { clinicToday } from '@/lib/tz';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getAppointmentDetail>>>;
 type LabelOption = { id: string; name: string; color: string };
@@ -42,13 +46,16 @@ const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', curren
 const hora = (d: Date | string) =>
   new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 
+/** O dia do agendamento (hora de parede em UTC) como data local, para o date-fns escrever o dia da semana certo. */
+const diaDeParede = (d: Date | string) => {
+  const x = new Date(d);
+  return new Date(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
+};
+
 function idade(nascimento: Date | string | null): string | null {
   if (!nascimento) return null;
-  const n = new Date(nascimento);
-  const hoje = new Date();
-  let anos = hoje.getUTCFullYear() - n.getUTCFullYear();
-  if (hoje.getUTCMonth() < n.getUTCMonth() || (hoje.getUTCMonth() === n.getUTCMonth() && hoje.getUTCDate() < n.getUTCDate())) anos -= 1;
-  return `${String(n.getUTCDate()).padStart(2, '0')}/${String(n.getUTCMonth() + 1).padStart(2, '0')}/${n.getUTCFullYear()} (${anos} anos)`;
+  const anos = ageFromBirth(nascimento);
+  return anos == null ? wallDateBR(nascimento) : `${wallDateBR(nascimento)} (${anos} ${anos === 1 ? 'ano' : 'anos'})`;
 }
 
 function iniciais(nome: string) {
@@ -67,17 +74,21 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
   const baseId = useId();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(false);
-  const [aba, setAba] = useState<'detalhes' | 'financeiro' | 'historico'>('detalhes');
+  const [aba, setAba] = useState<'detalhes' | 'financeiro' | 'historico' | 'remarcacoes' | 'auditoria'>('detalhes');
+  // Muda a cada alteração feita aqui: a aba Auditoria lê de novo.
+  const [versao, setVersao] = useState(0);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState('');
+  const [sugereReceber, setSugereReceber] = useState(false);
   const [pending, start] = useTransition();
 
   const carregar = useCallback(async (id: string) => {
     setLoading(true);
     try {
       setDetail(await getAppointmentDetail(id));
+      setVersao((v) => v + 1);
     } finally {
       setLoading(false);
     }
@@ -90,6 +101,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
     setAba('detalhes');
     setCancelando(false);
     setMotivo('');
+    setSugereReceber(false);
     void carregar(appointmentId);
   }, [open, appointmentId, carregar]);
 
@@ -116,6 +128,11 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
       // Faltou e cancelado encerram o dia do paciente: a janela fecha e o resultado aparece na agenda.
       if (action === 'miss' || action === 'cancel') return onClose();
       await carregar(appointmentId);
+      // Terminou com valor em aberto: abre o Financeiro já sugerindo "Receber agora".
+      if (action === 'finish' && r.openCents && r.openCents > 0) {
+        setSugereReceber(true);
+        setAba('financeiro');
+      }
     });
   }
 
@@ -136,7 +153,11 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
     const quem = detail?.patient.name ? ` de ${detail.patient.name}` : '';
     if (!confirm(`Excluir o agendamento${quem}? Ele some da agenda e não dá para desfazer.`)) return;
     start(async () => {
-      await deleteAppointment(appointmentId);
+      const r = await deleteAppointment(appointmentId);
+      if (!r.success && 'message' in r && r.message) {
+        setAba('detalhes');
+        return setErro(r.message);
+      }
       onChanged();
       onClose();
     });
@@ -144,8 +165,10 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
 
   const abas = [
     { id: 'detalhes' as const, label: 'Detalhes' },
-    ...(detail?.financial ? [{ id: 'financeiro' as const, label: 'Financeiro' }] : []),
+    ...(detail?.financial || detail?.newFinance ? [{ id: 'financeiro' as const, label: 'Financeiro' }] : []),
     { id: 'historico' as const, label: 'Histórico na clínica' },
+    ...(detail?.audit ? [{ id: 'remarcacoes' as const, label: `Remarcações${detail.reschedules.length ? ` (${detail.reschedules.length})` : ''}` }] : []),
+    ...(detail?.audit ? [{ id: 'auditoria' as const, label: 'Auditoria' }] : []),
   ];
 
   return (
@@ -154,7 +177,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-[2px]" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] flex-col rounded-t-2xl border border-border bg-surface shadow-2xl focus:outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[min(56rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-2xl border border-border bg-surface shadow-2xl focus:outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[min(56rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
             <Dialog.Title className="text-base font-semibold">Detalhes do agendamento</Dialog.Title>
@@ -191,7 +214,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       </Info>
                       <Info label="Último atendimento">
                         {detail.lastVisit
-                          ? `${format(new Date(detail.lastVisit.at), 'dd/MM/yy')} · ${detail.lastVisit.professional}`
+                          ? `${wallDateShortBR(detail.lastVisit.at)} · ${detail.lastVisit.professional}`
                           : 'Primeira vez'}
                       </Info>
                       {detail.patient.phone && (
@@ -216,6 +239,25 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-1 text-sm font-medium text-red-800 dark:bg-red-950/50 dark:text-red-200">
                         <Wallet className="h-3.5 w-3.5" aria-hidden="true" /> Em aberto: {brl(detail.financial.balance)}
                       </p>
+                    )}
+                    {(detail.priority || detail.alerts.length > 0) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5" role={detail.alerts.length ? 'alert' : undefined}>
+                        {detail.priority && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{detail.priority}</span>}
+                        {detail.alerts.map((t) => (
+                          <span key={t} className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-900">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {detail.agendaNotes.length > 0 && (
+                      <ul className="mt-2 space-y-1" aria-label="Observações do paciente">
+                        {detail.agendaNotes.map((n) => (
+                          <li key={n.id} className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                            {n.content}
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                 </section>
@@ -249,13 +291,16 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       <Card titulo="Informações do atendimento">
                         <dl className="space-y-2 text-sm">
                           <Info label="Data">
-                            <span className="capitalize">{format(new Date(a.startTime), "EEEE, dd/MM/yyyy", { locale: ptBR })}</span>
+                            <span className="capitalize">{format(diaDeParede(a.startTime), "EEEE, dd/MM/yyyy", { locale: ptBR })}</span>
                           </Info>
                           <Info label="Horário">
                             <span className="tabular-nums">{wallClockTime(a.startTime)} às {wallClockTime(a.endTime)}</span>
                           </Info>
                           <Info label="Profissional">{a.professional.name}</Info>
                           {a.procedure && <Info label="Procedimento">{a.procedure.name}</Info>}
+                          {detail.careType && <Info label="Atendimento">{detail.careType.name}</Info>}
+                          {detail.resource && <Info label="Sala">{detail.resource.name}</Info>}
+                          {detail.series && <Info label="Repetição">{detail.series.index}º de {detail.series.total}</Info>}
                           <Info label="Tipo">{TYPE_LABELS[a.type as keyof typeof TYPE_LABELS] ?? a.type}</Info>
                           {a.notes && <Info label="Observações">{a.notes}</Info>}
                           {a.cancelReason && <Info label="Motivo do cancelamento">{a.cancelReason}</Info>}
@@ -265,7 +310,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       <Card titulo="Situação do atendimento">
                         <p className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${style.bg} ${style.text}`}>
                           <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
-                          {STAGE_LABELS[stage]}
+                          {detail.audit && (stage === 'SCHEDULED' || stage === 'CONFIRMED' || stage === 'CANCELLED' || stage === 'RESCHEDULED') ? detail.statusText : STAGE_LABELS[stage]}
                         </p>
                         <ol className="mt-3 space-y-2.5 border-l border-border pl-4 text-sm">
                           <Passo icone={CalendarClock} titulo="Agendado" quando={a.createdAt} quem={detail.createdBy} />
@@ -324,10 +369,40 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                             {principal && (
                               <AcaoBotao action={principal} destaque disabled={pending} onClick={() => agir(principal)} />
                             )}
-                            {outras.map((ac) => (
-                              <AcaoBotao key={ac} action={ac} disabled={pending} onClick={() => agir(ac)} />
-                            ))}
+                            {outras
+                              // Agenda nova: cancelar é pela lista Situação, que pede quem cancelou e o motivo.
+                              .filter((ac) => !(detail.audit && ac === 'cancel'))
+                              .map((ac) => (
+                                <AcaoBotao key={ac} action={ac} disabled={pending} onClick={() => agir(ac)} />
+                              ))}
                           </div>
+                        )}
+                        {detail.audit && appointmentId && a.status === 'CANCELLED' && new Date(a.startTime).getTime() > Date.now() && (
+                          <Link href={`/agenda/lista-de-espera?vaga=${appointmentId}`} className="btn-outline btn-sm mb-2 inline-flex">
+                            Horário vagou: ver quem da lista de espera combina
+                          </Link>
+                        )}
+                        {detail.audit && appointmentId && (
+                          <AppointmentStatusPanel
+                            appointmentId={appointmentId}
+                            status={a.status}
+                            date={new Date(a.startTime).toISOString().slice(0, 10)}
+                            startTime={wallClockTime(a.startTime)}
+                            endTime={wallClockTime(a.endTime)}
+                            professionalId={a.professional.id}
+                            professionals={detail.professionals}
+                            inSeries={Boolean(detail.series)}
+                            onDone={async (r) => {
+                              setAviso(r.message);
+                              onChanged();
+                              if (r.closed) return onClose();
+                              await carregar(appointmentId);
+                              if (r.openCents && r.openCents > 0) {
+                                setSugereReceber(true);
+                                setAba('financeiro');
+                              }
+                            }}
+                          />
                         )}
                         {erro && (
                           <p role="alert" className="mt-2 text-sm text-destructive">
@@ -338,7 +413,11 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                     </div>
                   )}
 
-                  {aba === 'financeiro' && detail.financial && (
+                  {aba === 'financeiro' && detail.newFinance && appointmentId && (
+                    <AppointmentFinanceTab key={appointmentId} appointmentId={appointmentId} today={clinicToday()} suggestReceive={sugereReceber} onChanged={onChanged} />
+                  )}
+
+                  {aba === 'financeiro' && !detail.newFinance && detail.financial && (
                     <div className="space-y-4">
                       <div className="grid gap-3 sm:grid-cols-3">
                         <Numero label="Contratado" valor={brl(detail.financial.contracted)} />
@@ -352,7 +431,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       {detail.financial.lastPayment && (
                         <p className="text-sm text-muted-foreground">
                           Último pagamento: {brl(detail.financial.lastPayment.amount)} em{' '}
-                          {format(new Date(detail.financial.lastPayment.paidAt), 'dd/MM/yyyy')}
+                          {instantDateBR(detail.financial.lastPayment.paidAt)}
                         </p>
                       )}
                       <div className="flex flex-wrap gap-2">
@@ -366,6 +445,38 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                     </div>
                   )}
 
+                  {aba === 'auditoria' && appointmentId && <AppointmentAuditTab appointmentId={appointmentId} version={versao} />}
+
+                  {aba === 'remarcacoes' &&
+                    (detail.reschedules.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Este agendamento ainda não foi remarcado.</p>
+                    ) : (
+                      <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface" aria-label="Remarcações">
+                        {detail.reschedules.map((r) => (
+                          <li key={r.id} className="space-y-0.5 px-4 py-2.5 text-sm">
+                            <p>
+                              <span className="tabular-nums text-muted-foreground line-through">
+                                {wallDateBR(r.fromStart)} {wallClockTime(r.fromStart)}
+                                {r.fromProfessional ? ` · ${r.fromProfessional}` : ''}
+                              </span>{' '}
+                              <span aria-hidden="true">→</span>
+                              <span className="sr-only">para</span>{' '}
+                              <span className="font-medium tabular-nums">
+                                {wallDateBR(r.toStart)} {wallClockTime(r.toStart)}
+                                {r.toProfessional && r.toProfessional !== r.fromProfessional ? ` · ${r.toProfessional}` : ''}
+                              </span>
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {r.by} · {instantDateBR(r.at)}
+                              {r.source === 'DRAG' && ' · arrastou na agenda'}
+                              {r.patientAsked && ' · o paciente pediu pelo WhatsApp'}
+                              {r.reason && ` · motivo: ${r.reason}`}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ))}
+
                   {aba === 'historico' &&
                     (detail.history.length === 0 ? (
                       <p className="text-sm text-muted-foreground">Primeiro agendamento deste paciente na clínica.</p>
@@ -377,7 +488,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                           return (
                             <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
                               <span className="tabular-nums">
-                                {format(new Date(h.startTime), 'dd/MM/yyyy')} · {wallClockTime(h.startTime)}
+                                {wallDateBR(h.startTime)} · {wallClockTime(h.startTime)}
                               </span>
                               <span className="min-w-0 flex-1 truncate text-muted-foreground">
                                 {h.professional.name}
@@ -488,7 +599,7 @@ function Passo({
         <Icone className="h-2.5 w-2.5 text-muted-foreground" />
       </span>
       <span className="font-medium">{titulo}</span>
-      {quando && <span className="text-muted-foreground"> · {format(new Date(quando), 'dd/MM')} às {hora(quando)}</span>}
+      {quando && <span className="text-muted-foreground"> · {instantDateBR(quando).slice(0, 5)} às {hora(quando)}</span>}
       {quem && <span className="text-muted-foreground"> · {quem}</span>}
       {extra && <span className="text-muted-foreground"> · {extra}</span>}
     </li>

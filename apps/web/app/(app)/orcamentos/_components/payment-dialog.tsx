@@ -7,6 +7,7 @@ import { addQuotePayment, type QuotePaymentState } from '../actions';
 import { formatBRL, maskBRLInput, brlToNumber } from './constants';
 import { paymentNote, type ScheduleLine } from '@/lib/payment-schedule';
 
+import { DateField } from '@/components/ui/date-field';
 const dia = (d: string) => d.split('-').reverse().join('/');
 const centavos = (n: number) => maskBRLInput(String(Math.round(n * 100)));
 
@@ -89,7 +90,7 @@ export function PaymentDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-sm" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[92vh] w-[calc(100vw-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface shadow-2xl focus:outline-none">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-surface shadow-2xl focus:outline-none">
           <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
             <div>
               <Dialog.Title className="text-base font-semibold">{salvo ? 'Pagamento registrado' : 'Registrar pagamento'}</Dialog.Title>
@@ -189,12 +190,11 @@ export function PaymentDialog({
                   <label htmlFor={`${id}-dia`} className="text-xs font-medium text-muted-foreground">
                     Dia do pagamento
                   </label>
-                  <input
+                  <DateField
                     id={`${id}-dia`}
-                    type="date"
                     max={today}
                     value={paidOn}
-                    onChange={(e) => setPaidOn(e.target.value)}
+                    onChange={(v) => setPaidOn(v)}
                     aria-invalid={!!errors.paidOn}
                     className="mt-1 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   />

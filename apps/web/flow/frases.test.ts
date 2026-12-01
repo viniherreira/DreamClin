@@ -76,6 +76,7 @@ describe('estado', () => {
     expect(de('expired')).toEqual({ rotulo: 'Venceu sem decisão', tom: 'neutro' });
     expect(de('blocked')).toEqual({ rotulo: 'Bloqueado pelas regras', tom: 'erro' });
     expect(de('failed', { ok: false, error: { code: 'slot_taken' } })).toEqual({ rotulo: 'Horário ocupado', tom: 'erro' });
+    expect(de('failed', { ok: false, error: { code: 'holiday' } })).toEqual({ rotulo: 'Feriado', tom: 'erro' });
     expect(de('failed', { ok: false, error: { code: 'outro' } })).toEqual({ rotulo: 'Não deu certo', tom: 'erro' });
   });
 

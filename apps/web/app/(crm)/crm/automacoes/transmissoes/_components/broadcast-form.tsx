@@ -5,17 +5,19 @@ import { useRouter } from 'next/navigation';
 import { Send, Users, X } from 'lucide-react';
 import { colorClasses } from '@/crm/colors';
 import { formatCents, SOURCE_LABEL } from '@/crm/format';
+import type { OriginOptions } from '@/crm/types';
 import { EMPTY_AUDIENCE, type Audience, type AudienceStatus, type AudienceTask } from '@/crm/audience';
 import { FIELD_LABEL, matchingPreset, rangeText, resolvePeriod, type Period } from '@/crm/period';
 import { PeriodPicker } from '@/components/crm-period-picker';
+import { CATEGORY_LABEL, estimateCost, formatReais, type CostCategory } from '@/crm/message-cost';
 import { createBroadcastAction, previewAudienceAction, type AudienceSample } from '../actions';
 
 type Option = { id: string; name: string };
 type PipelineOption = { id: string; name: string; stages: Option[] };
 type TagOption = { id: string; name: string; color: string; count: number };
-type Template = { id: string; name: string; body: string; variables: number };
+type Template = { id: string; name: string; body: string; variables: number; category: string };
 
-const SOURCES = ['WHATSAPP', 'INDICACAO', 'INSTAGRAM', 'SITE', 'MANUAL', 'OUTRO'] as const;
+const SOURCES = ['WHATSAPP', 'INDICACAO', 'INSTAGRAM', 'FACEBOOK', 'GOOGLE', 'SITE', 'MANUAL', 'OUTRO'] as const;
 const SITUACOES: { v: AudienceStatus; label: string }[] = [
   { v: 'abertos', label: 'Em andamento' },
   { v: 'ganhos', label: 'Ganhos' },
@@ -32,8 +34,6 @@ const inputCls =
   'h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 const legendCls = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
-/** Minutos que a transmissão leva no QR (mesma conta de `gatewayDurationMinutes`). */
-const minutosQr = (n: number) => Math.ceil((n * 20 + Math.floor(n / 20) * 120) / 60);
 
 function Chip({ on, onClick, children, className = '' }: { on: boolean; onClick: () => void; children: React.ReactNode; className?: string }) {
   return (
@@ -83,12 +83,16 @@ export function BroadcastForm({
   templates,
   today,
   fromSearch = false,
+  origins = { campaigns: [], ads: [], topics: [] },
 }: {
+  /** Assuntos, campanhas e anúncios que já trouxeram leads (público pelo anúncio). */
+  origins?: OriginOptions;
   initialAudience: Audience;
   pipelines: PipelineOption[];
   tags: TagOption[];
   team: Option[];
-  channel: 'cloud' | 'gateway';
+  /** `none`: sem a API oficial (texto livre só no desenvolvimento). */
+  channel: 'cloud' | 'none';
   templates: Template[];
   /** Dia da clínica, "AAAA-MM-DD". */
   today: string;
@@ -167,6 +171,7 @@ export function BroadcastForm({
       ? t?.body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (params[Number(n) - 1] || `{{${n}}}`).replace(/\{nome\}/gi, 'Ana')) ?? ''
       : texto.replace(/\{nome\}/gi, 'Ana');
   const n = preview?.reachable ?? 0;
+  const custo = channel === 'cloud' && t && preview ? estimateCost(t.category, n) : null;
 
   // O que está filtrando, em palavras, para o resumo ao lado.
   const nomesDe = (ids: string[], opts: Option[]) => ids.map((x) => opts.find((o) => o.id === x)?.name).filter(Boolean).join(', ');
@@ -179,6 +184,9 @@ export function BroadcastForm({
   if (aud.tagIds.length) criterios.push({ label: aud.tagMode === 'all' ? 'Com todas as tags' : 'Com a tag', valor: nomesDe(aud.tagIds, tags) });
   if (aud.excludeTagIds.length) criterios.push({ label: 'Sem a tag', valor: nomesDe(aud.excludeTagIds, tags) });
   if (aud.sources.length) criterios.push({ label: 'Origem', valor: aud.sources.map((s) => SOURCE_LABEL[s]).join(', ') });
+  if (aud.topics.length) criterios.push({ label: 'Assunto do anúncio', valor: aud.topics.join(', ') });
+  if (aud.campaignIds.length) criterios.push({ label: 'Campanha', valor: nomesDe(aud.campaignIds, origins.campaigns) || `${aud.campaignIds.length} campanha(s)` });
+  if (aud.adIds.length) criterios.push({ label: 'Anúncio', valor: nomesDe(aud.adIds, origins.ads) || `${aud.adIds.length} anúncio(s)` });
   if (aud.assignedToIds.length) criterios.push({ label: 'Responsável', valor: nomesDe(aud.assignedToIds, team) });
   if (aud.task) criterios.push({ label: 'Tarefas', valor: TAREFAS.find((x) => x.v === aud.task)?.label ?? '' });
   if (aud.valueMin != null || aud.valueMax != null) {
@@ -349,6 +357,31 @@ export function BroadcastForm({
             )}
           </fieldset>
 
+          {(origins.topics.length > 0 || origins.campaigns.length > 0 || origins.ads.length > 0 || aud.topics.length + aud.campaignIds.length + aud.adIds.length > 0) && (
+            <fieldset>
+              <legend className={legendCls}>Veio do anúncio</legend>
+              <p className="mt-0.5 text-xs text-muted-foreground">O anúncio gravado no primeiro contato do lead. Marcando mais de um no mesmo grupo, recebe quem veio de qualquer um deles.</p>
+              {[
+                { titulo: 'Assunto', chave: 'topics' as const, opcoes: origins.topics.map((t) => ({ id: t, name: t })) },
+                { titulo: 'Campanha', chave: 'campaignIds' as const, opcoes: origins.campaigns },
+                { titulo: 'Anúncio', chave: 'adIds' as const, opcoes: origins.ads },
+              ]
+                .filter((g) => g.opcoes.length > 0)
+                .map((g) => (
+                  <div key={g.chave} className="mt-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{g.titulo}</p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {g.opcoes.map((o) => (
+                        <Chip key={o.id} on={aud[g.chave].includes(o.id)} onClick={() => set(g.chave, alterna(aud[g.chave], o.id))}>
+                          {o.name}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </fieldset>
+          )}
+
           <div className="grid gap-5 sm:grid-cols-2">
             <fieldset>
               <legend className={legendCls}>Origem</legend>
@@ -447,7 +480,10 @@ export function BroadcastForm({
                 >
                   <option value="">Escolha…</option>
                   {templates.map((x) => (
-                    <option key={x.id} value={x.id}>{x.name}</option>
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                      {CATEGORY_LABEL[x.category as CostCategory] ? ` (${CATEGORY_LABEL[x.category as CostCategory]})` : ''}
+                    </option>
                   ))}
                 </select>
                 {t &&
@@ -460,6 +496,10 @@ export function BroadcastForm({
                 <p className="text-xs text-muted-foreground">Use {'{nome}'} numa variável para o primeiro nome de cada pessoa.</p>
               </>
             )
+          ) : process.env.NODE_ENV === 'production' ? (
+            <p className="text-sm text-muted-foreground">
+              Conecte o WhatsApp oficial da clínica em Configurações › WhatsApp para mandar transmissões.
+            </p>
           ) : (
             <>
               <label htmlFor={`${id}-texto`} className="block text-xs font-medium text-muted-foreground">Texto ({'{nome}'} vira o primeiro nome)</label>
@@ -469,13 +509,10 @@ export function BroadcastForm({
                 onChange={(e) => setTexto(e.target.value)}
                 rows={4}
                 maxLength={1000}
-                placeholder="Oi {nome}! Em outubro o clareamento está com 20% de desconto. Quer agendar uma avaliação? Responda SAIR para não receber mais."
+                placeholder="Oi {nome}! Em outubro o clareamento está com 20% de desconto. Quer agendar uma avaliação?"
                 className="w-full rounded-lg border border-border bg-background p-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
-              <p className="text-xs text-muted-foreground">
-                Pelo QR code, as mensagens saem devagar, como uma pessoa mandando, para o número não ser bloqueado
-                {n > 0 && `, cerca de ${minutosQr(n)} min para ${n} pessoas`}.
-              </p>
+              <p className="text-xs text-muted-foreground">Sem a API oficial, as mensagens são só simuladas (desenvolvimento).</p>
             </>
           )}
           {exemplo && (
@@ -522,7 +559,18 @@ export function BroadcastForm({
             )}
           </p>
           {preview && preview.optedOut > 0 && (
-            <p className="mt-1 text-xs text-muted-foreground">{preview.optedOut} do filtro pediram para não receber (SAIR) e ficam de fora.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{preview.optedOut} do filtro pediram para não receber mensagens e ficam de fora.</p>
+          )}
+          {custo !== null && t && (
+            <div className="mt-3 border-t border-border pt-3 text-sm">
+              <p>
+                Custo estimado: <strong className="tabular-nums">cerca de {formatReais(custo)}</strong>
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Modelo de {CATEGORY_LABEL[t.category as CostCategory]}. A Meta cobra no cartão da conta do WhatsApp da clínica, só pelo
+                que for entregue. O valor exato aparece no Gerenciador do WhatsApp.
+              </p>
+            </div>
           )}
 
           <dl className="mt-3 space-y-1 border-t border-border pt-3 text-xs">
