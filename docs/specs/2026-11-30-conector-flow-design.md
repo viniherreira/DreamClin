@@ -61,6 +61,7 @@ Datas e horas são **de parede**, como o banco já guarda (`lib/tz.ts`): "14:00"
 - Cada propriedade tem `title` em português, e cada descrição é escrita para a pessoa que aprova.
 - Telefone, CPF, e-mail e prontuário nunca saem.
 - `summary` sem nome: "Agendamento criado para 02/12 às 14:00".
+- `buscar_paciente.nome` leva `x-flow-no-store`: o Flow entrega o nome ao conector, mas grava `(não gravado)`.
 - `unidadeId` é obrigatório quando a clínica tem mais de uma unidade.
 
 ### Regras

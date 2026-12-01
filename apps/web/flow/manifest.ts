@@ -21,12 +21,19 @@ const dia = text('Dia', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const hora = text('Hora', { pattern: '^\\d{2}:\\d{2}$' });
 
 export const MANIFEST = {
-  version: '2026-11-30',
+  version: '2026-12-01',
   describe: true,
   events: ['approval.requested', 'approval.resolved'],
   tools: [
     tool('listar_profissionais', 'read', 'Lista os profissionais e as unidades.'),
-    tool('buscar_paciente', 'read', 'Procura pacientes pelo nome.', { nome: text('Nome', { minLength: 3 }) }, ['nome']),
+    tool(
+      'buscar_paciente',
+      'read',
+      'Procura pacientes pelo nome.',
+      // O nome procurado é dado de paciente: o Flow entrega ao conector, mas não grava.
+      { nome: text('Nome', { minLength: 3, 'x-flow-no-store': true }) },
+      ['nome'],
+    ),
     tool(
       'horarios_livres',
       'read',
