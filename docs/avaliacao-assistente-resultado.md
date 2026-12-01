@@ -27,3 +27,19 @@ Dólar a R$ 5,57. O custo vem dos tokens informados pela linha de comando; pelo 
 ## O que este teste não prova
 
 Uma execução por pergunta, clínica com quatro pacientes e perguntas bem formuladas. Falta repetir, usar dados em volume, perguntas mal escritas como as de verdade, texto malicioso dentro de um cadastro e o custo medido pela API.
+
+## Depois das correções (mesmo dia)
+
+| Problema | O que mudou | Conferido por |
+| --- | --- | --- |
+| Nome no motivo | O cérebro tira `reason` do que o modelo vê e manda sempre "pergunta ao assistente" | Só testes do cérebro: esta avaliação não passa por ele |
+| Filtro por aprovação | `buscar_orcamentos` aceita `aprovadoDe` e `aprovadoAte` | Pergunta 14 certa |
+| Um dia por chamada | `horarios_livres` aceita até 7 dias e todos os profissionais, e responde em faixas | Pergunta 5 em 2 chamadas e 11 s, com os horários certos |
+
+Repetidas só no Haiku: perguntas 3, 4, 5, 14 e 18. As outras 15 não foram repetidas.
+
+**Haiku: 19 certas, 1 parcial, 0 erradas.** A parcial é a 5: os horários estão certos, mas disse que não consultou o domingo, quando consultou e não há expediente.
+
+O motivo escrito por um agente que não seja o cérebro (e o `motivo` de um cancelamento) ainda pode conter nomes.
+
+O padrão do cérebro passou a ser o Haiku.
