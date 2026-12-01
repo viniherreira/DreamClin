@@ -20,6 +20,8 @@ import { timeToMin, type DaySchedule } from '@/lib/schedule';
 import { mainUnit } from '@/lib/unit-rules';
 import { listUnits } from '@/lib/units';
 import { wallDate } from './dates';
+import { CONSULTAS } from './leituras';
+import { autorizar } from './pessoa';
 import {
   agendaRulesOf,
   fail,
@@ -197,12 +199,24 @@ const ACTIONS: Record<string, (tenantId: string, args: Args) => Promise<Result |
 const stored = (tenantId: string, row: { tenantId: string; response: unknown }): Result =>
   row.tenantId === tenantId ? (row.response as Result) : fail('not_found', 'ação desconhecida');
 
-export async function execute(tenantId: string, tool: string, args: Args, actionId: string): Promise<Result> {
+export async function execute(
+  tenantId: string,
+  tool: string,
+  args: Args,
+  actionId: string,
+  /** Id do usuário para quem o agente age, quando informado. */
+  onBehalfOf?: string,
+): Promise<Result> {
   // `hasOwn`: "constructor" e afins não são ferramentas.
   // Clínica sem o módulo da agenda não tem agenda: a tela também a esconde.
   if (!(await getTenantModules(tenantId)).clinic) return fail('not_enabled', 'a agenda não faz parte do plano');
+  const conhecida = Object.hasOwn(READS, tool) || Object.hasOwn(CONSULTAS, tool) || Object.hasOwn(ACTIONS, tool);
+  if (!conhecida) return fail('not_found', 'ferramenta desconhecida');
+  const quem = await autorizar(tenantId, tool, onBehalfOf);
+  if ('ok' in quem) return quem;
   if (Object.hasOwn(READS, tool)) return READS[tool](tenantId, args);
-  if (!Object.hasOwn(ACTIONS, tool)) return fail('not_found', 'ferramenta desconhecida');
+  // As consultas de dinheiro e leads só chegam aqui com a pessoa conferida.
+  if (Object.hasOwn(CONSULTAS, tool)) return CONSULTAS[tool](tenantId, args, quem.pessoa!);
 
   // Repetição de algo já feito responde igual, mesmo que a agenda tenha mudado.
   // Sem filtro de tenant de propósito: a ação de outra clínica tem de ser recusada, não refeita.

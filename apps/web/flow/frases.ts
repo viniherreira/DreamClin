@@ -127,6 +127,8 @@ const FALHAS: Record<string, string> = {
   outside_hours: 'Fora do expediente',
   past_time: 'Horário já passou',
   holiday: 'Feriado',
+  person_required: 'Faltou saber quem pediu',
+  forbidden: 'Perfil sem acesso',
   not_found: 'Cadastro não encontrado',
   invalid_state: 'Consulta já não estava em aberto',
   subscription_blocked: 'Assinatura com pendência',

@@ -18,6 +18,7 @@ export type Result =
 
 export const fail = (code: string, message: string): Result => ({ ok: false, error: { code, message } });
 
+/** Os argumentos chegam validados pelo esquema do manifesto; quase todos são texto. */
 export type Args = Record<string, string | undefined>;
 
 export async function unitFor(tenantId: string, unidadeId?: string) {

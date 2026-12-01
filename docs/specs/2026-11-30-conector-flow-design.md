@@ -63,6 +63,7 @@ Datas e horas são **de parede**, como o banco já guarda (`lib/tz.ts`): "14:00"
 - Cada propriedade tem `title` em português, e cada descrição é escrita para a pessoa que aprova.
 - Telefone, CPF, e-mail e prontuário nunca saem.
 - `agenda_do_dia` entrega ao agente os nomes de todos os pacientes do dia de uma vez. Pesa na revisão de LGPD antes de uma clínica real.
+- Com `on_behalf_of`, o conector confere o usuário e o cargo no próprio banco. `faturamento`, `saldo_devedor`, `buscar_orcamentos` e `listar_leads` exigem a pessoa (ver `2026-12-01-assistente-da-equipe-design.md`).
 - `summary` sem nome: "Agendamento criado para 02/12 às 14:00".
 - `buscar_paciente.nome` leva `x-flow-no-store`: o Flow entrega o nome ao conector, mas grava `(não gravado)`.
 - `unidadeId` é obrigatório quando a clínica tem mais de uma unidade.

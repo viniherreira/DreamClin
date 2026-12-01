@@ -20,13 +20,32 @@ const tool = (
 const dia = text('Dia', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const hora = text('Hora', { pattern: '^\\d{2}:\\d{2}$' });
 
+const periodo = text('Início', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+
 export const MANIFEST = {
-  version: '2026-12-01.2',
+  version: '2026-12-01.3',
   describe: true,
   events: ['approval.requested', 'approval.resolved'],
   tools: [
     tool('listar_profissionais', 'read', 'Lista os profissionais e as unidades.'),
     tool('listar_procedimentos', 'read', 'Lista os procedimentos e quanto tempo cada um leva.'),
+    tool(
+      'faturamento',
+      'read',
+      'Quanto a clínica recebeu num período, no total e por forma de pagamento.',
+      { inicio: periodo, fim: text('Fim', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }) },
+      ['inicio', 'fim'],
+    ),
+    tool('saldo_devedor', 'read', 'Quem tem valor em aberto, do maior para o menor.', { pacienteId: text('Paciente') }),
+    tool('buscar_orcamentos', 'read', 'Orçamentos por situação, paciente ou parados há dias.', {
+      situacao: text('Situação', { enum: ['rascunho', 'enviado', 'visto', 'aprovado', 'recusado', 'vencido'] }),
+      pacienteId: text('Paciente'),
+      paradosHaDias: { type: 'integer', title: 'Parados há quantos dias', minimum: 0 },
+    }),
+    tool('listar_leads', 'read', 'Leads em aberto, com a etapa e se estão sem resposta.', {
+      semResposta: { type: 'boolean', title: 'Só os sem resposta' },
+      desde: text('Chegaram desde', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+    }),
     tool(
       'agenda_do_dia',
       'read',
