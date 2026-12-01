@@ -72,6 +72,8 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: rotas (banco)', as
     );
 
   it('sem as variáveis, as quatro rotas não existem', async () => {
+    // Vale mesmo numa máquina que já tem o Flow configurado.
+    for (const name of ['FLOW_URL', 'FLOW_CONNECTOR_KEY', 'FLOW_SIGNING_SECRET']) vi.stubEnv(name, '');
     for (const handler of [manifest.GET, execute.POST, events.POST, describeRoute.POST]) {
       expect((await handler(pedido({}))).status).toBe(404);
     }
