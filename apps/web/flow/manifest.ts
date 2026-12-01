@@ -23,7 +23,7 @@ const hora = text('Hora', { pattern: '^\\d{2}:\\d{2}$' });
 const periodo = text('Início', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 
 export const MANIFEST = {
-  version: '2026-12-01.3',
+  version: '2026-12-01.4',
   describe: true,
   events: ['approval.requested', 'approval.resolved'],
   tools: [
@@ -37,7 +37,9 @@ export const MANIFEST = {
       ['inicio', 'fim'],
     ),
     tool('saldo_devedor', 'read', 'Quem tem valor em aberto, do maior para o menor.', { pacienteId: text('Paciente') }),
-    tool('buscar_orcamentos', 'read', 'Orçamentos por situação, paciente ou parados há dias.', {
+    tool('buscar_orcamentos', 'read', 'Orçamentos por situação, paciente, parados há dias ou aprovados num período.', {
+      aprovadoDe: text('Aprovados desde', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+      aprovadoAte: text('Aprovados até', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
       situacao: text('Situação', { enum: ['rascunho', 'enviado', 'visto', 'aprovado', 'recusado', 'vencido'] }),
       pacienteId: text('Paciente'),
       paradosHaDias: { type: 'integer', title: 'Parados há quantos dias', minimum: 0 },
@@ -64,9 +66,15 @@ export const MANIFEST = {
     tool(
       'horarios_livres',
       'read',
-      'Horários livres de um profissional num dia.',
-      { profissionalId: text('Profissional'), data: dia, procedimentoId: text('Procedimento'), unidadeId: text('Unidade') },
-      ['profissionalId', 'data'],
+      'Horários livres num dia ou em até 7 dias, de um profissional ou de todos. Use `ate` para ver a semana de uma vez.',
+      {
+        data: dia,
+        ate: text('Até o dia', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+        profissionalId: text('Profissional'),
+        procedimentoId: text('Procedimento'),
+        unidadeId: text('Unidade'),
+      },
+      ['data'],
     ),
     tool('agendamentos_do_paciente', 'read', 'Próximos agendamentos de um paciente.', { pacienteId: text('Paciente') }, [
       'pacienteId',

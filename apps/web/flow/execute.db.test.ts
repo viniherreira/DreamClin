@@ -48,15 +48,16 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
   const b = await clinica('beta');
   const parada = await clinica('parada', false);
   const gama = await clinica('gama');
+  const gama_extra: Awaited<ReturnType<typeof clinica>>[] = [];
 
   afterAll(async () => {
-    for (const { id, pro } of [a, b, parada, gama]) {
+    for (const { id, pro } of [a, b, parada, gama, ...gama_extra]) {
       await prisma.flowExecution.deleteMany({ where: { tenantId: id } });
       await prisma.blockedSlot.deleteMany({ where: { tenantId: id } });
       await prisma.scheduleException.deleteMany({ where: { tenantId: id } });
       await prisma.holiday.deleteMany({ where: { tenantId: id } });
       await prisma.appointment.deleteMany({ where: { tenantId: id } });
-      await prisma.professionalSchedule.deleteMany({ where: { professionalId: pro } });
+      await prisma.professionalSchedule.deleteMany({ where: { professional: { tenantId: id } } });
       await prisma.patient.deleteMany({ where: { tenantId: id } });
       await prisma.procedure.deleteMany({ where: { tenantId: id } });
       await prisma.professional.deleteMany({ where: { tenantId: id } });
@@ -273,6 +274,40 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: ferramentas (banco
     const remarcar = { agendamentoId: idDe(antes), data: '2099-01-26', hora: '10:00' };
     expect(codigo(await run(a, 'remarcar_agendamento', remarcar))).toBe('holiday');
     vi.unstubAllEnvs();
+  });
+
+  it('horários livres de vários dias e de todos os profissionais numa consulta só', async () => {
+    const clinicaH = await clinica('horas');
+    gama_extra.push(clinicaH);
+    const segundo = await prisma.professional.create({ data: { tenantId: clinicaH.id, name: 'Dr Segundo' } });
+    await prisma.professionalSchedule.create({
+      data: { professionalId: segundo.id, dayOfWeek: 2, startTime: '09:00', endTime: '10:00' },
+    });
+    type Dias = { dias: { data: string; profissional: string; horarios: string[] }[]; duracaoMinutos: number };
+    const pedir = async (args: Record<string, string>) => {
+      const r = await run(clinicaH, 'horarios_livres', args);
+      if (!r.ok) throw new Error(r.error.code);
+      return r.data as Dias;
+    };
+
+    // Segunda e terça de 2099-03-02 em diante: a "Dra" atende segunda; o segundo, terça.
+    const semana = await pedir({ data: '2099-03-02', ate: '2099-03-03' });
+    expect(semana.dias.map((d) => [d.data, d.profissional])).toEqual([
+      ['2099-03-02', 'Dra horas'],
+      ['2099-03-03', 'Dr Segundo'],
+    ]);
+    expect(semana.dias[1].horarios).toEqual(['09:00', '09:30']);
+
+    const so = await pedir({ data: '2099-03-02', ate: '2099-03-08', profissionalId: segundo.id });
+    expect(so.dias.map((d) => d.data)).toEqual(['2099-03-03']);
+
+    // Um dia e um profissional: a resposta de sempre.
+    const um = await run(clinicaH, 'horarios_livres', { data: '2099-03-03', profissionalId: segundo.id });
+    expect(um.ok && um.data).toEqual({ horarios: ['09:00', '09:30'], duracaoMinutos: 30 });
+
+    for (const ruim of [{ data: '2099-03-02', ate: '2099-03-01' }, { data: '2099-03-02', ate: '2099-03-20' }]) {
+      expect(codigo(await run(clinicaH, 'horarios_livres', ruim))).toBe('not_found');
+    }
   });
 
   it('ferramenta desconhecida não executa nada', async () => {

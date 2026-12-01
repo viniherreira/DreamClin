@@ -34,7 +34,7 @@ O conector recebe `on_behalf_of.ref`, confere que é um usuário ativo **da clí
 | `buscar_paciente` | `pacientes` | pronta |
 | `faturamento` (recebido no período, por forma) | `financeiro` | adaptar da `feat/ia` |
 | `saldo_devedor` | `financeiro` | adaptar da `feat/ia` |
-| `buscar_orcamentos` (por situação, período e paciente) | `financeiro` | nova |
+| `buscar_orcamentos` (por situação, paciente, parados há dias ou aprovados num período) | `financeiro` | nova |
 | `listar_leads` (por etapa e sem resposta) | `crm`, com o módulo e a vaga no CRM | nova |
 
 - As quatro novas **exigem** a pessoa: sem ela, `person_required`.

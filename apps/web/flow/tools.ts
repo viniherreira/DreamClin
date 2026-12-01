@@ -106,30 +106,25 @@ async function buscarPaciente(tenantId: string, args: Args): Promise<Result> {
   };
 }
 
-async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
-  const dia = wallDate(args.data ?? '');
-  if (!dia) return fail('not_found', 'dia inválido');
-  const onde = await unitFor(tenantId, args.unidadeId);
-  if (!onde) return fail('unit_required', 'informe a unidade');
-  const [pro, proc, rules] = await Promise.all([
-    professionalOf(tenantId, args.profissionalId ?? ''),
-    args.procedimentoId ? procedureOf(tenantId, args.procedimentoId) : null,
-    agendaRulesOf(tenantId),
-  ]);
-  if (!pro || (args.procedimentoId && !proc)) return fail('not_found', 'profissional ou procedimento não encontrado');
+/** Até uma semana por consulta. */
+const MAX_DIAS = 7;
+const DIA_MS = 24 * 60 * 60_000;
 
-  const duracao = proc?.durationMinutes || rules.defaultDurationMinutes;
+/** Horários livres de um profissional num dia, com a regra que a marcação usa. */
+async function livresNoDia(
+  tenantId: string,
+  professionalId: string,
+  data: string,
+  onde: Onde,
+  duracao: number,
+): Promise<string[]> {
   const agora = clinicNow();
-  if (args.data! < agora.date) return { ok: true, data: { horarios: [], duracaoMinutos: duracao } };
-  if (await isHoliday(tenantId, args.data!, rules)) {
-    return { ok: true, data: { horarios: [], duracaoMinutos: duracao, aviso: 'feriado: a clínica não marca nesse dia' } };
-  }
-
-  const fim = new Date(dia.getTime() + 24 * 60 * 60_000);
+  if (data < agora.date) return [];
+  const dia = wallDate(data)!;
   const db = getTenantClient(tenantId);
-  const window = { professionalId: pro.id, startTime: { lt: fim }, endTime: { gt: dia } };
+  const window = { professionalId, startTime: { lt: new Date(dia.getTime() + DIA_MS) }, endTime: { gt: dia } };
   const [day, appts, blocks] = await Promise.all([
-    workingDay(tenantId, pro.id, dia, onde),
+    workingDay(tenantId, professionalId, dia, onde),
     // Mesmo critério de ocupado da conferência: o que se oferece é o que se aceita.
     db.appointment.findMany({
       where: { ...window, status: { notIn: ['CANCELLED', 'MISSED'] } },
@@ -138,14 +133,59 @@ async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
     db.blockedSlot.findMany({ where: window, select: { startTime: true, endTime: true } }),
   ]);
   const minutes = (d: Date) => Math.min(1440, Math.max(0, Math.round((d.getTime() - dia.getTime()) / 60_000)));
-  const horarios = freeSlots({
+  return freeSlots({
     day,
     busy: [...appts, ...blocks].map((x): [number, number] => [minutes(x.startTime), minutes(x.endTime)]),
     durationMin: duracao,
     stepMin: duracao,
-    notBeforeMin: args.data === agora.date ? agora.minutes : 0,
+    notBeforeMin: data === agora.date ? agora.minutes : 0,
   });
-  return { ok: true, data: { horarios, duracaoMinutos: duracao } };
+}
+
+async function horariosLivres(tenantId: string, args: Args): Promise<Result> {
+  const inicio = wallDate(args.data ?? '');
+  const fim = args.ate ? wallDate(args.ate) : inicio;
+  if (!inicio || !fim || fim < inicio || fim.getTime() - inicio.getTime() >= MAX_DIAS * DIA_MS) {
+    return fail('not_found', `período inválido: de um a ${MAX_DIAS} dias`);
+  }
+  const onde = await unitFor(tenantId, args.unidadeId);
+  if (!onde) return fail('unit_required', 'informe a unidade');
+  const [profissionais, proc, rules] = await Promise.all([
+    getTenantClient(tenantId).professional.findMany({
+      where: { active: true, ...(args.profissionalId ? { id: args.profissionalId } : {}) },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+      take: 20,
+    }),
+    args.procedimentoId ? procedureOf(tenantId, args.procedimentoId) : null,
+    agendaRulesOf(tenantId),
+  ]);
+  if (profissionais.length === 0 || (args.procedimentoId && !proc)) {
+    return fail('not_found', 'profissional ou procedimento não encontrado');
+  }
+  const duracao = proc?.durationMinutes || rules.defaultDurationMinutes;
+
+  const datas: string[] = [];
+  for (let t = inicio.getTime(); t <= fim.getTime(); t += DIA_MS) datas.push(new Date(t).toISOString().slice(0, 10));
+  const dias: { data: string; profissional: string; profissionalId: string; horarios: string[] }[] = [];
+  const feriados: string[] = [];
+  for (const data of datas) {
+    if (await isHoliday(tenantId, data, rules)) {
+      feriados.push(data);
+      continue;
+    }
+    for (const p of profissionais) {
+      const horarios = await livresNoDia(tenantId, p.id, data, onde, duracao);
+      if (horarios.length) dias.push({ data, profissional: p.name, profissionalId: p.id, horarios });
+    }
+  }
+
+  // Um dia e um profissional: a resposta curta de sempre.
+  if (datas.length === 1 && args.profissionalId) {
+    const aviso = feriados.length ? { aviso: 'feriado: a clínica não marca nesse dia' } : {};
+    return { ok: true, data: { horarios: dias[0]?.horarios ?? [], duracaoMinutos: duracao, ...aviso } };
+  }
+  return { ok: true, data: { dias, duracaoMinutos: duracao, ...(feriados.length ? { feriados } : {}) } };
 }
 
 async function agendamentosDoPaciente(tenantId: string, args: Args): Promise<Result> {

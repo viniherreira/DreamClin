@@ -8,6 +8,7 @@ import 'server-only';
 import { getTenantClient, type Prisma, type QuoteStatus } from '@clinicaiq/db';
 import { financeEnabled } from '@/fin/flag';
 import { clinicNow } from '@/lib/availability';
+import { clinicDayOf } from '@/lib/tz';
 import { wallDate } from './dates';
 import type { Pessoa } from './pessoa';
 import { fail, type Args, type Result } from './tools';
@@ -159,6 +160,12 @@ async function buscarOrcamentos(tenantId: string, args: Args): Promise<Result> {
   if (args.situacao && !Object.hasOwn(SITUACOES, args.situacao)) return fail('not_found', 'situação desconhecida');
   const dias = args.paradosHaDias === undefined ? null : Number(args.paradosHaDias);
   if (dias !== null && !(Number.isInteger(dias) && dias >= 0)) return fail('not_found', 'número de dias inválido');
+  // Aprovados num período: os dois limites juntos, no dia de Brasília.
+  const periodo = args.aprovadoDe || args.aprovadoAte;
+  const de = wallDate(args.aprovadoDe ?? '');
+  const ate = wallDate(args.aprovadoAte ?? '');
+  if (periodo && (!de || !ate || ate < de)) return fail('not_found', 'período de aprovação inválido');
+  const depois = ate && new Date(ate.getTime() + DIA_MS).toISOString().slice(0, 10);
   const where: Prisma.QuoteWhereInput = {
     patient: { deletedAt: null },
     ...(args.situacao ? { status: SITUACOES[args.situacao] } : {}),
@@ -167,10 +174,16 @@ async function buscarOrcamentos(tenantId: string, args: Args): Promise<Result> {
     ...(dias !== null
       ? { status: { in: args.situacao ? [SITUACOES[args.situacao]] : ['SENT', 'VIEWED'] }, sentAt: { lte: new Date(Date.now() - dias * DIA_MS) } }
       : {}),
+    ...(periodo
+      ? {
+          status: 'ACCEPTED' as const,
+          acceptedAt: { gte: new Date(`${args.aprovadoDe}T00:00:00-03:00`), lt: new Date(`${depois}T00:00:00-03:00`) },
+        }
+      : {}),
   };
   const orcamentos = await getTenantClient(tenantId).quote.findMany({
     where,
-    select: { number: true, status: true, total: true, sentAt: true, patient: { select: { id: true, name: true } } },
+    select: { number: true, status: true, total: true, sentAt: true, acceptedAt: true, patient: { select: { id: true, name: true } } },
     orderBy: [{ sentAt: 'asc' }, { number: 'asc' }],
     take: 500,
   });
@@ -185,7 +198,8 @@ async function buscarOrcamentos(tenantId: string, args: Args): Promise<Result> {
           paciente: o.patient.name,
           situacao: NOMES[o.status],
           total: reais(centavos(o.total)),
-          enviadoEm: o.sentAt?.toISOString().slice(0, 10) ?? null,
+          enviadoEm: o.sentAt ? clinicDayOf(o.sentAt) : null,
+          aprovadoEm: o.acceptedAt ? clinicDayOf(o.acceptedAt) : null,
         })),
       ),
     },

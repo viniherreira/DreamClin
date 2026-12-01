@@ -88,6 +88,7 @@ describe.skipIf(!process.env.DATABASE_URL)('assistente da equipe (banco)', async
   it('só existe com tudo ligado: login, liberação, variáveis e chave do agente', async () => {
     expect((await perguntar('oi')).status).toBe(404);
     como(a);
+    for (const name of ['FLOW_URL', 'FLOW_CONNECTOR_KEY', 'FLOW_SIGNING_SECRET', 'BRAIN_URL', 'BRAIN_KEY']) vi.stubEnv(name, '');
     expect((await perguntar('oi')).status).toBe(404); // sem as variáveis
     cerebro();
     como(b);

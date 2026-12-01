@@ -168,6 +168,24 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     expect(codigo(await run(a.id, 'buscar_orcamentos', { situacao: 'xyz' }, a.dono))).toBe('not_found');
   });
 
+  it('orçamentos aprovados num período, pelo dia da aprovação no relógio da clínica', async () => {
+    const aprovar = (number: number, acceptedAt: string) =>
+      prisma.quote.updateMany({ where: { tenantId: a.id, number }, data: { status: 'ACCEPTED', acceptedAt: new Date(acceptedAt) } });
+    await aprovar(3, '2026-12-01T02:00:00Z'); // 30/11 às 23:00 em Brasília
+    await aprovar(1, '2026-12-01T15:00:00Z');
+    const de = async (args: Record<string, unknown>) =>
+      dados<{ valor: string; itens: { numero: number; aprovadoEm: string | null }[] }>(await run(a.id, 'buscar_orcamentos', args, a.dono));
+
+    const dezembro = await de({ aprovadoDe: '2026-12-01', aprovadoAte: '2026-12-31' });
+    expect(dezembro.itens.map((o) => [o.numero, o.aprovadoEm])).toEqual([[1, '2026-12-01']]);
+    expect(dezembro.valor).toBe('R$ 1.000,00');
+    const novembro = await de({ aprovadoDe: '2026-11-01', aprovadoAte: '2026-11-30' });
+    expect(novembro.itens.map((o) => [o.numero, o.aprovadoEm])).toEqual([[3, '2026-11-30']]);
+    for (const ruim of [{ aprovadoDe: '2026-12-01' }, { aprovadoDe: '2026-12-31', aprovadoAte: '2026-12-01' }]) {
+      expect(codigo(await run(a.id, 'buscar_orcamentos', ruim, a.dono))).toBe('not_found');
+    }
+  });
+
   it('leads: só com o CRM e a vaga; quem só vê os dele não vê os dos outros; sem telefone', async () => {
     await prisma.subscription.update({ where: { tenantId: a.id }, data: { crmEnabled: true } });
     const semVaga = await a.user('semvaga', 'RECEPTIONIST');

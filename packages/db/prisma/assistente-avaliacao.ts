@@ -85,16 +85,17 @@ async function main() {
   await pagar(joao, 80, 'CASH', -1);
   await pagar(carla, 300, 'PIX', -20);
 
-  const orcar = (n: number, patientId: string, total: number, status: string, enviado: number) =>
+  const orcar = (n: number, patientId: string, total: number, status: string, enviado: number, aprovado?: number) =>
     prisma.quote.create({
       data: {
         tenantId, patientId, number: n, publicToken: `avaliacao_${n}`, status: status as never,
         subtotal: total, total, validUntil: new Date(Date.now() + 60 * 86_400_000), sentAt: instante(enviado),
+        acceptedAt: aprovado === undefined ? null : instante(aprovado),
       },
     });
-  await orcar(1, maria, 500, 'ACCEPTED', -5);
+  await orcar(1, maria, 500, 'ACCEPTED', -5, 0);
   await orcar(2, joao, 1200, 'SENT', -10);
-  await orcar(3, carla, 300, 'ACCEPTED', -30);
+  await orcar(3, carla, 300, 'ACCEPTED', -30, -25);
   await orcar(4, bruno, 400, 'SENT', -2);
 
   // Pagamentos do João e da Maria entram contra o que devem; o João não tem orçamento aprovado.
