@@ -4,6 +4,13 @@ Lado do DreamClin. Subir o Flow e cadastrar o conector está na documentação d
 
 **Só clínica de teste com dados fictícios.** O agente recebe nomes de pacientes; leia a seção de LGPD da spec (`docs/specs/2026-11-30-conector-flow-design.md`) antes de pensar numa clínica real.
 
+## Antes de começar
+
+- **Use um banco vazio, só para este teste.** Esta branch saiu de uma `main` mais antiga (`a07fcdc`, 06/11). Rodar `pnpm db:push` num banco que já tem o schema da `main` atual propõe apagar o que é mais novo.
+- Branch do DreamClin: `feat/central-agentes` (conector e central de agentes).
+- Branch do Flow: `feat/central-agentes`, no repositório do Flow, que é privado.
+- A branch ainda não foi juntada com a `main` atual e tem conflitos conhecidos na agenda, no menu, no layout e no schema.
+
 ## 1. O que você precisa
 
 - O DreamClin rodando local na branch com o conector, com banco de desenvolvimento e Clerk de desenvolvimento, como no `README.md` da raiz.
@@ -70,6 +77,13 @@ Roda em qualquer Python 3.12 com o SDK `mcp` 2, `httpx` e `httpx2` (o ambiente d
 
 ```bash
 FLOW_ADMIN_KEY=<chave admin> python apps/web/scripts/flow-agente.py
+```
+
+Com o Flow em contêiner, a partir da pasta do repositório do Flow (troque o caminho do DreamClin se precisar):
+
+```bash
+docker compose cp ../clinicaIQ/apps/web/scripts/flow-agente.py dev:/tmp/flow-agente.py
+docker compose exec -e FLOW_ADMIN_KEY=<chave admin> dev python /tmp/flow-agente.py
 ```
 
 Cada execução cria um agente novo e deixa um agendamento esperando a decisão sobre o cancelamento.

@@ -426,4 +426,3 @@ export async function panelLink(accountId: string, person: { ref: string; name: 
 - [ ] Agente de teste com regras: leituras liberadas, `criar` liberado, `cancelar` com aprovação. Conferir: horários, marcar, remarcar, confirmar, cancelar com aprovação.
 - [ ] Sem login do Clerk não há como ver a faixa no navegador: conferir `pendingFor` e `/api/flow/open` pelos testes, e **dizer no relatório que a faixa não foi vista na tela**.
 - [ ] Sem as variáveis: rotas 404 e suíte igual à linha de base.
-- [ ] Atualizar o cofre (README e decisão 0006) e relatar.
