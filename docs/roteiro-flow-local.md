@@ -107,7 +107,20 @@ Se a faixa não aparecer, confira se o aviso chegou:
 select "approvalId", "expiresAt", "resolvedAt" from flow_approvals;
 ```
 
-## 7. Desligar
+## 7. Assistente da equipe
+
+Precisa também do cérebro (repositório próprio) no ar e do Flow aceitando o endereço por onde o cérebro o chama (`FLOW_MCP_ALLOWED_HOSTS`).
+
+1. No `.env.local`, `BRAIN_URL` e `BRAIN_KEY` (a mesma chave com que o cérebro foi subido).
+2. Libere a clínica: `UPDATE subscriptions SET "assistantEnabled" = true WHERE "tenantId" = '<id>';`
+3. Rode `flow-enable.ts <slug>` de novo (com `ENCRYPTION_MASTER_KEY` no ambiente): ele cria o agente `assistente-da-equipe`, só com consultas, e guarda a chave cifrada.
+4. Entre no DreamClin: o botão **Assistente** aparece embaixo, à direita.
+
+Sem crédito de API, o cérebro pode subir com um modelo simulado: ele só repete o que a ferramenta devolveu, mas prova a ligação e as permissões. As perguntas para avaliar o modelo de verdade estão em `docs/perguntas-do-assistente.md`.
+
+Para produção, rodar `docs/producao/2026-11-30-flow.sql` e `docs/producao/2026-12-01-assistente.sql`.
+
+## 8. Desligar
 
 ```bash
 pnpm --filter @clinicaiq/db exec tsx prisma/flow-enable.ts <slug> --off
