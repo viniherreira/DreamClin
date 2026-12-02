@@ -45,6 +45,9 @@ function clinic(over: Partial<ClinicRow> = {}): ClinicRow {
     leads: 0,
     whatsappConnected: false,
     lastActivityAt: null,
+    professionals: 0,
+    hasAppointment: false,
+    everPaid: false,
     ...over,
   };
 }
@@ -142,5 +145,35 @@ describe('summarize', () => {
     expect(s.createdByMonth.map((m) => m.month)).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
     expect(s.createdByMonth.map((m) => m.count)).toEqual([0, 6, 0, 0, 1, 0]);
     expect(s.createdByMonth[1]?.label).toBe('ago/26');
+  });
+});
+
+describe('ativação e risco', () => {
+  const clinicas = [
+    // pagante ativa, com tudo
+    clinic({ id: 'a', professionals: 2, hasAppointment: true, whatsappConnected: true, everPaid: true, lastActivityAt: dias(-1) }),
+    // pagante sumida há 20 dias: risco
+    clinic({ id: 'b', professionals: 1, hasAppointment: true, lastActivityAt: dias(-20) }),
+    // teste acabou sem assinar
+    clinic({ id: 'c', professionals: 1, subscription: sub({ status: 'TRIALING', trialEndsAt: dias(-3), asaasSubscriptionId: null }) }),
+    // teste acabou e assinou
+    clinic({ id: 'd', subscription: sub({ trialEndsAt: dias(-10) }), lastActivityAt: dias(-2) }),
+    // em teste e nunca usou: risco
+    clinic({ id: 'e', subscription: sub({ status: 'TRIALING', trialEndsAt: dias(10), asaasSubscriptionId: null }) }),
+    // cortesia não conta no teste nem no risco
+    clinic({ id: 'f', subscription: sub({ complimentary: true, trialEndsAt: dias(-30) }) }),
+  ].map((c) => viewClinic(c, NOW));
+  const s = summarize(clinicas, NOW);
+
+  it('conta cada passo do funil', () => {
+    expect(s.activation).toMatchObject({ created: 6, withProfessional: 3, withAppointment: 2, withWhatsapp: 1 });
+  });
+
+  it('conversão do teste ignora a cortesia', () => {
+    expect(s.activation).toMatchObject({ trialsEnded: 2, trialsConverted: 1 });
+  });
+
+  it('em risco: pagantes e testes sem uso há 14 dias, quem nunca usou primeiro', () => {
+    expect(s.atRisk.map((c) => c.id)).toEqual(['e', 'b']);
   });
 });

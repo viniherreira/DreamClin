@@ -71,6 +71,12 @@ export interface ClinicRow {
   leads: number;
   whatsappConnected: boolean;
   lastActivityAt: Date | null;
+  /** Profissionais ativos cadastrados. */
+  professionals: number;
+  /** Já marcou alguma consulta, em qualquer data. */
+  hasAppointment: boolean;
+  /** Alguma fatura já foi paga. */
+  everPaid: boolean;
 }
 
 export interface ClinicView extends ClinicRow {
@@ -140,6 +146,29 @@ export interface Summary {
   trialsEndingSoon: ClinicView[];
   /** Usaram algo nos últimos 7 dias. */
   active7d: number;
+  activation: Activation;
+  /** Pagantes e em teste sem uso há `RISK_DAYS` dias, de quem sumiu há mais tempo. */
+  atRisk: ClinicView[];
+}
+
+/** Cada passo conta quem chegou até ele, independente dos outros. */
+export interface Activation {
+  created: number;
+  withProfessional: number;
+  withAppointment: number;
+  withWhatsapp: number;
+  subscribed: number;
+  /** Clínicas cujo teste já acabou (fora as cortesias). */
+  trialsEnded: number;
+  /** Dessas, quantas assinaram. */
+  trialsConverted: number;
+}
+
+export const RISK_DAYS = 14;
+
+/** Assinou: tem assinatura no Asaas, já pagou alguma fatura ou está em dia. */
+export function subscribed(c: ClinicView): boolean {
+  return Boolean(c.subscription?.asaasSubscriptionId) || c.everPaid || c.situacao === 'pagante' || c.situacao === 'em_aberto';
 }
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -195,6 +224,37 @@ export function summarize(clinics: readonly ClinicView[], now: Date, months = 6)
     }
   }
 
+  const activation: Activation = {
+    created: clinics.length,
+    withProfessional: 0,
+    withAppointment: 0,
+    withWhatsapp: 0,
+    subscribed: 0,
+    trialsEnded: 0,
+    trialsConverted: 0,
+  };
+  for (const c of clinics) {
+    if (c.professionals > 0) activation.withProfessional++;
+    if (c.hasAppointment) activation.withAppointment++;
+    if (c.whatsappConnected) activation.withWhatsapp++;
+    const assinou = subscribed(c);
+    if (assinou) activation.subscribed++;
+    const fimTeste = c.subscription?.trialEndsAt;
+    if (c.situacao !== 'cortesia' && fimTeste && fimTeste <= now) {
+      activation.trialsEnded++;
+      if (assinou) activation.trialsConverted++;
+    }
+  }
+
+  const limiteRisco = now.getTime() - RISK_DAYS * DAY_MS;
+  const atRisk = clinics
+    .filter(
+      (c) =>
+        (c.situacao === 'pagante' || c.situacao === 'em_aberto' || c.situacao === 'teste') &&
+        (!c.lastActivityAt || c.lastActivityAt.getTime() < limiteRisco),
+    )
+    .sort((a, b) => (a.lastActivityAt?.getTime() ?? 0) - (b.lastActivityAt?.getTime() ?? 0));
+
   const trialsEndingSoon = clinics
     .filter((c) => c.situacao === 'teste' && c.daysLeft !== null && c.daysLeft <= 7)
     .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0));
@@ -209,5 +269,7 @@ export function summarize(clinics: readonly ClinicView[], now: Date, months = 6)
     mrrByTier,
     trialsEndingSoon,
     active7d,
+    activation,
+    atRisk,
   };
 }
