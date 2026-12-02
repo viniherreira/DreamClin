@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useClerk } from '@clerk/nextjs';
-import { Building2, ChevronDown, CreditCard, LogOut, UserRound, Users } from 'lucide-react';
+import { Building2, ChevronDown, CreditCard, LayoutDashboard, LogOut, UserRound, Users } from 'lucide-react';
 
 /**
  * Quem está logado, com nome à vista.
@@ -34,6 +34,7 @@ export function UserMenu({
   clinicName,
   canConfig,
   canPlanos,
+  platformAdmin = false,
 }: {
   userName: string;
   userEmail: string;
@@ -41,6 +42,7 @@ export function UserMenu({
   clinicName: string;
   canConfig: boolean;
   canPlanos: boolean;
+  platformAdmin?: boolean;
 }) {
   const { signOut, openUserProfile } = useClerk();
   const [aberto, setAberto] = useState(false);
@@ -58,6 +60,7 @@ export function UserMenu({
         ]
       : []),
     ...(canPlanos ? [{ label: 'Plano e cobrança', href: '/configuracoes#plano', icon: CreditCard }] : []),
+    ...(platformAdmin ? [{ label: 'Painel do DreamClin', href: '/admin', icon: LayoutDashboard }] : []),
     { label: 'Sair', icon: LogOut, onSelect: () => signOut({ redirectUrl: '/sign-in' }), aparta: true },
   ];
 

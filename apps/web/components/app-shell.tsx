@@ -1,4 +1,5 @@
 import { auth } from '@clerk/nextjs/server';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { prisma } from '@clinicaiq/db';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -13,6 +14,8 @@ import { can } from '@/lib/permissions';
 import { effectiveRights } from '@/lib/crm-rights';
 import { conversationScope } from '@/crm/scope-rules';
 import { getUnitContext } from '@/lib/units';
+import { isPlatformAdminEmail } from '@/lib/platform-admin-server';
+import { ESPACO_COOKIE } from '@/lib/platform-admin';
 
 /** Os mesmos rótulos da tela de Equipe — o perfil precisa se chamar igual nos
  *  dois lugares, senão a pessoa não relaciona um com o outro. */
@@ -58,6 +61,11 @@ export async function AppShell({
     where: { clerkUserId: userId, tenantId: tenant.id, active: true },
     select: { id: true, name: true, email: true, role: true, crmSeat: true, crmRole: true, crmRights: true, crmAvailable: true },
   });
+
+  // Admin do DreamClin que também está numa clínica: escolhe, ao entrar, entre
+  // o painel e a clínica. Uma vez por sessão do navegador.
+  const platformAdmin = await isPlatformAdminEmail(me?.email);
+  if (platformAdmin && !(await cookies()).get(ESPACO_COOKIE)) redirect('/escolher');
 
   const [access, modules] = await Promise.all([
     getTenantAccess(tenant.id),
@@ -127,6 +135,7 @@ export async function AppShell({
           roleLabel={ROLE_LABEL[role] ?? 'Sem perfil'}
           canConfig={can(me?.role, 'configuracoes')}
           canPlanos={can(me?.role, 'planos')}
+          platformAdmin={platformAdmin}
           space={shownSpace}
           crmTheme={space === 'crm'}
           showSwitcher={showSwitcher}

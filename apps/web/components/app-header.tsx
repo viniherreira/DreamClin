@@ -23,6 +23,7 @@ export function AppHeader({
   roleLabel,
   canConfig,
   canPlanos,
+  platformAdmin = false,
   space = 'clinic',
   showSwitcher = false,
   crmTheme,
@@ -49,6 +50,8 @@ export function AppHeader({
   roleLabel: string;
   canConfig: boolean;
   canPlanos: boolean;
+  /** Admin do DreamClin: o menu do usuário leva ao painel. */
+  platformAdmin?: boolean;
   space?: Space;
   showSwitcher?: boolean;
   /** O tema do CRM vale só nas telas do CRM (no plano só CRM, Configurações usa o menu do CRM e o tema normal). */
@@ -147,6 +150,7 @@ export function AppHeader({
           clinicName={clinicName}
           canConfig={canConfig}
           canPlanos={canPlanos}
+          platformAdmin={platformAdmin}
         />
       </header>
 
