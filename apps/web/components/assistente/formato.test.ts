@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocos, trechos } from './formato';
+import { blocos, semMarcas, trechos } from './formato';
 
 describe('resposta do assistente em blocos', () => {
   it('separa parágrafos pela linha em branco e mantém as quebras de linha', () => {
@@ -69,5 +69,12 @@ describe('negrito dentro da linha', () => {
 
   it('asterisco solto ou sem fechar fica como está', () => {
     expect(trechos('2 * 3 e **aberto')).toEqual([{ texto: '2 * 3 e **aberto', negrito: false }]);
+  });
+});
+
+describe('o mesmo texto para leitor de tela', () => {
+  it('sem asteriscos, marcadores nem barras da tabela', () => {
+    const t = 'Veja:\n\n**Terça**\n- Ana: 08:00\n- Pedro: 09:00\n\n| Dia | Livre |\n| --- | --- |\n| Quarta | o dia todo |';
+    expect(semMarcas(t)).toBe('Veja:\nTerça\nAna: 08:00\nPedro: 09:00\nDia: Livre\nQuarta: o dia todo');
   });
 });

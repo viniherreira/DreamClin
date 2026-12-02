@@ -100,3 +100,18 @@ export function trechos(texto: string): Trecho[] {
   if (resto < texto.length) out.push({ texto: texto.slice(resto), negrito: false });
   return out;
 }
+
+/** A resposta sem as marcas do Markdown, para o aviso lido pelo leitor de tela. */
+export function semMarcas(texto: string): string {
+  const limpo = (t: string) =>
+    trechos(t)
+      .map((x) => x.texto)
+      .join('');
+  return blocos(texto)
+    .flatMap((b) => {
+      if (b.tipo === 'lista') return b.itens.map(limpo);
+      if (b.tipo === 'tabela') return [b.cabecalho, ...b.linhas].map((l) => l.map(limpo).join(': '));
+      return [limpo(b.texto)];
+    })
+    .join('\n');
+}

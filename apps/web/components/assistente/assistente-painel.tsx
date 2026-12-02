@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Sparkles, X, Plus, Send } from 'lucide-react';
 import { bolhas, type Bolha } from './mensagens';
 import { TextoFormatado } from './texto-formatado';
+import { semMarcas } from './formato';
 
 const SEM_CONEXAO = 'Sem conexão. Verifique a internet e tente de novo.';
 const SUGESTOES = [
@@ -76,7 +77,7 @@ export function AssistentePainel() {
       visivel = SEM_CONEXAO;
     } finally {
       setLista((l) => [...l.slice(0, -1), { autor: 'assistente', texto: visivel }]);
-      setAnuncio(visivel);
+      setAnuncio(semMarcas(visivel));
       ocupadoRef.current = false;
       setOcupado(false);
       inputRef.current?.focus();
