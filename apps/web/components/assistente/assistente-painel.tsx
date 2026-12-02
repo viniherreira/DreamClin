@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Sparkles, X, Plus, Send } from 'lucide-react';
 import { bolhas, type Bolha } from './mensagens';
+import { TextoFormatado } from './texto-formatado';
 
 const SEM_CONEXAO = 'Sem conexão. Verifique a internet e tente de novo.';
 const SUGESTOES = [
@@ -182,11 +183,15 @@ export function AssistentePainel() {
                 className={
                   b.autor === 'voce'
                     ? 'ml-8 whitespace-pre-wrap rounded-lg bg-primary/10 px-3 py-2 text-sm'
-                    : 'mr-4 whitespace-pre-wrap text-sm'
+                    : 'mr-4 text-sm'
                 }
               >
                 <span className="sr-only">{b.autor === 'voce' ? 'Você: ' : 'Assistente: '}</span>
-                {b.texto || (ocupado && i === lista.length - 1 ? 'Consultando…' : '')}
+                {b.autor === 'voce' || !b.texto ? (
+                  b.texto || (ocupado && i === lista.length - 1 ? 'Consultando…' : '')
+                ) : (
+                  <TextoFormatado texto={b.texto} />
+                )}
               </div>
             ))}
             <div ref={fimRef} />
