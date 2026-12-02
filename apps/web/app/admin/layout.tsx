@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { UserButton } from '@clerk/nextjs';
+import { auth } from '@clerk/nextjs/server';
+import { prisma } from '@clinicaiq/db';
 import { Logo } from '@/components/logo';
 import { AuthProvider } from '@/components/auth-provider';
 import { requirePlatformAdmin } from '@/lib/platform-admin-server';
@@ -19,6 +21,11 @@ export const dynamic = 'force-dynamic';
  */
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requirePlatformAdmin();
+  const { userId } = await auth();
+  // O admin que também está numa clínica volta para ela por aqui.
+  const temClinica = userId
+    ? Boolean(await prisma.user.findFirst({ where: { clerkUserId: userId, active: true }, select: { id: true } }))
+    : false;
   return (
     <AuthProvider>
       <div className="min-h-screen bg-background">
@@ -32,7 +39,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                 Admin
               </span>
             </div>
-            <UserButton />
+            <div className="flex items-center gap-3">
+              {temClinica && (
+                // <a>: a rota grava a escolha, e o <Link> a chamaria ao pré-carregar.
+                <a href="/escolher/ir?para=clinica" className="btn-ghost btn-md">
+                  Abrir minha clínica
+                </a>
+              )}
+              <UserButton />
+            </div>
           </div>
         </header>
         <main>{children}</main>

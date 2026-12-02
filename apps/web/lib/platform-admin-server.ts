@@ -21,6 +21,17 @@ export const currentIsPlatformAdmin = cache(async (): Promise<boolean> => {
 });
 
 /**
+ * Para a moldura do sistema, que roda em toda página: compara primeiro o e-mail
+ * já lido do banco, sem custo, e só quem bate com a lista paga a consulta ao
+ * Clerk que confirma o e-mail verificado.
+ */
+export async function isPlatformAdminEmail(email: string | null | undefined): Promise<boolean> {
+  if (!email) return false;
+  if (!isPlatformAdmin([email], parseAdminEmails(process.env.PLATFORM_ADMIN_EMAILS))) return false;
+  return currentIsPlatformAdmin();
+}
+
+/**
  * Barra o painel para quem não é admin. Responde 404, e não "sem acesso": para
  * uma clínica, essa página simplesmente não existe.
  */

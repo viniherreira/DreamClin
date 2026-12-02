@@ -9,6 +9,15 @@
  * `platform-admin-server.ts`. Aqui fica a regra pura, testável sem Clerk.
  */
 
+/**
+ * Admin que também trabalha numa clínica escolhe, ao entrar, entre o painel e a
+ * clínica. A escolha vale até fechar o navegador: este cookie guarda que ela
+ * já foi feita, para a pergunta não voltar a cada página.
+ */
+export const ESPACO_COOKIE = 'dc_espaco';
+export type Espaco = 'admin' | 'clinica';
+export const parseEspaco = (v: unknown): Espaco | null => (v === 'admin' || v === 'clinica' ? v : null);
+
 /** Lê a variável: minúsculas, sem espaços, sem vazios. */
 export function parseAdminEmails(raw: string | undefined | null): Set<string> {
   return new Set(
