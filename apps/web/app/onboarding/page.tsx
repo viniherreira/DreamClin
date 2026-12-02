@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { currentUser } from '@clerk/nextjs/server';
 import { prisma } from '@clinicaiq/db';
 import { DEFAULT_CHOICE, parseProduct, parseTier } from '@/lib/products';
+import { currentIsPlatformAdmin } from '@/lib/platform-admin-server';
 import { acessoEncerrado, joinFromInviteIfAny } from './actions';
 import { CreateClinicForm, type TrialPlan } from './_components/create-clinic-form';
 import { AcessoEncerrado } from './_components/acesso-encerrado';
@@ -26,6 +27,9 @@ export default async function OnboardingPage({
 }) {
   const tenantId = await joinFromInviteIfAny();
   if (tenantId) redirect('/dashboard');
+
+  // A conta de quem cuida do DreamClin não abre clínica: vai para o painel.
+  if (await currentIsPlatformAdmin()) redirect('/admin');
 
   // O plano escolhido no site: pela URL de volta do cadastro ou, se ela se
   // perdeu na verificação do e-mail, pelos metadados da conta.
