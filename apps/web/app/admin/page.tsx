@@ -1,68 +1,10 @@
 import Link from 'next/link';
 import { loadPlatformOverview } from '@/lib/platform-stats-server';
-import { SITUACAO_LABEL, SITUACOES, type ClinicView, type Situacao } from '@/lib/platform-stats';
-import { PRODUCT_INFO, PRODUCTS, TIERS, type Tier } from '@/lib/products';
+import { RISK_DAYS, SITUACAO_LABEL, SITUACOES, type Situacao } from '@/lib/platform-stats';
+import { PRODUCT_INFO, PRODUCTS, TIERS } from '@/lib/products';
+import { Badge, brl, dataBR, Funil, haQuanto, Kpi, pct, planoDe, Section, TIER_LABEL } from './_ui';
 
 export const metadata = { title: 'Visão geral' };
-
-const TIER_LABEL: Record<Tier, string> = { ESSENCIAL: 'Essencial', PROFISSIONAL: 'Profissional', CLINICA: 'Clínica' };
-
-const SITUACAO_TONE: Record<Situacao, string> = {
-  pagante: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  em_aberto: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  teste: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
-  teste_encerrado: 'bg-red-500/10 text-red-700 dark:text-red-400',
-  suspensa: 'bg-red-500/10 text-red-700 dark:text-red-400',
-  cancelada: 'bg-muted text-muted-foreground',
-  cortesia: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
-  sem_plano: 'bg-muted text-muted-foreground',
-};
-
-const brl = (cents: number) =>
-  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
-
-const dataBR = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' });
-
-function haQuanto(d: Date | null, now: Date): string {
-  if (!d) return 'nunca';
-  const dias = Math.floor((now.getTime() - d.getTime()) / 86_400_000);
-  if (dias <= 0) return 'hoje';
-  if (dias === 1) return 'ontem';
-  if (dias < 30) return `há ${dias} dias`;
-  return dataBR.format(d);
-}
-
-function planoDe(c: ClinicView): string {
-  if (!c.product || !c.subscription) return '—';
-  return `${PRODUCT_INFO[c.product].name} · ${TIER_LABEL[c.subscription.tier]}`;
-}
-
-function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-surface p-4 shadow-card">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-    </div>
-  );
-}
-
-function Section({ title, children, className = '' }: { title: string; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={`rounded-xl border border-border bg-surface p-5 shadow-card ${className}`}>
-      <h2 className="text-base font-semibold">{title}</h2>
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
-
-function Badge({ situacao }: { situacao: Situacao }) {
-  return (
-    <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${SITUACAO_TONE[situacao]}`}>
-      {SITUACAO_LABEL[situacao]}
-    </span>
-  );
-}
 
 /**
  * Visão geral do DreamClin: quantas clínicas, em que situação, quanto entra
@@ -74,7 +16,7 @@ export default async function AdminPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const now = new Date();
-  const [{ clinics, summary: s }, sp] = await Promise.all([loadPlatformOverview(now), searchParams]);
+  const [{ clinics, summary: s, billing: b }, sp] = await Promise.all([loadPlatformOverview(now), searchParams]);
   const filtro = (SITUACOES as readonly string[]).includes(String(sp.situacao)) ? (sp.situacao as Situacao) : null;
   const lista = filtro ? clinics.filter((c) => c.situacao === filtro) : clinics;
   const pagantes = s.bySituacao.pagante + s.bySituacao.em_aberto;
@@ -177,13 +119,114 @@ export default async function AdminPage({
         </Section>
       </div>
 
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section title="Ativação">
+          <Funil
+            passos={[
+              { label: 'Criaram a conta', n: s.activation.created },
+              { label: 'Cadastraram um profissional', n: s.activation.withProfessional },
+              { label: 'Marcaram uma consulta', n: s.activation.withAppointment },
+              { label: 'Conectaram o WhatsApp', n: s.activation.withWhatsapp },
+              { label: 'Assinaram', n: s.activation.subscribed },
+            ]}
+          />
+          <p className="mt-4 text-sm">
+            <span className="font-semibold">{pct(s.activation.trialsConverted, s.activation.trialsEnded)}</span>{' '}
+            <span className="text-muted-foreground">
+              dos testes que já acabaram viraram assinatura ({s.activation.trialsConverted} de {s.activation.trialsEnded}, sem contar cortesias).
+            </span>
+          </p>
+        </Section>
+
+        <Section title={`Em risco: sem uso há ${RISK_DAYS} dias ou mais`}>
+          {s.atRisk.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Todas as clínicas pagantes e em teste usaram o sistema nas últimas duas semanas.</p>
+          ) : (
+            <ul className="divide-y divide-border text-sm">
+              {s.atRisk.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <Link href={`/admin/clinicas/${c.id}`} className="font-medium hover:underline">
+                    {c.name}
+                  </Link>
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Badge situacao={c.situacao} /> usou {haQuanto(c.lastActivityAt, now)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </div>
+
+      <Section title="Cobrança">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <p className="text-sm text-muted-foreground">Recebido neste mês</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{brl(b.receivedThisMonthCents)}</p>
+            <p className="text-xs text-muted-foreground">{b.receivedThisMonthCount} faturas pagas</p>
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">Em atraso</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{brl(b.overdueCents)}</p>
+            <p className="text-xs text-muted-foreground">{b.overdue.length} faturas vencidas</p>
+          </div>
+          <div>
+            <p className="text-sm text-muted-foreground">Cancelamentos neste mês</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{b.cancelledThisMonth.length}</p>
+            {b.cancelledThisMonth.length > 0 && (
+              <p className="text-xs text-muted-foreground">{b.cancelledThisMonth.map((c) => c.clinicName).join(', ')}</p>
+            )}
+          </div>
+        </div>
+        {b.overdue.length > 0 && (
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="pb-2 font-medium">Clínica</th>
+                  <th scope="col" className="pb-2 font-medium">Venceu em</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Atraso</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Valor</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Fatura</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {b.overdue.map((c) => (
+                  <tr key={c.id}>
+                    <td className="py-2">
+                      <Link href={`/admin/clinicas/${c.tenantId}`} className="font-medium hover:underline">
+                        {c.clinicName}
+                      </Link>
+                    </td>
+                    <td className="py-2 tabular-nums">{dataBR.format(c.dueDate)}</td>
+                    <td className="py-2 text-right tabular-nums">{c.daysLate === 1 ? '1 dia' : `${c.daysLate} dias`}</td>
+                    <td className="py-2 text-right tabular-nums">{brl(c.amountCents)}</td>
+                    <td className="py-2 text-right">
+                      {c.invoiceUrl ? (
+                        <a href={c.invoiceUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                          Abrir no Asaas
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+
       {s.trialsEndingSoon.length > 0 && (
         <Section title="Teste grátis terminando em até 7 dias">
           <ul className="divide-y divide-border text-sm">
             {s.trialsEndingSoon.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>
-                  <span className="font-medium">{c.name}</span>
+                  <Link href={`/admin/clinicas/${c.id}`} className="font-medium hover:underline">
+                    {c.name}
+                  </Link>
                   <span className="text-muted-foreground"> · {planoDe(c)}</span>
                 </span>
                 <span className="text-muted-foreground">
@@ -229,7 +272,9 @@ export default async function AdminPage({
               {lista.map((c) => (
                 <tr key={c.id} className="align-top">
                   <td className="px-5 py-2.5">
-                    <div className="font-medium">{c.name}</div>
+                    <Link href={`/admin/clinicas/${c.id}`} className="font-medium hover:underline">
+                      {c.name}
+                    </Link>
                     {(c.city || c.state) && (
                       <div className="text-xs text-muted-foreground">{[c.city, c.state].filter(Boolean).join('/')}</div>
                     )}

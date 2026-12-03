@@ -21,6 +21,20 @@ export const currentIsPlatformAdmin = cache(async (): Promise<boolean> => {
 });
 
 /**
+ * O e-mail verificado que deu acesso ao painel, ou null. As ações do painel o
+ * gravam no registro de auditoria da clínica, como "quem fez".
+ */
+export const currentPlatformAdminEmail = cache(async (): Promise<string | null> => {
+  const admins = parseAdminEmails(process.env.PLATFORM_ADMIN_EMAILS);
+  if (admins.size === 0) return null;
+  const user = await currentUser().catch(() => null);
+  const email = user?.emailAddresses.find(
+    (e) => e.verification?.status === 'verified' && admins.has(e.emailAddress.trim().toLowerCase()),
+  );
+  return email ? email.emailAddress.trim().toLowerCase() : null;
+});
+
+/**
  * Para a moldura do sistema, que roda em toda página: compara primeiro o e-mail
  * já lido do banco, sem custo, e só quem bate com a lista paga a consulta ao
  * Clerk que confirma o e-mail verificado.
