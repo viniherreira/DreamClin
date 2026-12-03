@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { prisma } from '@clinicaiq/db';
+import { requirePlatformAdmin } from './platform-admin-server';
 import { summarize, viewClinic, type ClinicRow, type ClinicView, type Summary } from './platform-stats';
 
 const DAY_MS = 86_400_000;
@@ -41,6 +42,9 @@ export function monthStartBR(now: Date): Date {
 export async function loadPlatformOverview(
   now: Date = new Date(),
 ): Promise<{ clinics: ClinicView[]; summary: Summary; billing: BillingOverview }> {
+  // A leitura de todas as clínicas confere o admin por conta própria: nenhum
+  // caminho de tela chega a estes dados sem passar por aqui.
+  await requirePlatformAdmin();
   const desde30 = new Date(now.getTime() - 30 * DAY_MS);
   const inicioMes = monthStartBR(now);
 
