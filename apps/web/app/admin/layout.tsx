@@ -28,21 +28,19 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     : false;
   return (
     <AuthProvider>
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen bg-canvas">
         <header className="border-b border-border bg-surface">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3">
+          <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-6 lg:px-8">
             <div className="flex items-center gap-3">
               <Link href="/admin" aria-label="Painel do DreamClin">
                 <Logo />
               </Link>
-              <span className="rounded-full bg-surface-alt px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                Admin
-              </span>
+              <span className="border-l border-border pl-3 text-sm text-muted-foreground">Painel</span>
             </div>
             <div className="flex items-center gap-3">
               {temClinica && (
                 // <a>: a rota grava a escolha, e o <Link> a chamaria ao pré-carregar.
-                <a href="/escolher/ir?para=clinica" className="btn-ghost btn-md">
+                <a href="/escolher/ir?para=clinica" className="btn-ghost btn-sm">
                   Abrir minha clínica
                 </a>
               )}
