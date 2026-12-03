@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { loadPlatformOverview } from '@/lib/platform-stats-server';
+import { requirePlatformAdmin } from '@/lib/platform-admin-server';
 import { RISK_DAYS, SITUACAO_LABEL, SITUACOES, type Situacao } from '@/lib/platform-stats';
 import { PRODUCT_INFO, PRODUCTS, TIERS } from '@/lib/products';
 import { Badge, brl, dataBR, Funil, haQuanto, Kpi, pct, planoDe, Section, TIER_LABEL } from './_ui';
@@ -15,6 +16,9 @@ export default async function AdminPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  // De novo aqui, e não só no layout: numa navegação o Next pode renderizar só
+  // esta página, sem passar pelo layout (renderização parcial).
+  await requirePlatformAdmin();
   const now = new Date();
   const [{ clinics, summary: s, billing: b }, sp] = await Promise.all([loadPlatformOverview(now), searchParams]);
   const filtro = (SITUACOES as readonly string[]).includes(String(sp.situacao)) ? (sp.situacao as Situacao) : null;

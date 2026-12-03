@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { prisma } from '@clinicaiq/db';
+import { requirePlatformAdmin } from '@/lib/platform-admin-server';
 import { monthlyCentsOf, situacaoOf } from '@/lib/platform-stats';
 import { PRODUCT_INFO, productOf } from '@/lib/products';
 import { Badge, brl, dataBR, haQuanto, Kpi, Section, TIER_LABEL } from '../../_ui';
@@ -52,6 +53,9 @@ const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
  * por mês e as ações do admin. Só contagens: nada de paciente, lead ou conversa.
  */
 export default async function ClinicaAdminPage({ params }: { params: Promise<{ id: string }> }) {
+  // De novo aqui, e não só no layout: numa navegação o Next pode renderizar só
+  // esta página, sem passar pelo layout (renderização parcial).
+  await requirePlatformAdmin();
   const { id } = await params;
   const now = new Date();
   const br = new Date(now.getTime() - 3 * 3_600_000);
