@@ -30,25 +30,25 @@ export default async function EscolherPage() {
     'flex items-start gap-4 rounded-xl border border-border bg-surface p-5 text-left shadow-card transition-colors hover:border-primary hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-16">
+    <main className="flex min-h-screen items-center justify-center bg-canvas px-6 py-16">
       <div className="w-full max-w-md">
         <div className="flex justify-center">
           <Logo />
         </div>
-        <h1 className="mt-8 text-center text-xl font-semibold">Onde você quer entrar?</h1>
+        <h1 className="mt-8 text-center text-xl font-medium text-heading">Onde você quer entrar?</h1>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          Dá para trocar depois pelo menu do seu nome.
+          Dá para trocar depois pelo menu do seu nome
         </p>
         <div className="mt-8 space-y-3">
           <a href="/escolher/ir?para=admin" className={opcao}>
-            <LayoutDashboard className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <LayoutDashboard className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
             <span>
               <span className="block font-medium">Painel do DreamClin</span>
               <span className="mt-0.5 block text-sm text-muted-foreground">Todas as clínicas, receita e uso</span>
             </span>
           </a>
           <a href="/escolher/ir?para=clinica" className={opcao}>
-            <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
             <span>
               <span className="block font-medium">{tenant.name}</span>
               <span className="mt-0.5 block text-sm text-muted-foreground">Agenda, pacientes e CRM da sua clínica</span>
