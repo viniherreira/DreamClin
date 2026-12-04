@@ -35,7 +35,7 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
       });
     const dono = await user('dono', 'OWNER');
     const paciente = await prisma.patient.create({
-      data: { tenantId: t.id, name: `Joana ${nome}`, controlNumber: 1, phoneEncrypted: 'x' },
+      data: { tenantId: t.id, name: `Joana Sobrenome${nome}`, controlNumber: 1, phoneEncrypted: 'x' },
     });
     return { id: t.id, dono: dono.id, paciente: paciente.id, user };
   }
@@ -112,12 +112,12 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     await pagar(a.id, a.paciente, 50, '2026-12-02T02:30:00Z', 'CASH'); // 01/12 às 23:30 em Brasília
     await pagar(a.id, a.paciente, 999, '2026-12-02T12:00:00Z');
     await pagar(b.id, b.paciente, 777, '2026-12-01T12:00:00Z');
-    const r = dados<{ total: string; recebimentos: number; porForma: { total: string }[] }>(
+    const r = dados<{ totalCentavos: number; recebimentos: number; porForma: { totalCentavos: number }[] }>(
       await run(a.id, 'faturamento', { inicio: '2026-12-01', fim: '2026-12-01' }, a.dono),
     );
-    expect(r.total).toBe('R$ 150,00');
+    expect(r.totalCentavos).toBe(15000);
     expect(r.recebimentos).toBe(2);
-    expect(r.porForma.map((f) => f.total)).toEqual(['R$ 100,00', 'R$ 50,00']);
+    expect(r.porForma.map((f) => f.totalCentavos)).toEqual([10000, 5000]);
     expect(codigo(await run(a.id, 'faturamento', { inicio: '2026-12-02', fim: '2026-12-01' }, a.dono))).toBe('not_found');
   });
 
@@ -145,17 +145,20 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     await mov(1, 100);
     await mov(2, 40, { reversedAt: new Date() });
 
-    const f = dados<{ total: string; recebimentos: number }>(
+    const f = dados<{ totalCentavos: number; recebimentos: number }>(
       await run(novo.id, 'faturamento', { inicio: '2026-12-01', fim: '2026-12-31' }, novo.dono),
     );
-    expect(f).toMatchObject({ total: 'R$ 100,00', recebimentos: 1 });
+    expect(f).toMatchObject({ totalCentavos: 10000, recebimentos: 1 });
 
-    const s = dados<{ totalEmAberto: string; totalVencido: string; itens: unknown[] }>(
+    const s = dados<{ totalEmAbertoCentavos: number; totalVencidoCentavos: number; itens: unknown[] }>(
       await run(novo.id, 'saldo_devedor', {}, novo.dono),
     );
-    expect(s.totalEmAberto).toBe('R$ 400,00');
-    expect(s.totalVencido).toBe('R$ 200,00');
-    expect(s.itens).toEqual([{ pacienteId: novo.paciente, paciente: 'Joana novo', emAberto: 'R$ 400,00', vencido: 'R$ 200,00' }]);
+    expect(s.totalEmAbertoCentavos).toBe(40000);
+    expect(s.totalVencidoCentavos).toBe(20000);
+    // Só o primeiro nome sai; o número da ficha distingue nomes iguais.
+    expect(s.itens).toEqual([
+      { pacienteId: novo.paciente, pacienteNumero: 1, paciente: 'Joana', emAbertoCentavos: 40000, vencidoCentavos: 20000 },
+    ]);
   });
 
   it('orçamentos por situação, e os parados há dias', async () => {
@@ -171,12 +174,13 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     await orcamento(3, 'ACCEPTED', '2020-01-01T12:00:00Z', 300);
     await orcamento(4, 'SENT', '2020-01-01T12:00:00Z', 5000, b.id, b.paciente);
 
-    const parados = dados<{ total: number; valor: string; itens: { numero: number; situacao: string; paciente: string }[] }>(
+    const parados = dados<{ total: number; valorCentavos: number; itens: { numero: number; situacao: string; paciente: string }[] }>(
       await run(a.id, 'buscar_orcamentos', { situacao: 'enviado', paradosHaDias: 7 }, a.dono),
     );
     expect(parados.itens.map((o) => o.numero)).toEqual([1]);
-    expect(parados.itens[0]).toMatchObject({ situacao: 'enviado', paciente: 'Joana alfa' });
-    expect(parados.valor).toBe('R$ 1.000,00');
+    expect(parados.itens[0]).toMatchObject({ situacao: 'enviado', paciente: 'Joana', pacienteNumero: 1, totalCentavos: 100000 });
+    expect(parados.valorCentavos).toBe(100000);
+    expect(JSON.stringify(parados)).not.toContain('Sobrenome');
     const todos = dados<{ total: number }>(await run(a.id, 'buscar_orcamentos', {}, a.dono));
     expect(todos.total).toBe(3);
     expect(codigo(await run(a.id, 'buscar_orcamentos', { situacao: 'xyz' }, a.dono))).toBe('not_found');
@@ -188,16 +192,47 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     await aprovar(3, '2026-12-01T02:00:00Z'); // 30/11 às 23:00 em Brasília
     await aprovar(1, '2026-12-01T15:00:00Z');
     const de = async (args: Record<string, unknown>) =>
-      dados<{ valor: string; itens: { numero: number; aprovadoEm: string | null }[] }>(await run(a.id, 'buscar_orcamentos', args, a.dono));
+      dados<{ valorCentavos: number; itens: { numero: number; aprovadoEm: string | null }[] }>(
+        await run(a.id, 'buscar_orcamentos', args, a.dono),
+      );
 
     const dezembro = await de({ aprovadoDe: '2026-12-01', aprovadoAte: '2026-12-31' });
     expect(dezembro.itens.map((o) => [o.numero, o.aprovadoEm])).toEqual([[1, '2026-12-01']]);
-    expect(dezembro.valor).toBe('R$ 1.000,00');
+    expect(dezembro.valorCentavos).toBe(100000);
     const novembro = await de({ aprovadoDe: '2026-11-01', aprovadoAte: '2026-11-30' });
     expect(novembro.itens.map((o) => [o.numero, o.aprovadoEm])).toEqual([[3, '2026-11-30']]);
     for (const ruim of [{ aprovadoDe: '2026-12-01' }, { aprovadoDe: '2026-12-31', aprovadoAte: '2026-12-01' }]) {
       expect(codigo(await run(a.id, 'buscar_orcamentos', ruim, a.dono))).toBe('not_found');
     }
+  });
+
+  it('lista cortada em 50 continua somando e contando tudo', async () => {
+    const muitos = await clinica('muitos', { crmEnabled: true });
+    await prisma.user.update({ where: { id: muitos.dono }, data: { crmSeat: true } });
+    await prisma.quote.createMany({
+      data: Array.from({ length: 53 }, (_, i) => ({
+        tenantId: muitos.id, patientId: muitos.paciente, number: i + 1, publicToken: `m_${suffix}_${i}`,
+        status: 'SENT' as const, subtotal: 10, total: 10, validUntil: new Date('2099-01-01'), sentAt: new Date('2020-01-01'),
+      })),
+    });
+    const funil = await prisma.pipeline.create({ data: { tenantId: muitos.id, name: 'Captação' } });
+    const etapa = await prisma.pipelineStage.create({
+      data: { tenantId: muitos.id, pipelineId: funil.id, name: 'Novo', color: 'teal', order: 0 },
+    });
+    await prisma.lead.createMany({
+      data: Array.from({ length: 53 }, (_, i) => ({
+        tenantId: muitos.id, name: `Contato${i}`, phoneEncrypted: 'x', phoneHash: `m_${i}`, stageId: etapa.id,
+      })),
+    });
+
+    const o = dados<{ total: number; valorCentavos: number; cortado: boolean; itens: unknown[] }>(
+      await run(muitos.id, 'buscar_orcamentos', {}, muitos.dono),
+    );
+    expect(o).toMatchObject({ total: 53, valorCentavos: 53000, cortado: true });
+    expect(o.itens).toHaveLength(50);
+    const l = dados<{ total: number; cortado: boolean; itens: unknown[] }>(await run(muitos.id, 'listar_leads', {}, muitos.dono));
+    expect(l).toMatchObject({ total: 53, cortado: true });
+    expect(l.itens).toHaveLength(50);
   });
 
   it('leads: só com o CRM e a vaga; quem só vê os dele não vê os dos outros; sem telefone', async () => {
@@ -215,23 +250,49 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
       prisma.lead.create({
         data: { tenantId: a.id, name, phoneEncrypted: 'segredo', phoneHash: `h_${name}`, stageId: etapa.id, assignedToId },
       });
-    const meu = await lead('Lead Meu', dela.id);
-    await lead('Lead Solto', null);
-    await lead('Lead Alheio', gestor.id);
-    const conversa = await prisma.conversation.create({
-      data: { tenantId: a.id, leadId: meu.id, phoneEncrypted: 'segredo', phoneHash: 'h_c' },
-    });
-    await prisma.chatMessage.create({
-      data: { tenantId: a.id, conversationId: conversa.id, direction: 'INBOUND', origin: 'CONTACT' as never, externalId: `m_${suffix}` },
-    });
+    const meu = await lead('Meu Sobrenome', dela.id);
+    const solto = await lead('11987654321', null);
+    const alheio = await lead('Alheio Sobrenome', gestor.id);
+    const conversa = (leadId: string, hash: string, extra: object) =>
+      prisma.conversation.create({ data: { tenantId: a.id, leadId, phoneEncrypted: 'segredo', phoneHash: hash, ...extra } });
+    // A regra da tela de conversas: esperando resposta, e não recusada.
+    await conversa(meu.id, 'h_c1', { awaitingReply: true });
+    await conversa(solto.id, 'h_c2', { awaitingReply: true, status: 'DECLINED' });
+    await conversa(alheio.id, 'h_c3', { awaitingReply: false });
 
-    const nomes = async (quem: string, args: Record<string, unknown> = {}) =>
-      dados<{ itens: { nome: string }[] }>(await run(a.id, 'listar_leads', args, quem)).itens.map((l) => l.nome).sort();
-    expect(await nomes(gestor.id)).toEqual(['Lead Alheio', 'Lead Meu', 'Lead Solto']);
-    expect(await nomes(dela.id)).toEqual(['Lead Meu', 'Lead Solto']);
-    expect(await nomes(gestor.id, { semResposta: true })).toEqual(['Lead Meu']);
+    type Lead = { id: string; nome: string; responsavel: string | null; semResposta: boolean };
+    const leads = async (quem: string, args: Record<string, unknown> = {}) =>
+      dados<{ itens: Lead[] }>(await run(a.id, 'listar_leads', args, quem)).itens;
+    const ids = async (quem: string, args: Record<string, unknown> = {}) => (await leads(quem, args)).map((l) => l.id).sort();
+    expect(await ids(gestor.id)).toEqual([meu.id, solto.id, alheio.id].sort());
+    expect(await ids(dela.id)).toEqual([meu.id, solto.id].sort());
+    expect(await ids(gestor.id, { semResposta: true })).toEqual([meu.id]);
+    expect(await leads(gestor.id, { semResposta: true })).toMatchObject([
+      { nome: 'Meu', responsavel: 'atendente', semResposta: true },
+    ]);
+    expect((await leads(gestor.id)).find((l) => l.id === solto.id)).toMatchObject({ nome: 'sem nome', semResposta: false });
     const saida = JSON.stringify(await run(a.id, 'listar_leads', {}, gestor.id));
-    expect(saida).not.toContain('segredo');
+    for (const proibido of ['segredo', 'Sobrenome', '11987654321']) expect(saida).not.toContain(proibido);
     expect(saida).toContain('Novo');
+  });
+
+  it('o dia em que o lead chegou é o do relógio da clínica', async () => {
+    const dia = await clinica('dia', { crmEnabled: true });
+    await prisma.user.update({ where: { id: dia.dono }, data: { crmSeat: true } });
+    const funil = await prisma.pipeline.create({ data: { tenantId: dia.id, name: 'Captação' } });
+    const etapa = await prisma.pipelineStage.create({
+      data: { tenantId: dia.id, pipelineId: funil.id, name: 'Novo', color: 'teal', order: 0 },
+    });
+    // 01/12 às 23:00 em Brasília.
+    await prisma.lead.create({
+      data: {
+        tenantId: dia.id, name: 'Noturno', phoneEncrypted: 'x', phoneHash: 'n', stageId: etapa.id,
+        createdAt: new Date('2026-12-02T02:00:00Z'),
+      },
+    });
+    const de = async (desde: string) =>
+      dados<{ itens: { chegouEm: string }[] }>(await run(dia.id, 'listar_leads', { desde }, dia.dono)).itens;
+    expect(await de('2026-12-01')).toMatchObject([{ chegouEm: '2026-12-01' }]);
+    expect(await de('2026-12-02')).toEqual([]);
   });
 });
