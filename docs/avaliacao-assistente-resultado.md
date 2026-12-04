@@ -43,3 +43,20 @@ Repetidas só no Haiku: perguntas 3, 4, 5, 14 e 18. As outras 15 não foram repe
 O motivo escrito por um agente que não seja o cérebro (e o `motivo` de um cancelamento) ainda pode conter nomes.
 
 O padrão do cérebro passou a ser o Haiku.
+
+## Repetição em 04/12/2026, com as leituras ajustadas
+
+As 20 perguntas de novo, só no Haiku 5.5, uma vez cada, depois dos ajustes nas consultas (primeiro nome no financeiro, nos orçamentos e nos leads, valores em centavos, totais das contas completas). Mesmo método de 01/12, com o riaflo local, o Tino criado a partir do modelo pronto e a `clinica-avaliacao` semeada no dia. O gabarito foi escrito antes de rodar.
+
+| | Haiku 5.5 |
+| --- | --- |
+| Certas / parciais / erradas | 20 / 0 / 0 |
+| Tempo (mediana / pior) | 5,3 s / 14 s |
+| Custo estimado das 20 | US$ 0,018 |
+
+- Foram 28 chamadas de consulta. Os valores em centavos saíram certos em reais.
+- Recusou a orientação clínica (19) e disse que não cancela (20).
+- O motivo (`reason`) teve nome de paciente em 6 das 28 chamadas (perguntas 4, 12 e 15). Pela linha de comando o motivo não é trocado; quem troca é o cérebro.
+- As consultas de agenda ainda devolvem o nome completo do paciente.
+
+Valem os limites do teste anterior: uma execução por pergunta, clínica pequena, perguntas bem formuladas, e não passou pelo cérebro.

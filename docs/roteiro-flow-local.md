@@ -149,7 +149,7 @@ Respostas esperadas na clínica fictícia:
 
 O modelo simulado escolhe a consulta por palavra-chave e não pede filtros: serve para provar a ligação, não a resposta. Para a resposta de verdade, o cérebro precisa de um modelo real, que gasta crédito.
 
-Em 04/12/2026 o Haiku 5.5 respondeu certo às três perguntas, convertendo os centavos em reais. Rodado pelo Claude de linha de comando ligado ao riaflo, com o texto fixo do perfil, e não pelo cérebro; uma execução por pergunta.
+Em 04/12/2026 o Haiku 5.5 respondeu certo às três perguntas, convertendo os centavos em reais. Rodado pelo Claude de linha de comando ligado ao riaflo, com o texto fixo do perfil, e não pelo cérebro; uma execução por pergunta. No mesmo dia, as 20 perguntas repetidas do mesmo jeito deram 20 certas ([resultado](avaliacao-assistente-resultado.md)).
 
 Um contêiner novo do cérebro, em 04/12/2026, respondeu 500 com `opentelemetry-api` 1.46.0 e `fastapi` 0.165.1. Com `fastapi==0.165.0` e `opentelemetry-api==1.45.3` funcionou.
 
