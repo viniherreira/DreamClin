@@ -125,7 +125,7 @@ export default async function AgentesPage({
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${corpo ? 'border-success/40 bg-success/10' : 'border-destructive/40 bg-destructive/10'}`}
         >
           <span aria-hidden="true" className={`h-2 w-2 rounded-full ${corpo ? 'bg-success' : 'bg-destructive'}`} />
-          {corpo ? 'Flow conectado' : 'Flow sem resposta'}
+          {corpo ? 'riaflo conectado' : 'riaflo sem resposta'}
         </span>
       </header>
 
@@ -152,7 +152,7 @@ export default async function AgentesPage({
 
       {corpo ?? (
         <div role="alert" className="rounded-xl border border-border bg-surface px-5 py-10 text-center">
-          <p className="font-medium">Não deu para falar com o Flow</p>
+          <p className="font-medium">Não deu para falar com o riaflo</p>
           <p className="mt-1 text-sm text-muted-foreground">O resto do sistema segue normal.</p>
           <Link href={aba === 'pedidos' ? '/agentes' : `/agentes?aba=${aba}`} className="btn-outline btn-md mt-4">
             Tentar de novo
