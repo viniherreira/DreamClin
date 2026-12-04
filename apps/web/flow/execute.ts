@@ -208,10 +208,13 @@ export async function execute(
   onBehalfOf?: string,
 ): Promise<Result> {
   // `hasOwn`: "constructor" e afins não são ferramentas.
-  // Clínica sem o módulo da agenda não tem agenda: a tela também a esconde.
-  if (!(await getTenantModules(tenantId)).clinic) return fail('not_enabled', 'a agenda não faz parte do plano');
   const conhecida = Object.hasOwn(READS, tool) || Object.hasOwn(CONSULTAS, tool) || Object.hasOwn(ACTIONS, tool);
   if (!conhecida) return fail('not_found', 'ferramenta desconhecida');
+  // Sem o módulo, a tela não mostra: o agente também não vê. Leads são do CRM; o resto, da agenda.
+  const modules = await getTenantModules(tenantId);
+  if (tool === 'listar_leads' ? !modules.crm : !modules.clinic) {
+    return fail('not_enabled', 'isso não faz parte do plano da clínica');
+  }
   const quem = await autorizar(tenantId, tool, onBehalfOf);
   if ('ok' in quem) return quem;
   if (Object.hasOwn(READS, tool)) return READS[tool](tenantId, args);

@@ -78,8 +78,9 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
 
   it('as consultas novas exigem saber quem pergunta, e ser gente da clínica', async () => {
     const periodo = { inicio: '2026-12-01', fim: '2026-12-31' };
+    // Em cortesia a clínica tem os dois módulos: o que barra aqui é só a pessoa.
     for (const tool of ['faturamento', 'saldo_devedor', 'buscar_orcamentos', 'listar_leads']) {
-      expect(codigo(await run(a.id, tool, periodo))).toBe('person_required');
+      expect(codigo(await run(novo.id, tool, periodo))).toBe('person_required');
     }
     expect(codigo(await run(a.id, 'faturamento', periodo, b.dono))).toBe('forbidden');
     expect(codigo(await run(a.id, 'faturamento', periodo, 'nao-existe'))).toBe('forbidden');
@@ -89,6 +90,19 @@ describe.skipIf(!process.env.DATABASE_URL)('conector do Flow: quem pergunta e as
     expect(codigo(await run(a.id, 'listar_profissionais', {}))).toBe('ok');
     expect(codigo(await run(a.id, 'listar_profissionais', {}, b.dono))).toBe('forbidden');
     expect(codigo(await run(a.id, 'buscar_paciente', { nome: 'joana' }, a.dono))).toBe('ok');
+  });
+
+  it('cada leitura segue o módulo do plano: leads é do CRM, o resto é da agenda', async () => {
+    const periodo = { inicio: '2026-12-01', fim: '2026-12-31' };
+    const soCrm = await clinica('socrm', { clinicEnabled: false, crmEnabled: true });
+    await prisma.user.update({ where: { id: soCrm.dono }, data: { crmSeat: true } });
+    expect(codigo(await run(soCrm.id, 'listar_leads', {}, soCrm.dono))).toBe('ok');
+    for (const tool of ['faturamento', 'saldo_devedor', 'buscar_orcamentos', 'agenda_do_dia']) {
+      expect(codigo(await run(soCrm.id, tool, { ...periodo, data: '2026-12-01' }, soCrm.dono))).toBe('not_enabled');
+    }
+    const soAgenda = await clinica('soagenda');
+    expect(codigo(await run(soAgenda.id, 'listar_leads', {}, soAgenda.dono))).toBe('not_enabled');
+    expect(codigo(await run(soAgenda.id, 'saldo_devedor', {}, soAgenda.dono))).toBe('ok');
   });
 
   it('faturamento sem o financeiro completo: pagamentos do período, no relógio da clínica', async () => {
