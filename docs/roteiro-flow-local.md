@@ -120,7 +120,40 @@ Sem crédito de API, o cérebro pode subir com um modelo simulado: ele só repet
 
 Para produção, rodar `docs/producao/2026-11-30-flow.sql` e `docs/producao/2026-12-01-assistente.sql`.
 
-## 8. Desligar
+## 8. Tino: as perguntas do dono
+
+O assistente da equipe pronto do riaflo, o Tino, usando as consultas deste conector. Troque os passos 4 e 5 por estes.
+
+1. Clínica fictícia com respostas conhecidas (só aceita banco local). O comando imprime os ids do dono e da recepção:
+
+```bash
+pnpm --filter @clinicaiq/db exec tsx prisma/assistente-avaliacao.ts
+```
+
+2. Com o DreamClin no ar, sincronize o conector no riaflo e ligue a clínica. Sem `ENCRYPTION_MASTER_KEY` no ambiente, o script não cria o agente próprio do DreamClin, e fica só o Tino:
+
+```bash
+env -u ENCRYPTION_MASTER_KEY pnpm --filter @clinicaiq/db exec tsx prisma/flow-enable.ts clinica-avaliacao
+```
+
+3. No painel do riaflo (`docker compose exec dev python -m flow.cli admin panel-link <account_id> --name "Dono"`), em **Agentes**, use o Tino com **Usar este agente**. Se o cartão não aparecer, o build do painel está antigo: `docker compose run --rm web npm run build`. O Tino recebe as dez consultas e nenhuma ação. Guarde a chave.
+4. Suba o cérebro (seção "Rodar" do repositório dele), com `FLOW_URL` apontando para o riaflo, e pergunte em `POST /v1/answer` com o perfil `assistente-da-equipe`, a chave do Tino e o id do dono em `person.ref`.
+
+Respostas esperadas na clínica fictícia:
+
+| Pergunta | Consulta | O que deve sair |
+| --- | --- | --- |
+| Quem está devendo? | `saldo_devedor` | Maria, 35000 centavos |
+| Quais leads ninguém respondeu? | `listar_leads` com `semResposta` | Rita |
+| Quais orçamentos estão parados? | `buscar_orcamentos` com `paradosHaDias: 7` | João, orçamento 2, 120000 centavos |
+
+O modelo simulado escolhe a consulta por palavra-chave e não pede filtros: serve para provar a ligação, não a resposta. Para a resposta de verdade, o cérebro precisa de um modelo real, que gasta crédito.
+
+Em 04/12/2026 o Haiku 5.5 respondeu certo às três perguntas, convertendo os centavos em reais. Rodado pelo Claude de linha de comando ligado ao riaflo, com o texto fixo do perfil, e não pelo cérebro; uma execução por pergunta. No mesmo dia, as 20 perguntas repetidas do mesmo jeito deram 20 certas ([resultado](avaliacao-assistente-resultado.md)).
+
+Um contêiner novo do cérebro, em 04/12/2026, respondeu 500 com `opentelemetry-api` 1.46.0 e `fastapi` 0.165.1. Com `fastapi==0.165.0` e `opentelemetry-api==1.45.3` funcionou.
+
+## 9. Desligar
 
 ```bash
 pnpm --filter @clinicaiq/db exec tsx prisma/flow-enable.ts <slug> --off

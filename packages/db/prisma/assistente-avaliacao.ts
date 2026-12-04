@@ -109,7 +109,10 @@ async function main() {
       },
     });
     const c = await prisma.conversation.create({
-      data: { tenantId, leadId: l.id, phoneEncrypted: encrypt('11911111111', chave, tenantId), phoneHash: `av_c_${name}` },
+      data: {
+        tenantId, leadId: l.id, phoneEncrypted: encrypt('11911111111', chave, tenantId), phoneHash: `av_c_${name}`,
+        awaitingReply: ultima === 'INBOUND',
+      },
     });
     await prisma.chatMessage.create({
       data: { tenantId, conversationId: c.id, direction: ultima, origin: ultima === 'INBOUND' ? 'CONTACT' : 'CRM', externalId: `av_${name}`, at: instante(criado, '13:00') },
