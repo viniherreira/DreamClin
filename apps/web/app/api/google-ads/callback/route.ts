@@ -27,5 +27,5 @@ export async function GET(req: Request) {
   revalidateTag(googleAdsTag(g.tenantId));
   revalidatePath('/crm/whatsapp');
   revalidatePath('/crm/anuncios/google');
-  return voltar(r.chosen ? 'conectado' : 'escolher');
+  return voltar(r.chosen.length ? 'conectado' : 'escolher');
 }

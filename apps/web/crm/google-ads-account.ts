@@ -4,7 +4,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { decrypt, prisma, type Prisma } from '@clinicaiq/db';
 import { sealToken } from '@/lib/cloud-account';
 import { siteUrl } from '@/lib/company';
-import { readGoogleAdsSettings, type GoogleAdsSettings } from './google-ads-rules';
+import { MAX_AD_ACCOUNTS } from './ads-rules';
+import { readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
 import {
   exchangeGoogleCode,
   forgetGoogleAccess,
@@ -95,45 +96,45 @@ const why = (e: unknown) => (e instanceof GoogleAdsError ? e.message : 'Não foi
 
 export interface GoogleAdsConnection {
   state: 'none' | 'choosing' | 'connected';
-  accountId: string | null;
-  accountName: string | null;
-  currency: string | null;
+  /** As contas ligadas (vazio enquanto a pessoa escolhe). */
+  accounts: { id: string; name: string | null; currency: string | null }[];
   connectedAt: string | null;
 }
 
 /** O que a tela mostra da conexão (nunca o token). */
 export async function googleAdsConnection(tenantId: string): Promise<GoogleAdsConnection> {
   const { google } = await readSettings(tenantId);
-  if (!google) return { state: 'none', accountId: null, accountName: null, currency: null, connectedAt: null };
+  if (!google) return { state: 'none', accounts: [], connectedAt: null };
   return {
-    state: google.customerId ? 'connected' : 'choosing',
-    accountId: google.customerId,
-    accountName: google.accountName,
-    currency: google.currency,
+    state: google.accounts.length ? 'connected' : 'choosing',
+    accounts: google.accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency })),
     connectedAt: google.connectedAt,
   };
 }
 
-/** Token de acesso e conta para ler os números. Nulo: não conectou ou falta escolher a conta. */
+/** Token de acesso e contas para ler os números. Nulo: não conectou ou falta escolher as contas. */
 export async function googleAdsCredentials(
   tenantId: string,
-): Promise<{ accessToken: string; customerId: string; loginCustomerId: string | null } | null> {
+): Promise<{ accessToken: string; accounts: { customerId: string; loginCustomerId: string | null }[] } | null> {
   const { google } = await readSettings(tenantId);
-  if (!google?.customerId) return null;
+  if (!google?.accounts.length) return null;
   const refresh = refreshOf(tenantId, google);
   if (!refresh) return null;
-  return { accessToken: await googleAccessToken(refresh), customerId: google.customerId, loginCustomerId: google.loginCustomerId };
+  return { accessToken: await googleAccessToken(refresh), accounts: google.accounts.map((a) => ({ customerId: a.id, loginCustomerId: a.loginCustomerId })) };
 }
+
+const ref = (a: GoogleAdsAccountOption): GoogleAccountRef => ({ id: a.id, loginCustomerId: a.loginCustomerId, name: a.name, currency: a.currency });
 
 /**
  * Volta da janela do Google: troca o código, guarda o token de renovação
- * cifrado e devolve as contas para escolher. Com uma conta só, já escolhe.
+ * cifrado e devolve as contas para escolher. Com uma conta só, já escolhe;
+ * ao conectar de novo, mantém as contas que já estavam escolhidas.
  */
 export async function finishGoogleConnection(
   tenantId: string,
   userId: string,
   code: string,
-): Promise<Result<{ accounts: GoogleAdsAccountOption[]; chosen: GoogleAdsAccountOption | null }>> {
+): Promise<Result<{ accounts: GoogleAdsAccountOption[]; chosen: GoogleAdsAccountOption[] }>> {
   if (!googleAdsConfigured()) return { ok: false, message: 'A conexão com o Google Ads ainda não está configurada no servidor.' };
   if (!code || code.length > 2000) return { ok: false, message: 'O Google não devolveu a autorização. Tente de novo.' };
 
@@ -154,18 +155,18 @@ export async function finishGoogleConnection(
     return { ok: false, message: 'Este e-mail do Google não tem nenhuma conta de anúncios. Conecte com o e-mail que acessa o Google Ads da clínica.' };
   }
 
-  const chosen = accounts.length === 1 ? accounts[0] : null;
+  // Conectar de novo não perde a escolha: ficam as contas que o e-mail novo ainda alcança.
+  const antes = new Set((await readSettings(tenantId)).google?.accounts.map((a) => a.id) ?? []);
+  const mantidas = accounts.filter((a) => antes.has(a.id)).slice(0, MAX_AD_ACCOUNTS);
+  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 ? accounts : [];
   await writeGoogle(tenantId, {
     refreshTokenEncrypted: sealToken(refresh, tenantId),
-    customerId: chosen?.id ?? null,
-    loginCustomerId: chosen?.loginCustomerId ?? null,
-    accountName: chosen?.name ?? null,
-    currency: chosen?.currency ?? null,
+    accounts: escolhidas.map(ref),
     connectedAt: new Date().toISOString(),
     connectedById: userId,
   });
-  await audit(tenantId, userId, 'GOOGLE_ADS_CONNECTED', { accounts: accounts.length, accountId: chosen?.id ?? null });
-  return { ok: true, accounts, chosen };
+  await audit(tenantId, userId, 'GOOGLE_ADS_CONNECTED', { accounts: accounts.length, accountIds: escolhidas.map((a) => a.id) });
+  return { ok: true, accounts, chosen: escolhidas };
 }
 
 /** As contas que o token guardado alcança (para escolher ou trocar). */
@@ -180,16 +181,26 @@ export async function googleAdsAccountOptions(tenantId: string): Promise<Result<
   }
 }
 
-/** Escolhe (ou troca) a conta. Só vale uma conta que o token alcança de verdade. */
-export async function chooseGoogleAdsAccount(tenantId: string, userId: string | null, accountId: string): Promise<Result> {
+/**
+ * Escolhe (ou troca) as contas. Só valem contas que o token alcança de verdade,
+ * todas na mesma moeda: os números das contas são somados na tela.
+ */
+export async function chooseGoogleAdsAccounts(tenantId: string, userId: string | null, accountIds: readonly string[]): Promise<Result> {
+  const ids = [...new Set(accountIds.map((id) => id.replace(/-/g, '')))];
+  if (ids.length === 0) return { ok: false, message: 'Marque pelo menos uma conta de anúncios.' };
+  if (ids.length > MAX_AD_ACCOUNTS) return { ok: false, message: `Dá para ligar até ${MAX_AD_ACCOUNTS} contas de anúncios.` };
   const opcoes = await googleAdsAccountOptions(tenantId);
   if (!opcoes.ok) return opcoes;
-  const conta = opcoes.accounts.find((a) => a.id === accountId.replace(/-/g, ''));
-  if (!conta) return { ok: false, message: 'O Google não deixou ler esta conta de anúncios.' };
+  const contas = ids.map((id) => opcoes.accounts.find((a) => a.id === id));
+  if (contas.some((c) => !c)) return { ok: false, message: 'O Google não deixou ler uma das contas marcadas.' };
+  const ok = contas as GoogleAdsAccountOption[];
+  if (new Set(ok.map((c) => c.currency ?? '')).size > 1) {
+    return { ok: false, message: 'As contas marcadas usam moedas diferentes. Escolha contas na mesma moeda, porque os números são somados.' };
+  }
   const { google } = await readSettings(tenantId);
   if (!google) return { ok: false, message: 'Conecte o Google Ads primeiro.' };
-  await writeGoogle(tenantId, { ...google, customerId: conta.id, loginCustomerId: conta.loginCustomerId, accountName: conta.name, currency: conta.currency });
-  await audit(tenantId, userId, 'GOOGLE_ADS_ACCOUNT_CHOSEN', { accountId: conta.id });
+  await writeGoogle(tenantId, { ...google, accounts: ok.map(ref) });
+  await audit(tenantId, userId, 'GOOGLE_ADS_ACCOUNT_CHOSEN', { accountIds: ok.map((c) => c.id) });
   return { ok: true };
 }
 
@@ -209,6 +220,6 @@ export async function disconnectGoogleAds(tenantId: string, userId: string | nul
     }).catch(() => undefined);
   }
   await writeGoogle(tenantId, null);
-  await audit(tenantId, userId, 'GOOGLE_ADS_DISCONNECTED', { accountId: google.customerId });
+  await audit(tenantId, userId, 'GOOGLE_ADS_DISCONNECTED', { accountIds: google.accounts.map((a) => a.id) });
   return { ok: true };
 }

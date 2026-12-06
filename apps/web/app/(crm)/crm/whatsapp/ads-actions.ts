@@ -36,18 +36,19 @@ async function paginaDoSite(pageUrl: unknown): Promise<string | null> {
 export const finishAdsLoginAction = async (
   auth: { code?: string; accessToken?: string },
   pageUrl?: string,
-): Promise<Result<{ accounts: AdAccountOption[]; chosen: AdAccountOption | null }>> => {
+): Promise<Result<{ accounts: AdAccountOption[]; chosen: AdAccountOption[] }>> => {
   const pagina = await paginaDoSite(pageUrl);
   const limpo = { code: typeof auth?.code === 'string' ? auth.code : null, accessToken: typeof auth?.accessToken === 'string' ? auth.accessToken : null };
   return comoGestor((g) => ads.startAdsConnection(g.tenantId, g.userId, limpo, pagina));
 };
 
-export const chooseAdAccountAction = async (accountId: string): Promise<Result> =>
-  comoGestor((g) => ads.chooseAdAccount(g.tenantId, g.userId, String(accountId ?? '')));
+/** As contas marcadas (uma ou várias). */
+export const chooseAdAccountsAction = async (accountIds: string[]): Promise<Result> =>
+  comoGestor((g) => ads.chooseAdAccounts(g.tenantId, g.userId, Array.isArray(accountIds) ? accountIds.slice(0, 50).map((x) => String(x ?? '')) : []));
 
 export const disconnectAdsAction = async (): Promise<Result> => comoGestor((g) => ads.disconnectAds(g.tenantId, g.userId));
 
-/** As contas que dá para escolher (para "Trocar conta"). Só leitura. */
+/** As contas que dá para escolher (para "Escolher contas"). Só leitura. */
 export async function listAdAccountsAction(): Promise<Result<{ accounts: AdAccountOption[] }>> {
   const g = await guardCrmAction('crm_config', { write: false });
   if (!g.ok) return g;

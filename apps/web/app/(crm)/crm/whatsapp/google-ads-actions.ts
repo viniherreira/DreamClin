@@ -7,7 +7,7 @@ import type { GoogleAdsAccountOption } from '@/crm/google-ads-api';
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
-/** Só gestor troca a conta ou desconecta; depois de mudar, os números são buscados de novo. */
+/** Só gestor escolhe as contas ou desconecta; depois de mudar, os números são buscados de novo. */
 async function comoGestor(fn: (g: { tenantId: string; userId: string }) => Promise<Result>): Promise<Result> {
   const g = await guardCrmAction('crm_config');
   if (!g.ok) return g;
@@ -20,12 +20,13 @@ async function comoGestor(fn: (g: { tenantId: string; userId: string }) => Promi
   return r;
 }
 
-export const chooseGoogleAdsAccountAction = async (accountId: string): Promise<Result> =>
-  comoGestor((g) => google.chooseGoogleAdsAccount(g.tenantId, g.userId, String(accountId ?? '')));
+/** As contas marcadas (uma ou várias). */
+export const chooseGoogleAdsAccountsAction = async (accountIds: string[]): Promise<Result> =>
+  comoGestor((g) => google.chooseGoogleAdsAccounts(g.tenantId, g.userId, Array.isArray(accountIds) ? accountIds.slice(0, 50).map((x) => String(x ?? '')) : []));
 
 export const disconnectGoogleAdsAction = async (): Promise<Result> => comoGestor((g) => google.disconnectGoogleAds(g.tenantId, g.userId));
 
-/** As contas que dá para escolher (para escolher ou "Trocar conta"). Só leitura. */
+/** As contas que dá para escolher (para escolher as contas). Só leitura. */
 export async function listGoogleAdsAccountsAction(): Promise<Result<{ accounts: GoogleAdsAccountOption[] }>> {
   const g = await guardCrmAction('crm_config', { write: false });
   if (!g.ok) return g;
