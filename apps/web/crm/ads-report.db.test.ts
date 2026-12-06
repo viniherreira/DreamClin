@@ -104,7 +104,7 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
       'me/adaccounts': () => ({ body: { data: contas } }),
     });
     const r = await account.startAdsConnection(tenant.id, null, { code: 'CODIGO' });
-    expect(r).toMatchObject({ ok: true, chosen: null });
+    expect(r).toMatchObject({ ok: true, chosen: [] });
     if (!r.ok) throw new Error(r.message);
     expect(r.accounts.map((a) => [a.id, a.spentCents])).toEqual([
       ['350015125661419', 0],
@@ -117,7 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
 
     const t = await prisma.tenant.findUnique({ where: { id: tenant.id }, select: { settings: true } });
     const salvo = readAdsSettings(t?.settings)!;
-    expect(salvo.accountId).toBeNull();
+    expect(salvo.accounts).toEqual([]);
     expect(JSON.stringify(t?.settings)).not.toContain('TOKEN-SECRETO');
     // As outras configurações continuam lá.
     expect((t?.settings as { crm: { autoTags: boolean } }).crm.autoTags).toBe(false);
@@ -160,9 +160,9 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
         'me/adaccounts': () => ({ body: { data: [contas[1]] } }),
       });
       const r = await account.startAdsConnection(outro.id, null, { accessToken: 'TOKEN-CURTO' });
-      expect(r).toMatchObject({ ok: true, chosen: { id: '3745555152329524' } });
+      expect(r).toMatchObject({ ok: true, chosen: [{ id: '3745555152329524' }] });
       // Guardou o de 60 dias, não o curto.
-      expect(await account.adsCredentials(outro.id)).toEqual({ token: 'TOKEN-60-DIAS', accountId: '3745555152329524' });
+      expect(await account.adsCredentials(outro.id)).toEqual({ token: 'TOKEN-60-DIAS', accountIds: ['3745555152329524'] });
     } finally {
       info.mockRestore();
       erro.mockRestore();
@@ -171,15 +171,16 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
     }
   });
 
-  it('escolher a conta: confere com a Meta antes de gravar', async () => {
+  it('escolher as contas: confere com a Meta antes de gravar', async () => {
     meta({ act_999999: () => ({ status: 400, body: { error: { code: 200 } } }) });
-    expect(await account.chooseAdAccount(tenant.id, null, '999999')).toMatchObject({ ok: false });
-    expect(await account.chooseAdAccount(tenant.id, null, 'abc')).toMatchObject({ ok: false, message: 'Conta de anúncios inválida.' });
+    expect(await account.chooseAdAccounts(tenant.id, null, ['999999'])).toMatchObject({ ok: false });
+    expect(await account.chooseAdAccounts(tenant.id, null, ['abc'])).toMatchObject({ ok: false, message: 'Conta de anúncios inválida.' });
+    expect(await account.chooseAdAccounts(tenant.id, null, [])).toMatchObject({ ok: false });
 
     meta({ act_3745555152329524: () => ({ body: contas[1] }) });
-    expect(await account.chooseAdAccount(tenant.id, null, '3745555152329524')).toEqual({ ok: true });
-    expect(await account.adsConnection(tenant.id)).toMatchObject({ state: 'connected', accountId: '3745555152329524', accountName: 'CA clínica' });
-    expect(await account.adsCredentials(tenant.id)).toEqual({ token: 'TOKEN-SECRETO', accountId: '3745555152329524' });
+    expect(await account.chooseAdAccounts(tenant.id, null, ['3745555152329524'])).toEqual({ ok: true });
+    expect(await account.adsConnection(tenant.id)).toMatchObject({ state: 'connected', accounts: [{ id: '3745555152329524', name: 'CA clínica' }] });
+    expect(await account.adsCredentials(tenant.id)).toEqual({ token: 'TOKEN-SECRETO', accountIds: ['3745555152329524'] });
     // Outra clínica não enxerga nada.
     expect(await account.adsConnection(outra.id)).toMatchObject({ state: 'none' });
     expect(await account.adsCredentials(outra.id)).toBeNull();
@@ -244,6 +245,75 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
     expect(pedidos.every((p) => !p.url.includes('TOKEN-SECRETO'))).toBe(true);
   });
 
+  it('várias contas: soma tudo e o filtro mostra cada conta, com o CRM só dos anúncios dela', async () => {
+    const parada = '350015125661419';
+    const clinica = '3745555152329524';
+    // Moedas diferentes não podem ser somadas.
+    meta({ [`act_${parada}`]: () => ({ body: { ...contas[0], currency: 'USD' } }), [`act_${clinica}`]: () => ({ body: contas[1] }) });
+    expect(await account.chooseAdAccounts(tenant.id, null, [clinica, parada])).toMatchObject({ ok: false, message: expect.stringMatching(/moedas diferentes/) });
+
+    meta({ [`act_${parada}`]: () => ({ body: contas[0] }), [`act_${clinica}`]: () => ({ body: contas[1] }) });
+    expect(await account.chooseAdAccounts(tenant.id, null, [clinica, parada, clinica])).toEqual({ ok: true });
+    expect(await account.adsConnection(tenant.id)).toMatchObject({ state: 'connected', accounts: [{ id: clinica }, { id: parada }] });
+
+    const hoje = reportRange('7d').current.until;
+    const conversas = (n: string) => [{ action_type: 'onsite_conversion.messaging_conversation_started_7d', value: n }];
+    const daConta = {
+      [clinica]: { campaign_id: '900', campaign_name: 'Implante', ad_id: '120200000000001', ad_name: 'Vídeo implante', spend: '300.00', inline_link_clicks: '40', impressions: '5000', reach: '2000', actions: conversas('10') },
+      [parada]: { campaign_id: '901', campaign_name: 'Clareamento', ad_id: '120200000000009', ad_name: 'Foto clareamento', spend: '50.00', inline_link_clicks: '5', impressions: '1000', reach: '700', actions: conversas('2') },
+    };
+    meta({
+      insights: (u) => {
+        const conta = u.pathname.includes(parada) ? parada : clinica;
+        const linha = daConta[conta];
+        if (u.searchParams.get('breakdowns') === 'publisher_platform') return { body: { data: [{ publisher_platform: 'instagram', spend: linha.spend, impressions: linha.impressions, actions: linha.actions }] } };
+        if (u.searchParams.get('breakdowns')) return { body: { data: [] } };
+        if (u.searchParams.get('time_increment')) return { body: { data: [{ ...linha, date_start: hoje, date_stop: hoje }] } };
+        return { body: { data: [linha] } };
+      },
+      '': () => ({
+        body: {
+          '120200000000001': { name: 'Vídeo implante', account_id: clinica, campaign: { id: '900', name: 'Implante' } },
+          '120200000000009': { name: 'Foto clareamento', account_id: parada, campaign: { id: '901', name: 'Clareamento' } },
+        },
+      }),
+    });
+
+    const todas = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers });
+    if (todas.state !== 'ok') throw new Error(`estado ${todas.state}`);
+    expect(todas.accountId).toBeNull();
+    expect(todas.report.totals).toMatchObject({ spendCents: 35000, conversations: 12, scheduled: 2, won: 1 });
+    expect(todas.report.campaigns.map((c) => c.name)).toEqual(['Clareamento', 'Implante']);
+    expect(todas.report.delivery.reach).toBe(2700);
+    expect(todas.breakdowns.platforms.lines).toMatchObject([{ label: 'Instagram', value: 12 }]);
+
+    // Só a conta parada: o gasto dela e nenhum agendamento (os leads vieram do anúncio da outra conta).
+    pedidos.length = 0;
+    const soParada = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers, accountId: parada });
+    if (soParada.state !== 'ok') throw new Error(`estado ${soParada.state}`);
+    expect(soParada.accountId).toBe(parada);
+    expect(soParada.report.totals).toMatchObject({ spendCents: 5000, conversations: 2, scheduled: 0, won: 0 });
+    expect(soParada.report.campaigns.map((c) => c.name)).toEqual(['Clareamento']);
+    expect(pedidos.some((p) => p.path.includes(clinica))).toBe(false);
+
+    const soClinica = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers, accountId: clinica });
+    if (soClinica.state !== 'ok') throw new Error(`estado ${soClinica.state}`);
+    expect(soClinica.report.totals).toMatchObject({ spendCents: 30000, scheduled: 2, won: 1, revenueCents: 450000 });
+
+    // Conta que não está ligada no filtro: mostra todas.
+    const estranha = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers, accountId: '111111111' });
+    expect(estranha).toMatchObject({ state: 'ok', accountId: null });
+
+    // Conectar de novo (a cada 60 dias) mantém as duas contas escolhidas.
+    meta({
+      'oauth/access_token': () => ({ body: { access_token: 'TOKEN-SECRETO' } }),
+      'me/adaccounts': () => ({ body: { data: [...contas, { name: 'Terceira', account_id: '4000000000000', currency: 'BRL', amount_spent: '0' }] } }),
+    });
+    const de = await account.startAdsConnection(tenant.id, null, { code: 'CODIGO-NOVO' });
+    expect(de).toMatchObject({ ok: true, chosen: [{ id: parada }, { id: clinica }] });
+    expect((await account.adsConnection(tenant.id)).accounts.map((a) => a.id).sort()).toEqual([clinica, parada].sort());
+  });
+
   it('a Meta pede pausa ou o token expira: a tela recebe a frase certa', async () => {
     meta({ insights: () => ({ status: 400, body: { error: { code: 17, message: 'User request limit reached' } } }) });
     expect(await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers })).toMatchObject({ state: 'error', kind: 'rate', message: expect.stringMatching(/pausa/) });
@@ -257,6 +327,6 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
     expect((t?.settings as Record<string, unknown>).ads).toBeUndefined();
     expect(await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers })).toMatchObject({ state: 'not_connected' });
     const acoes = (await prisma.auditLog.findMany({ where: { tenantId: tenant.id, entity: 'AdsAccount' }, select: { action: true } })).map((a) => a.action);
-    expect(acoes.sort()).toEqual(['ADS_ACCOUNT_CHOSEN', 'ADS_CONNECTED', 'ADS_DISCONNECTED']);
+    expect([...new Set(acoes)].sort()).toEqual(['ADS_ACCOUNT_CHOSEN', 'ADS_CONNECTED', 'ADS_DISCONNECTED']);
   });
 });

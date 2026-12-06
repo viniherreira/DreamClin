@@ -9,6 +9,7 @@ import {
   buildAdsReport,
   buildAudience,
   buildPlatforms,
+  crmOfAccount,
   type AdInfo,
   type AdsReport,
   type BreakdownRow,
@@ -140,8 +141,8 @@ export interface MetaFetchers {
 
 async function tokenFor(tenantId: string, accountId: string): Promise<string> {
   const cred = await adsCredentials(tenantId);
-  // A conta mudou entre montar a tela e buscar: não usa o token numa conta que não é mais a escolhida.
-  if (!cred || cred.accountId !== accountId) throw new MetaAdsError('auth', 'A conexão com o Gerenciador de Anúncios mudou. Atualize a página.');
+  // A conta saiu entre montar a tela e buscar: não usa o token numa conta que não está mais ligada.
+  if (!cred || !cred.accountIds.includes(accountId)) throw new MetaAdsError('auth', 'A conexão com o Gerenciador de Anúncios mudou. Atualize a página.');
   return cred.token;
 }
 
@@ -196,66 +197,107 @@ export interface AdsBreakdowns {
 export type AdsPageData =
   | { state: 'not_connected' | 'choosing'; connection: AdsConnection }
   | { state: 'error'; connection: AdsConnection; kind: MetaErrorKind; message: string }
-  | { state: 'ok'; connection: AdsConnection; report: AdsReport; breakdowns: AdsBreakdowns; range: DayRange; fetchedAt: string };
+  | {
+      state: 'ok';
+      connection: AdsConnection;
+      /** A conta do filtro, ou nulo para todas as contas somadas. */
+      accountId: string | null;
+      report: AdsReport;
+      breakdowns: AdsBreakdowns;
+      range: DayRange;
+      fetchedAt: string;
+    };
 
 export async function loadAdsPage(
   tenantId: string,
   period: ReportPeriodKey,
   campaignId: string | null,
-  opts: { now?: Date; fetchers?: MetaFetchers } = {},
+  opts: { now?: Date; fetchers?: MetaFetchers; accountId?: string | null } = {},
 ): Promise<AdsPageData> {
   const connection = await adsConnection(tenantId);
   if (connection.state === 'none') return { state: 'not_connected', connection };
-  if (connection.state === 'choosing' || !connection.accountId) return { state: 'choosing', connection };
+  if (connection.state === 'choosing' || connection.accounts.length === 0) return { state: 'choosing', connection };
 
   const meta = opts.fetchers ?? cachedFetchers;
-  const conta = connection.accountId;
+  const ligadas = connection.accounts.map((a) => a.id);
+  // Filtro de uma conta (só se ela ainda está ligada); sem filtro, todas somadas.
+  const filtroConta = opts.accountId && ligadas.includes(opts.accountId) ? opts.accountId : null;
+  const contas = filtroConta ? [filtroConta] : ligadas;
   const { current, previous } = reportRange(period, opts.now);
 
   try {
     // Os recortes são um extra: se a Meta negar um deles, a tela segue sem aquele gráfico.
-    const recorte = (kind: BreakdownKind) =>
+    const recorte = (conta: string, kind: BreakdownKind) =>
       meta.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId }).catch((e) => {
         if (e instanceof MetaAdsError && e.kind === 'auth') throw e;
         return [] as BreakdownRow[];
       });
-    const [porCampanhaDia, porCampanha, daConta, porAnuncio, crmAtual, crmAntes, porLugar, porPublico, porHora] = await Promise.all([
-      meta.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
-      meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'campaign', daily: false }),
-      meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'account', daily: false }),
-      meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
-      adLeadEvents(tenantId, current),
-      adLeadEvents(tenantId, previous),
-      recorte('platform'),
-      recorte('audience'),
-      recorte('hour'),
-    ]);
+    const daConta = (conta: string) =>
+      Promise.all([
+        meta.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
+        meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'campaign', daily: false }),
+        meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'account', daily: false }),
+        meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
+        recorte(conta, 'platform'),
+        recorte(conta, 'audience'),
+        recorte(conta, 'hour'),
+      ]).then(([campanhaDia, campanha, total, anuncio, lugar, publico, hora]) => ({ conta, campanhaDia, campanha, total, anuncio, lugar, publico, hora }));
+    const [porConta, crmTodos, crmTodosAntes] = await Promise.all([Promise.all(contas.map(daConta)), adLeadEvents(tenantId, current), adLeadEvents(tenantId, previous)]);
+
+    // De qual conta é cada campanha e cada anúncio (para o filtro por conta).
+    const donoCampanha = new Map<string, string>();
+    const donoAnuncio = new Map<string, string>();
+    for (const c of porConta) {
+      for (const r of [...c.campanhaDia.rows, ...c.anuncio.rows]) if (r.campaignId) donoCampanha.set(r.campaignId, c.conta);
+      for (const r of c.anuncio.rows) if (r.adId) donoAnuncio.set(r.adId, c.conta);
+    }
+    const porAnuncio = porConta.flatMap((c) => c.anuncio.rows);
 
     const anuncios = new Set<string>();
-    for (const r of porAnuncio.rows) if (r.adId) anuncios.add(r.adId);
-    for (const r of [...crmAtual, ...crmAntes]) if (r.adId) anuncios.add(r.adId);
+    for (const r of porAnuncio) if (r.adId) anuncios.add(r.adId);
+    for (const r of [...crmTodos, ...crmTodosAntes]) if (r.adId) anuncios.add(r.adId);
     // Sem a ficha, a tela ainda funciona: só ficam sem miniatura (e sem campanha os anúncios antigos).
+    // O token é o mesmo para todas as contas: a ficha vem de uma busca só.
     const fichas = anuncios.size
-      ? await meta.adInfo(tenantId, conta, [...anuncios].slice(0, 400)).catch((e) => {
+      ? await meta.adInfo(tenantId, contas[0], [...anuncios].slice(0, 400)).catch((e) => {
           if (e instanceof MetaAdsError && e.kind === 'auth') throw e;
           return [] as [string, AdInfo][];
         })
       : [];
 
+    // Com uma conta no filtro, o CRM conta só quem veio dos anúncios dela.
+    const daContaEscolhida = (rows: CrmEventRow[]) => {
+      if (!filtroConta) return rows;
+      const ads = new Map(donoAnuncio);
+      const adCampaign = new Map<string, string | null>();
+      for (const [id, info] of fichas) {
+        if (info.accountId && !ads.has(id)) ads.set(id, info.accountId);
+        adCampaign.set(id, info.campaignId);
+      }
+      return crmOfAccount(rows, filtroConta, { campaigns: donoCampanha, ads, adCampaign });
+    };
+    const crmAtual = daContaEscolhida(crmTodos);
+    const crmAntes = daContaEscolhida(crmTodosAntes);
+
     const report = buildAdsReport({
       days: daysOf(current),
-      campaignDaily: porCampanhaDia.rows,
-      adTotals: porAnuncio.rows,
-      accountReach: daConta.rows[0]?.reach ?? 0,
-      campaignReach: new Map(porCampanha.rows.filter((r) => r.campaignId).map((r) => [r.campaignId!, r.reach])),
+      campaignDaily: porConta.flatMap((c) => c.campanhaDia.rows),
+      adTotals: porAnuncio,
+      // O alcance de cada conta somado (quem viu anúncio de duas contas conta duas vezes).
+      accountReach: porConta.reduce((s, c) => s + (c.total.rows[0]?.reach ?? 0), 0),
+      campaignReach: new Map(porConta.flatMap((c) => c.campanha.rows.filter((r) => r.campaignId).map((r) => [r.campaignId!, r.reach] as const))),
       adInfo: new Map(fichas),
       crmCurrent: crmAtual,
       crmPrevious: crmAntes,
       campaignId,
     });
-    const at = Math.min(porCampanhaDia.at, porCampanha.at, daConta.at, porAnuncio.at);
-    const breakdowns: AdsBreakdowns = { platforms: buildPlatforms(porLugar), audience: buildAudience(porPublico), hours: buildAdHours(porHora) };
-    return { state: 'ok', connection, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
+    const at = Math.min(...porConta.flatMap((c) => [c.campanhaDia.at, c.campanha.at, c.total.at, c.anuncio.at]));
+    const breakdowns: AdsBreakdowns = {
+      platforms: buildPlatforms(porConta.flatMap((c) => c.lugar)),
+      audience: buildAudience(porConta.flatMap((c) => c.publico)),
+      hours: buildAdHours(porConta.flatMap((c) => c.hora)),
+    };
+    return { state: 'ok', connection, accountId: filtroConta, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
   } catch (e) {
     if (e instanceof MetaAdsError) return { state: 'error', connection, kind: e.kind, message: e.message };
     console.error('[crm] tela de anúncios falhou', { tenantId, message: e instanceof Error ? e.name : 'erro desconhecido' });
