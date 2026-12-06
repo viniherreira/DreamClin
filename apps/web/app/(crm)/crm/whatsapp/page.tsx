@@ -72,7 +72,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
       <h2 className="mt-8 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Anúncios</h2>
       <div className="mt-3">
         <AdsConnect
-          connection={{ state: anuncios.state, accountId: anuncios.accountId, accountName: anuncios.accountName, connectedAt: anuncios.connectedAt }}
+          connection={anuncios}
           login={adsLoginConfig()}
           metaEvents={readCrmPrefs(tenant?.settings).metaEvents}
         />

@@ -233,12 +233,12 @@ export async function fetchAdInfo(token: string, adIds: readonly string[]): Prom
     const lote = ids.slice(i, i + 50);
     // Um anúncio que a conta não alcança (outra conta, apagado) derruba o lote inteiro:
     // nesse caso, tenta um a um e ignora o que falhar.
-    const fichas = await graphGet<Record<string, unknown>>('', { ids: lote.join(','), fields: 'name,campaign{id,name},creative{thumbnail_url}' }, token).catch(
+    const fichas = await graphGet<Record<string, unknown>>('', { ids: lote.join(','), fields: 'name,account_id,campaign{id,name},creative{thumbnail_url}' }, token).catch(
       async (e) => {
         if (e instanceof MetaAdsError && (e.kind === 'rate' || e.kind === 'auth')) throw e;
         const um = await Promise.all(
           lote.map((id) =>
-            graphGet<unknown>(id, { fields: 'name,campaign{id,name},creative{thumbnail_url}' }, token)
+            graphGet<unknown>(id, { fields: 'name,account_id,campaign{id,name},creative{thumbnail_url}' }, token)
               .then((v) => [id, v] as const)
               .catch(() => null),
           ),
@@ -247,7 +247,7 @@ export async function fetchAdInfo(token: string, adIds: readonly string[]): Prom
       },
     );
     for (const id of lote) {
-      const f = fichas[id] as { name?: unknown; campaign?: { id?: unknown; name?: unknown }; creative?: { thumbnail_url?: unknown } } | undefined;
+      const f = fichas[id] as { name?: unknown; account_id?: unknown; campaign?: { id?: unknown; name?: unknown }; creative?: { thumbnail_url?: unknown } } | undefined;
       if (!f) continue;
       const s = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
       const miniatura = s(f.creative?.thumbnail_url);
@@ -256,6 +256,7 @@ export async function fetchAdInfo(token: string, adIds: readonly string[]): Prom
         campaignId: s(f.campaign?.id),
         campaignName: s(f.campaign?.name),
         thumbnailUrl: miniatura && /^https:\/\//i.test(miniatura) ? miniatura : null,
+        accountId: accountNumber(f.account_id),
       });
     }
   }

@@ -1,4 +1,4 @@
-import type { Audience, BreakdownMetric, BreakdownRow, InsightRow, MetaErrorKind } from './ads-rules';
+import { readAccountList, type Audience, type BreakdownMetric, type BreakdownRow, type InsightRow, type MetaErrorKind } from './ads-rules';
 
 /**
  * Regras puras do Google Ads (testadas por tabela): o que fica guardado da
@@ -6,14 +6,20 @@ import type { Audience, BreakdownMetric, BreakdownRow, InsightRow, MetaErrorKind
  * tela da Meta já usa. Assim a aba Google reaproveita os mesmos gráficos.
  */
 
-export interface GoogleAdsSettings {
-  refreshTokenEncrypted: string;
-  /** A conta de anúncios (só números, sem traços). Nulo enquanto a pessoa escolhe. */
-  customerId: string | null;
+/** Uma conta do Google Ads ligada à clínica. */
+export interface GoogleAccountRef {
+  /** A conta de anúncios (só números, sem traços). */
+  id: string;
   /** A conta de administrador por onde se chega na conta (quando é assim). */
   loginCustomerId: string | null;
-  accountName: string | null;
+  name: string | null;
   currency: string | null;
+}
+
+export interface GoogleAdsSettings {
+  refreshTokenEncrypted: string;
+  /** As contas escolhidas. Vazio enquanto a pessoa escolhe. */
+  accounts: GoogleAccountRef[];
   connectedAt: string;
   connectedById: string | null;
 }
@@ -39,10 +45,11 @@ export function readGoogleAdsSettings(settings: unknown): GoogleAdsSettings | nu
   if (!refreshTokenEncrypted) return null;
   return {
     refreshTokenEncrypted,
-    customerId: customerNumber(o.customerId),
-    loginCustomerId: customerNumber(o.loginCustomerId),
-    accountName: texto(o.accountName),
-    currency: texto(o.currency),
+    // A conexão antiga (uma conta só, em `customerId`) vira uma lista de uma conta.
+    accounts: readAccountList(o, 'customerId', (a) => {
+      const id = customerNumber(a.id);
+      return id ? { id, loginCustomerId: customerNumber(a.loginCustomerId), name: texto(a.name ?? a.accountName), currency: texto(a.currency) } : null;
+    }),
     connectedAt: texto(o.connectedAt) ?? new Date(0).toISOString(),
     connectedById: texto(o.connectedById),
   };

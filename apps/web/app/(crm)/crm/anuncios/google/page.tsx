@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { CloudOff, Search, UsersRound } from 'lucide-react';
 import { requireCrm } from '@/crm/guard';
 import { loadGoogleAdsPage } from '@/crm/google-ads-report';
+import { customerLabel } from '@/crm/google-ads-rules';
 import { googleAdsConfigured } from '@/crm/google-ads-api';
 import { googleAdsEnabled } from '@/lib/feature-flags';
 import { asReportPeriod, DEFAULT_REPORT_PERIOD, REPORT_PERIODS } from '@/crm/report-period';
@@ -25,6 +26,7 @@ export default async function GoogleAdsPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const period = asReportPeriod(typeof sp.periodo === 'string' ? sp.periodo : undefined);
   const campanha = typeof sp.campanha === 'string' && /^\d{1,25}$/.test(sp.campanha) ? sp.campanha : null;
+  const conta = typeof sp.conta === 'string' && /^\d{10}$/.test(sp.conta) ? sp.conta : null;
   const frame = {
     title: 'Anúncios',
     basePath: '/crm/anuncios/google',
@@ -44,7 +46,7 @@ export default async function GoogleAdsPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  const data = await loadGoogleAdsPage(ctx.tenantId, period, campanha);
+  const data = await loadGoogleAdsPage(ctx.tenantId, period, campanha, { accountId: conta });
   const conexao = data.connection;
   if (data.state === 'not_connected' || data.state === 'choosing') {
     return (
@@ -117,7 +119,8 @@ export default async function GoogleAdsPage({ searchParams }: { searchParams: Pr
       report={data.report}
       breakdowns={data.breakdowns}
       period={period}
-      accountName={data.connection.accountName}
+      accounts={data.connection.accounts.map((a) => ({ id: a.id, name: a.name ?? `Conta ${customerLabel(a.id)}` }))}
+      accountId={data.accountId}
       range={data.range}
       fetchedAt={data.fetchedAt}
       tabs={frame.tabs}

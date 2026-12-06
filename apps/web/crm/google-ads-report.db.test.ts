@@ -90,6 +90,49 @@ describe.skipIf(!process.env.DATABASE_URL)('Google Ads: a aba Google monta o rel
     expect(d.breakdowns.devices?.lines[0].label).toBe('Celular');
   });
 
+  it('várias contas: soma as duas e o filtro mostra cada uma', async () => {
+    await prisma.tenant.update({
+      where: { id: tenant.id },
+      data: {
+        settings: {
+          googleAds: {
+            refreshTokenEncrypted: sealToken('r', tenant.id),
+            accounts: [
+              { id: '1234567890', name: 'Clínica', currency: 'BRL' },
+              { id: '5555555555', loginCustomerId: '9999999999', name: 'Filial', currency: 'BRL' },
+            ],
+            connectedAt: NOW.toISOString(),
+          },
+        },
+      },
+    });
+    const pedidas: string[] = [];
+    const porConta: Fetchers = {
+      insights: async (t, c, q) => {
+        pedidas.push(c);
+        if (c === '1234567890') return falsos!.insights(t, c, q);
+        return {
+          at: NOW.getTime(),
+          rows: q.level === 'campaign' ? [linha({ day: '2026-11-22', campaignId: '33', campaignName: 'Filial Pesquisa', spendCents: 5_000, clicks: 10, conversations: 1 })] : [],
+        };
+      },
+      breakdown: async (t, c, q) => (c === '1234567890' ? falsos!.breakdown(t, c, q) : []),
+    };
+    const todas = await loadGoogleAdsPage(tenant.id, '30d', null, { now: NOW, fetchers: porConta });
+    if (todas.state !== 'ok') throw new Error(todas.state);
+    expect(todas.accountId).toBeNull();
+    expect(todas.report.totals.spendCents).toBe(45_000);
+    expect(todas.report.campaigns.map((c) => c.name)).toEqual(['Clareamento YouTube', 'Filial Pesquisa', 'Implante Pesquisa']);
+
+    pedidas.length = 0;
+    const filial = await loadGoogleAdsPage(tenant.id, '30d', null, { now: NOW, fetchers: porConta, accountId: '5555555555' });
+    if (filial.state !== 'ok') throw new Error(filial.state);
+    expect(filial.accountId).toBe('5555555555');
+    expect(filial.report.totals.spendCents).toBe(5_000);
+    expect(filial.report.campaigns.map((c) => c.name)).toEqual(['Filial Pesquisa']);
+    expect(new Set(pedidas)).toEqual(new Set(['5555555555']));
+  });
+
   it('conexão vencida vira o aviso de reconectar', async () => {
     const vencida: Fetchers = { ...falsos, insights: async () => Promise.reject(new GoogleAdsError('auth', 'Conecte de novo.')) };
     const d = await loadGoogleAdsPage(tenant.id, '30d', null, { now: NOW, fetchers: vencida });

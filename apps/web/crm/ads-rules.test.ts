@@ -19,6 +19,11 @@ import {
   parseBreakdown,
   parseInsight,
   readAdsSettings,
+  MAX_AD_ACCOUNTS,
+  namesList,
+  accountsLabel,
+  mixedCurrencies,
+  crmOfAccount,
   roasOf,
   roasStatus,
   type AdInfo,
@@ -79,13 +84,45 @@ describe('ler o que a Meta devolve', () => {
   it('a conexão guardada: sem token não há conexão; conta inválida fica "a escolher"', () => {
     expect(readAdsSettings(null)).toBeNull();
     expect(readAdsSettings({ ads: { accountId: '123456' } })).toBeNull();
-    expect(readAdsSettings({ ads: { tokenEncrypted: 'x', accountId: 'act_1' } })?.accountId).toBeNull();
-    expect(readAdsSettings({ ads: { tokenEncrypted: 'x', accountId: '3745555152329524', accountName: 'CA' } })).toMatchObject({
-      accountId: '3745555152329524',
-      accountName: 'CA',
-    });
+    expect(readAdsSettings({ ads: { tokenEncrypted: 'x', accountId: 'act_1' } })?.accounts).toEqual([]);
+    // A conexão antiga (uma conta só) vira uma lista de uma conta.
+    expect(readAdsSettings({ ads: { tokenEncrypted: 'x', accountId: '3745555152329524', accountName: 'CA', currency: 'BRL' } })?.accounts).toEqual([
+      { id: '3745555152329524', name: 'CA', currency: 'BRL' },
+    ]);
+    // Várias contas: ids válidos, sem repetir, no máximo 10.
+    const muitas = Array.from({ length: 14 }, (_, i) => ({ id: String(1000000 + i), name: `C${i}`, currency: 'BRL' }));
+    const lida = readAdsSettings({ ads: { tokenEncrypted: 'x', accounts: [{ id: 'lixo' }, muitas[0], muitas[0], ...muitas.slice(1)] } })!;
+    expect(lida.accounts).toHaveLength(MAX_AD_ACCOUNTS);
+    expect(lida.accounts[0]).toEqual({ id: '1000000', name: 'C0', currency: 'BRL' });
+    expect(new Set(lida.accounts.map((a) => a.id)).size).toBe(MAX_AD_ACCOUNTS);
     expect(accountNumber('act_3745555152329524')).toBe('3745555152329524');
     expect(accountNumber('act_abc')).toBeNull();
+  });
+});
+
+describe('várias contas de anúncios', () => {
+  it('nomes para a tela', () => {
+    expect(namesList(['A'])).toBe('A');
+    expect(namesList(['A', 'B'])).toBe('A e B');
+    expect(namesList(['A', 'B', 'C'])).toBe('A, B e C');
+    expect(accountsLabel([{ name: 'CA clínica' }])).toBe('CA clínica');
+    expect(accountsLabel([{ name: 'A' }, { name: 'B' }, { name: null }])).toBe('3 contas de anúncios');
+    expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'BRL' }])).toBe(false);
+    expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'USD' }])).toBe(true);
+  });
+
+  it('o filtro por conta: pela campanha, pelo anúncio ou pela campanha do anúncio', () => {
+    const ev = (o: Partial<CrmEventRow>): CrmEventRow => ({ adId: null, kind: 'lead', day: '2026-11-20', n: 1, cents: 0, ...o });
+    const rows = [
+      ev({ campaignId: '11' }), // Google: a campanha é da conta A
+      ev({ adId: '901' }), // Meta: o anúncio rodou na conta B
+      ev({ adId: '902' }), // anúncio antigo: a campanha dele é da conta A
+      ev({ adId: '903' }), // não dá para saber
+      ev({}),
+    ];
+    const dono = { campaigns: new Map([['11', 'A'], ['22', 'B']]), ads: new Map([['901', 'B']]), adCampaign: new Map([['902', '11']]) };
+    expect(crmOfAccount(rows, 'A', dono)).toEqual([rows[0], rows[2]]);
+    expect(crmOfAccount(rows, 'B', dono)).toEqual([rows[1]]);
   });
 });
 

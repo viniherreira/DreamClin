@@ -9,18 +9,46 @@ import { bucketDays, sumByBucket, type Bucket } from './report-period';
 
 // ─── A conexão guardada em Tenant.settings.ads ───────────────────────────────
 
+/** Uma conta de anúncios ligada à clínica (só números, sem "act_"). */
+export interface AdAccountRef {
+  id: string;
+  name: string | null;
+  currency: string | null;
+}
+
+/** Quantas contas de anúncios cada clínica liga em cada gerenciador. */
+export const MAX_AD_ACCOUNTS = 10;
+
 export interface AdsSettings {
   /** Token da Meta, cifrado com a chave da clínica (`sealToken`). Nunca sai do servidor. */
   tokenEncrypted: string;
-  /** Conta de anúncios escolhida (só números, sem "act_"). Nulo = falta escolher. */
-  accountId: string | null;
-  accountName: string | null;
-  currency: string | null;
+  /** As contas de anúncios escolhidas. Vazio = falta escolher. */
+  accounts: AdAccountRef[];
   connectedAt: string;
   connectedById: string | null;
 }
 
 const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/**
+ * A lista de contas guardada, sem confiar na forma: ids válidos, sem repetir,
+ * no máximo MAX_AD_ACCOUNTS. A conexão antiga (uma conta só, em `accountId`)
+ * vira uma lista de uma conta.
+ */
+export function readAccountList<T extends { id: string }>(o: Record<string, unknown>, legacyId: string, parse: (raw: Record<string, unknown>) => T | null): T[] {
+  const lista = Array.isArray(o.accounts) ? o.accounts : o[legacyId] !== undefined && o[legacyId] !== null ? [{ ...o, id: o[legacyId] }] : [];
+  const vistos = new Set<string>();
+  const out: T[] = [];
+  for (const raw of lista) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const conta = parse(raw as Record<string, unknown>);
+    if (!conta || vistos.has(conta.id)) continue;
+    vistos.add(conta.id);
+    out.push(conta);
+    if (out.length >= MAX_AD_ACCOUNTS) break;
+  }
+  return out;
+}
 
 /** Lê `Tenant.settings.ads` sem confiar na forma. */
 export function readAdsSettings(settings: unknown): AdsSettings | null {
@@ -29,15 +57,50 @@ export function readAdsSettings(settings: unknown): AdsSettings | null {
   const o = raw as Record<string, unknown>;
   const tokenEncrypted = texto(o.tokenEncrypted);
   if (!tokenEncrypted) return null;
-  const accountId = texto(o.accountId);
   return {
     tokenEncrypted,
-    accountId: accountId && /^\d{5,25}$/.test(accountId) ? accountId : null,
-    accountName: texto(o.accountName),
-    currency: texto(o.currency),
+    accounts: readAccountList(o, 'accountId', (a) => {
+      const id = texto(a.id);
+      return id && /^\d{5,25}$/.test(id) ? { id, name: texto(a.name ?? a.accountName), currency: texto(a.currency) } : null;
+    }),
     connectedAt: texto(o.connectedAt) ?? new Date(0).toISOString(),
     connectedById: texto(o.connectedById),
   };
+}
+
+/** "A", "A e B", "A, B e C". */
+export function namesList(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+/** As moedas das contas marcadas são diferentes? (os números são somados, então não pode). */
+export const mixedCurrencies = (accounts: readonly { currency: string | null }[]) => new Set(accounts.map((a) => a.currency ?? '')).size > 1;
+
+/** "CA clínica" com uma conta; "3 contas de anúncios" com várias. */
+export function accountsLabel(accounts: readonly { name: string | null }[]): string {
+  if (accounts.length === 1) return accounts[0].name ?? 'Conta de anúncios';
+  return `${accounts.length} contas de anúncios`;
+}
+
+/**
+ * Só o que o CRM sabe de quem veio da conta escolhida. A conta de cada linha
+ * sai da campanha (lead do Google já sabe a campanha) ou do anúncio (Meta);
+ * linha que não dá para dizer de qual conta é fica de fora do filtro.
+ */
+export function crmOfAccount(
+  rows: readonly CrmEventRow[],
+  accountId: string,
+  owner: { campaigns: ReadonlyMap<string, string>; ads: ReadonlyMap<string, string>; adCampaign?: ReadonlyMap<string, string | null> },
+): CrmEventRow[] {
+  const contaDe = (r: CrmEventRow): string | null => {
+    if (r.campaignId && owner.campaigns.has(r.campaignId)) return owner.campaigns.get(r.campaignId)!;
+    if (!r.adId) return null;
+    if (owner.ads.has(r.adId)) return owner.ads.get(r.adId)!;
+    const camp = owner.adCampaign?.get(r.adId);
+    return camp ? owner.campaigns.get(camp) ?? null : null;
+  };
+  return rows.filter((r) => contaDe(r) === accountId);
 }
 
 /** O id da conta como a Meta devolve ("act_123" ou "123") → só os números. */
@@ -343,6 +406,8 @@ export interface AdInfo {
   campaignId: string | null;
   campaignName: string | null;
   thumbnailUrl: string | null;
+  /** A conta de anúncios do anúncio (Meta), para o filtro por conta. */
+  accountId?: string | null;
 }
 
 export interface ReportLine {

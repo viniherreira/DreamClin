@@ -4,7 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { googleAdsConnection, googleAdsCredentials, googleAdsTag, type GoogleAdsConnection } from './google-ads-account';
 import { GoogleAdsError, googleSearch } from './google-ads-api';
 import { buildGoogleAudience, parseGoogleBreakdown, parseGoogleRow, type GoogleBreakdownKind } from './google-ads-rules';
-import { buildAdHours, buildAdsReport, buildPlatforms, type AdInfo, type AdsReport, type BreakdownRow, type InsightRow, type MetaErrorKind } from './ads-rules';
+import { buildAdHours, buildAdsReport, buildPlatforms, crmOfAccount, type AdInfo, type AdsReport, type BreakdownRow, type CrmEventRow, type InsightRow, type MetaErrorKind } from './ads-rules';
 import { googleLeadEvents, type AdsBreakdowns } from './ads-report';
 import { daysOf, reportRange, type DayRange, type ReportPeriodKey } from './report-period';
 
@@ -55,9 +55,10 @@ export interface GoogleFetchers {
 
 async function credFor(tenantId: string, customerId: string) {
   const cred = await googleAdsCredentials(tenantId);
-  // A conta mudou entre montar a tela e buscar: não usa o token numa conta que não é mais a escolhida.
-  if (!cred || cred.customerId !== customerId) throw new GoogleAdsError('auth', 'A conexão com o Google Ads mudou. Atualize a página.');
-  return cred;
+  // A conta saiu entre montar a tela e buscar: não usa o token numa conta que não está mais ligada.
+  const conta = cred?.accounts.find((a) => a.customerId === customerId);
+  if (!cred || !conta) throw new GoogleAdsError('auth', 'A conexão com o Google Ads mudou. Atualize a página.');
+  return { accessToken: cred.accessToken, customerId: conta.customerId, loginCustomerId: conta.loginCustomerId };
 }
 
 /** Direto no Google, sem cache (os testes usam este). */
@@ -91,45 +92,69 @@ export const cachedGoogleFetchers: GoogleFetchers = {
 export type GoogleAdsPageData =
   | { state: 'not_connected' | 'choosing'; connection: GoogleAdsConnection }
   | { state: 'error'; connection: GoogleAdsConnection; kind: MetaErrorKind; message: string }
-  | { state: 'ok'; connection: GoogleAdsConnection; report: AdsReport; breakdowns: AdsBreakdowns; range: DayRange; fetchedAt: string };
+  | {
+      state: 'ok';
+      connection: GoogleAdsConnection;
+      /** A conta do filtro, ou nulo para todas as contas somadas. */
+      accountId: string | null;
+      report: AdsReport;
+      breakdowns: AdsBreakdowns;
+      range: DayRange;
+      fetchedAt: string;
+    };
 
 export async function loadGoogleAdsPage(
   tenantId: string,
   period: ReportPeriodKey,
   campaignId: string | null,
-  opts: { now?: Date; fetchers?: GoogleFetchers } = {},
+  opts: { now?: Date; fetchers?: GoogleFetchers; accountId?: string | null } = {},
 ): Promise<GoogleAdsPageData> {
   const connection = await googleAdsConnection(tenantId);
   if (connection.state === 'none') return { state: 'not_connected', connection };
-  if (connection.state === 'choosing' || !connection.accountId) return { state: 'choosing', connection };
+  if (connection.state === 'choosing' || connection.accounts.length === 0) return { state: 'choosing', connection };
 
   const g = opts.fetchers ?? cachedGoogleFetchers;
-  const conta = connection.accountId;
+  const ligadas = connection.accounts.map((a) => a.id);
+  // Filtro de uma conta (só se ela ainda está ligada); sem filtro, todas somadas.
+  const filtroConta = opts.accountId && ligadas.includes(opts.accountId) ? opts.accountId : null;
+  const contas = filtroConta ? [filtroConta] : ligadas;
   const { current, previous } = reportRange(period, opts.now);
 
   try {
     // Os recortes são um extra: se o Google negar um deles, a tela segue sem aquele gráfico.
-    const recorte = (kind: GoogleBreakdownKind) =>
+    const recorte = (conta: string, kind: GoogleBreakdownKind) =>
       g.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId }).catch((e) => {
         if (e instanceof GoogleAdsError && e.kind === 'auth') throw e;
         return [] as BreakdownRow[];
       });
-    const [porCampanhaDia, porAnuncio, crmAtual, crmAntes, porRede, porAparelho, porIdade, porGenero, porHora] = await Promise.all([
-      g.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
-      g.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
+    const daConta = (conta: string) =>
+      Promise.all([
+        g.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
+        g.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
+        recorte(conta, 'network'),
+        recorte(conta, 'device'),
+        recorte(conta, 'age'),
+        recorte(conta, 'gender'),
+        recorte(conta, 'hour'),
+      ]).then(([campanhaDia, anuncio, rede, aparelho, idade, genero, hora]) => ({ conta, campanhaDia, anuncio, rede, aparelho, idade, genero, hora }));
+    const [porConta, crmTodos, crmTodosAntes] = await Promise.all([
+      Promise.all(contas.map(daConta)),
       // Os leads que chegaram pelo link de WhatsApp do Google, com a campanha de cada um.
       googleLeadEvents(tenantId, current),
       googleLeadEvents(tenantId, previous),
-      recorte('network'),
-      recorte('device'),
-      recorte('age'),
-      recorte('gender'),
-      recorte('hour'),
     ]);
+
+    // Com uma conta no filtro, o CRM conta só os leads das campanhas dela.
+    const donoCampanha = new Map<string, string>();
+    for (const c of porConta) for (const r of [...c.campanhaDia.rows, ...c.anuncio.rows]) if (r.campaignId) donoCampanha.set(r.campaignId, c.conta);
+    const daContaEscolhida = (rows: CrmEventRow[]) => (filtroConta ? crmOfAccount(rows, filtroConta, { campaigns: donoCampanha, ads: new Map() }) : rows);
+    const crmAtual = daContaEscolhida(crmTodos);
+    const crmAntes = daContaEscolhida(crmTodosAntes);
+    const porAnuncio = porConta.flatMap((c) => c.anuncio.rows);
 
     // A "ficha" de cada anúncio sai da própria linha: o Google não tem miniatura para anúncio de pesquisa.
     const fichas = new Map<string, AdInfo>();
-    for (const r of porAnuncio.rows) {
+    for (const r of porAnuncio) {
       if (r.adId) fichas.set(r.adId, { name: r.adName, campaignId: r.campaignId, campaignName: r.campaignName, thumbnailUrl: null });
     }
     // O anúncio que trouxe lead mas não rodou neste período: a campanha vem do lead.
@@ -139,8 +164,8 @@ export async function loadGoogleAdsPage(
 
     const report = buildAdsReport({
       days: daysOf(current),
-      campaignDaily: porCampanhaDia.rows,
-      adTotals: porAnuncio.rows,
+      campaignDaily: porConta.flatMap((c) => c.campanhaDia.rows),
+      adTotals: porAnuncio,
       accountReach: 0,
       campaignReach: new Map(),
       adInfo: fichas,
@@ -149,13 +174,16 @@ export async function loadGoogleAdsPage(
       campaignId,
     });
     const breakdowns: AdsBreakdowns = {
-      platforms: buildPlatforms(porRede),
-      devices: buildPlatforms(porAparelho),
-      audience: buildGoogleAudience(porIdade, porGenero),
-      hours: buildAdHours(porHora),
+      platforms: buildPlatforms(porConta.flatMap((c) => c.rede)),
+      devices: buildPlatforms(porConta.flatMap((c) => c.aparelho)),
+      audience: buildGoogleAudience(
+        porConta.flatMap((c) => c.idade),
+        porConta.flatMap((c) => c.genero),
+      ),
+      hours: buildAdHours(porConta.flatMap((c) => c.hora)),
     };
-    const at = Math.min(porCampanhaDia.at, porAnuncio.at);
-    return { state: 'ok', connection, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
+    const at = Math.min(...porConta.flatMap((c) => [c.campanhaDia.at, c.anuncio.at]));
+    return { state: 'ok', connection, accountId: filtroConta, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
   } catch (e) {
     if (e instanceof GoogleAdsError) return { state: 'error', connection, kind: e.kind, message: e.message };
     console.error('[crm] aba google falhou', { tenantId, message: e instanceof Error ? e.name : 'erro desconhecido' });

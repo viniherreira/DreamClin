@@ -17,7 +17,7 @@ export function ReportFrame({
   period,
   defaultPeriod,
   params = {},
-  select,
+  selects = [],
   refresh,
   updatedAt,
   tabs,
@@ -32,8 +32,8 @@ export function ReportFrame({
   defaultPeriod: string;
   /** Outros filtros que estão valendo, para manter ao trocar o período. */
   params?: Record<string, string>;
-  /** Um filtro em lista (ex.: campanha). */
-  select?: { name: string; label: string; all: string; value: string; options: { id: string; name: string }[] };
+  /** Filtros em lista (ex.: conta e campanha). `resets`: os filtros que voltam para "todos" quando este muda. */
+  selects?: { name: string; label: string; all: string; value: string; options: { id: string; name: string }[]; resets?: string[] }[];
   /** Busca os números de novo (derruba o cache). */
   refresh?: () => Promise<{ ok: true } | { ok: false; message: string }>;
   /** "Atualizado às 14:32". */
@@ -100,24 +100,26 @@ export function ReportFrame({
               </button>
             ))}
           </div>
-          {select && select.options.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="sr-only sm:not-sr-only">{select.label}</span>
-              <select
-                value={select.value}
-                onChange={(e) => ir({ [select.name]: e.target.value })}
-                aria-label={select.label}
-                className="h-8 max-w-[14rem] rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <option value="">{select.all}</option>
-                {select.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {selects
+            .filter((sel) => sel.options.length > 0)
+            .map((sel) => (
+              <label key={sel.name} className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="sr-only sm:not-sr-only">{sel.label}</span>
+                <select
+                  value={sel.value}
+                  onChange={(e) => ir({ [sel.name]: e.target.value, ...Object.fromEntries((sel.resets ?? []).map((k) => [k, ''])) })}
+                  aria-label={sel.label}
+                  className="h-8 max-w-[14rem] rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  <option value="">{sel.all}</option>
+                  {sel.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
           {(updatedAt || refresh) && (
             <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               {updatedAt && <span className="font-mono text-[11px] tabular-nums">{updatedAt}</span>}

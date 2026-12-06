@@ -29,6 +29,7 @@ export default async function AnunciosPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const period = asReportPeriod(typeof sp.periodo === 'string' ? sp.periodo : undefined);
   const campanha = typeof sp.campanha === 'string' && /^\d{5,25}$/.test(sp.campanha) ? sp.campanha : null;
+  const conta = typeof sp.conta === 'string' && /^\d{5,25}$/.test(sp.conta) ? sp.conta : null;
 
   const tabs = adsTabs('meta', await googleAdsEnabled(ctx.tenantId));
   const frame = { title: 'Anúncios', basePath: '/crm/anuncios', periods: REPORT_PERIODS, period, defaultPeriod: DEFAULT_REPORT_PERIOD, tabs };
@@ -48,7 +49,7 @@ export default async function AnunciosPage({ searchParams }: { searchParams: Pro
   }
 
   const [data, origens, procedimentos] = await Promise.all([
-    loadAdsPage(ctx.tenantId, period, campanha),
+    loadAdsPage(ctx.tenantId, period, campanha, { accountId: conta }),
     adOrigins(ctx.tenantId),
     ctx.db.procedure.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
   ]);
@@ -80,7 +81,7 @@ export default async function AnunciosPage({ searchParams }: { searchParams: Pro
             </ul>
           </div>
           <AdsConnect
-            connection={{ state: data.connection.state, accountId: data.connection.accountId, accountName: data.connection.accountName, connectedAt: data.connection.connectedAt }}
+            connection={data.connection}
             login={adsLoginConfig()}
             metaEvents={readCrmPrefs(tenant?.settings).metaEvents}
             canManage={ctx.manager}
@@ -123,7 +124,8 @@ export default async function AnunciosPage({ searchParams }: { searchParams: Pro
       report={data.report}
       breakdowns={data.breakdowns}
       period={period}
-      accountName={data.connection.accountName}
+      accounts={data.connection.accounts}
+      accountId={data.accountId}
       range={data.range}
       fetchedAt={data.fetchedAt}
       extra={assuntos}
