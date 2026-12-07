@@ -357,7 +357,7 @@ export interface ChatThread {
   /** Quando fecha a janela de 24 h (ISO), se aberta. */
   windowEndsAt: string | null;
   /**
-   * Janela grátis do anúncio (72 h, `ad-window.ts`): aberta até `endsAt`, ou esperando a
+   * Janela grátis do anúncio (7 dias, `ad-window.ts`): aberta até `endsAt`, ou esperando a
    * primeira resposta da clínica até `replyBy`. Nulo: a conversa não veio de anúncio, ou já passou.
    */
   adWindow: { state: 'open'; endsAt: string } | { state: 'waiting'; replyBy: string } | null;

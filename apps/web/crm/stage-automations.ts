@@ -221,7 +221,7 @@ async function execute(
   if (parseConditions(automation.conditions).adWindow) {
     const conversa = await db.conversation.findFirst({ where: { leadId: lead.id }, orderBy: { lastMessageAt: 'desc' }, select: { id: true } });
     const janela = conversa ? await loadAdWindow(db, conversa.id) : null;
-    if (janela?.state !== 'open') return { status: 'SKIPPED', error: 'Fora da janela grátis do anúncio (72 horas).' };
+    if (janela?.state !== 'open') return { status: 'SKIPPED', error: 'Fora da janela grátis do anúncio (7 dias).' };
   }
 
   switch (automation.action) {

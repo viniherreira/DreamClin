@@ -202,7 +202,7 @@ describe.skipIf(!process.env.DATABASE_URL)('automações por etapa (banco)', asy
     const doAnuncio = await leadComConversa('Do Anúncio', '11 97777-0101', [{ direction: 'INBOUND', horasAtras: 50, ad: true }, { direction: 'OUTBOUND', horasAtras: 49 }]);
     const semAnuncio = await leadComConversa('Sem Anúncio', '11 97777-0102', [{ direction: 'INBOUND', horasAtras: 50 }, { direction: 'OUTBOUND', horasAtras: 49 }]);
     const semResposta = await leadComConversa('Sem Resposta', '11 97777-0103', [{ direction: 'INBOUND', horasAtras: 50, ad: true }]);
-    // 50 h depois do anúncio: as 24 h fecharam, a janela grátis (72 h da resposta) não.
+    // 50 h depois do anúncio: as 24 h fecharam, a janela grátis (7 dias da resposta) não.
     expect((await loadAdWindow(db, doAnuncio.conversationId))?.state).toBe('open');
     expect(await loadAdWindow(db, semAnuncio.conversationId)).toBeNull();
     expect(await loadAdWindow(db, semResposta.conversationId)).toBeNull();

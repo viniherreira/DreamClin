@@ -473,8 +473,8 @@ function falta(ms: number): string {
 }
 
 /**
- * Quem veio de anúncio: respondendo em 24 h, a Meta não cobra os modelos aprovados
- * por 72 h. Mostra quanto falta, ou até quando responder para a janela abrir.
+ * Quem veio de anúncio: respondendo em 24 h, a Meta não cobra as mensagens nem os
+ * modelos aprovados por até 7 dias. Mostra quanto falta, ou até quando responder para a janela abrir.
  */
 function AdWindowNote({ janela, fechada }: { janela: NonNullable<ChatThread['adWindow']>; fechada: boolean }) {
   const [agora, setAgora] = useState(() => Date.now());
@@ -489,13 +489,13 @@ function AdWindowNote({ janela, fechada }: { janela: NonNullable<ChatThread['adW
       <Megaphone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {janela.state === 'open' ? (
         <>
-          Veio de anúncio: modelos aprovados sem custo por mais <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong>
+          Veio de anúncio: mensagens e modelos aprovados sem custo por mais <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong>
           {fechada && <span className="basis-full">As 24 horas passaram, mas o modelo aprovado ainda sai grátis.</span>}
         </>
       ) : (
         <>
-          Veio de anúncio: responda em <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong> para ganhar 72 horas de modelos
-          sem custo
+          Veio de anúncio: responda em <strong className="font-semibold tabular-nums text-foreground">{falta(resta)}</strong> para ganhar até 7 dias de mensagens e
+          modelos sem custo
         </>
       )}
     </p>

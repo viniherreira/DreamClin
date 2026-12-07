@@ -28,7 +28,7 @@ export interface StageConditions {
   /** Só leads com alguma destas tags. */
   tagIds?: string[];
   /**
-   * Só roda dentro da janela grátis do anúncio (72 h, `ad-window.ts`). Conferido
+   * Só roda dentro da janela grátis do anúncio (7 dias, `ad-window.ts`). Conferido
    * na hora de rodar, não na de agendar: o follow-up de 48 h vale se a janela ainda estiver aberta.
    */
   adWindow?: boolean;
@@ -123,6 +123,6 @@ export function conditionChips(c: StageConditions, names: { tags: ReadonlyMap<st
   }
   if (c.sources) chips.push(`Origem: ${c.sources.map((s) => names.sources[s] ?? s).join(', ')}`);
   if (c.tagIds) chips.push(`Com a tag: ${c.tagIds.map((t) => names.tags.get(t) ?? '(apagada)').join(', ')}`);
-  if (c.adWindow) chips.push('Só na janela grátis do anúncio (72 h)');
+  if (c.adWindow) chips.push('Só na janela grátis do anúncio (7 dias)');
   return chips;
 }
