@@ -11,6 +11,7 @@ import {
   finishSignupAction,
 } from '../actions';
 import { EmbeddedSignup, ManualConnect, type MetaSignupConfig } from '@/components/whatsapp-official-connect';
+import { ServiceQuotaCard, type ServiceQuotaUsage } from './service-quota-card';
 
 type Result = { ok: true } | { ok: false; message: string };
 
@@ -44,12 +45,15 @@ export function WhatsAppChannel({
   templates,
   signup,
   agenda = true,
+  usage = null,
 }: {
   account: Account | null;
   templates: Template[];
   signup: MetaSignupConfig | null;
   /** A clínica tem a agenda (e os avisos de consulta saem pelo mesmo número). */
   agenda?: boolean;
+  /** Uso das mensagens de atendimento grátis do mês, vindo da Meta (null: não mostra). */
+  usage?: ServiceQuotaUsage | null;
 }) {
   const saem = agenda ? 'as conversas do CRM, o robô e os avisos da agenda' : 'as conversas do CRM, o robô e as transmissões';
   const router = useRouter();
@@ -119,6 +123,8 @@ export function WhatsAppChannel({
           </p>
         )}
       </section>
+
+      {oficial && usage && <ServiceQuotaCard usage={usage} agenda={agenda} />}
 
       {!oficial && (
         <section aria-labelledby="wa-oficial" className="rounded-xl border border-border bg-surface p-5">
