@@ -63,8 +63,9 @@ export async function mirrorAgendaToCrm(
 
 /**
  * O paciente escreveu nas últimas 24 horas? Então o aviso da agenda pode sair
- * como mensagem comum com botões: grátis e sem depender de cartão na Meta. Olha
- * a conversa do CRM e, sem ela, a última resposta do paciente na agenda.
+ * como mensagem comum com botões, que gasta das 1.000 grátis do mês em vez de
+ * pagar o modelo. Olha a conversa do CRM e, sem ela, a última resposta do
+ * paciente na agenda.
  */
 export async function patientWindowOpen(tenantId: string, phone: string, patientId: string, now = new Date()): Promise<boolean> {
   const [conversa, resposta] = await Promise.all([

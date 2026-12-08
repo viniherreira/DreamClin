@@ -112,6 +112,45 @@ describe('CloudApi', () => {
     expect(String((f.mock.calls[0] as unknown as [string])[0])).toContain('/W1/phone_numbers');
   });
 
+  it('uso da conta: pede por categoria, tipo e número, e devolve os pedaços limpos', async () => {
+    const f = vi.fn(async () =>
+      ok({
+        id: '9',
+        currency: 'BRL',
+        pricing_analytics: {
+          data: [
+            {
+              data_points: [
+                { start: 1, end: 2, pricing_category: 'SERVICE', pricing_type: 'FREE_CUSTOMER_SERVICE', phone_number: '5511987654321', volume: 742, cost: 0 },
+                { start: 1, end: 2, pricing_category: 'SERVICE', pricing_type: 'REGULAR', phone: '5511987654321', volume: 37, cost: 1.48 },
+                { start: 1, end: 2, pricing_category: 'MARKETING', pricing_type: 'REGULAR', volume: '12', cost: 'x' },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const api = new CloudApi({ token: 't', phoneNumberId: '1', wabaId: '9', fetchImpl: f as unknown as typeof fetch });
+    const r = await api.pricingAnalytics(1764558000.9, 1765200000);
+    const [url] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      'https://graph.facebook.com/v23.0/9?fields=currency,pricing_analytics.start(1764558000).end(1765200000).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,PHONE)',
+    );
+    expect(r.currency).toBe('BRL');
+    expect(r.points).toEqual([
+      { category: 'SERVICE', type: 'FREE_CUSTOMER_SERVICE', volume: 742, cost: 0, phone: '5511987654321' },
+      { category: 'SERVICE', type: 'REGULAR', volume: 37, cost: 1.48, phone: '5511987654321' },
+      { category: 'MARKETING', type: 'REGULAR', volume: 12, cost: 0, phone: null },
+    ]);
+  });
+
+  it('uso da conta: mês sem nada enviado vem vazio, e sem a conta não pede', async () => {
+    const f = vi.fn(async () => ok({ id: '9' }));
+    const api = new CloudApi({ token: 't', phoneNumberId: '1', wabaId: '9', fetchImpl: f as unknown as typeof fetch });
+    expect(await api.pricingAnalytics(1, 2)).toEqual({ currency: null, points: [] });
+    await expect(new CloudApi({ token: 't', phoneNumberId: '1', fetchImpl: f as unknown as typeof fetch }).pricingAnalytics(1, 2)).rejects.toThrow('wabaId');
+  });
+
   it('troca o código do cadastro pelo token', async () => {
     const f = vi.fn(async () => ok({ access_token: 'TOKEN' }));
     expect(await exchangeSignupCode({ appId: 'a', appSecret: 's', code: 'c', fetchImpl: f as unknown as typeof fetch })).toBe('TOKEN');

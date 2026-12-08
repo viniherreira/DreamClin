@@ -17,6 +17,19 @@ export interface CloudConfig {
   fetchImpl?: typeof fetch;
 }
 
+/** Um pedaço do uso da conta na Meta: quantas mensagens entregues e quanto custaram. */
+export interface PricingPoint {
+  /** SERVICE, MARKETING, UTILITY, AUTHENTICATION… */
+  category: string;
+  /** FREE_CUSTOMER_SERVICE (dentro das grátis), FREE_ENTRY_POINT (janela do anúncio) ou REGULAR (cobrada). */
+  type: string;
+  volume: number;
+  /** Na moeda da conta da clínica na Meta. */
+  cost: number;
+  /** O número que enviou, quando a Meta informa. */
+  phone: string | null;
+}
+
 export interface CloudButton {
   id: string;
   title: string;
@@ -288,6 +301,36 @@ export class CloudApi {
       `${this.cfg.wabaId}/phone_numbers?fields=id,display_phone_number,verified_name&limit=50`,
     );
     return (r.data ?? []).filter((n) => /^\d{5,25}$/.test(String(n.id)));
+  }
+
+  /**
+   * Mensagens entregues e custo aproximado da conta, por categoria e tipo de
+   * cobrança, somados no intervalo (`pricing_analytics`). É de onde sai o uso
+   * das mensagens de atendimento grátis do mês. `start` e `end` em segundos.
+   */
+  async pricingAnalytics(start: number, end: number): Promise<{ currency: string | null; points: PricingPoint[] }> {
+    if (!this.cfg.wabaId) throw new Error('wabaId necessário para ler o uso da conta');
+    const campos = `pricing_analytics.start(${Math.floor(start)}).end(${Math.floor(end)}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,PHONE)`;
+    const r = await this.call<{
+      currency?: string;
+      pricing_analytics?: { data?: { data_points?: Record<string, unknown>[] }[] };
+    }>(`${this.cfg.wabaId}?fields=currency,${campos}`);
+    const points: PricingPoint[] = [];
+    for (const grupo of r.pricing_analytics?.data ?? []) {
+      for (const p of grupo.data_points ?? []) {
+        const volume = Number(p.volume);
+        const cost = Number(p.cost);
+        const phone = p.phone_number ?? p.phone;
+        points.push({
+          category: String(p.pricing_category ?? '').toUpperCase(),
+          type: String(p.pricing_type ?? '').toUpperCase(),
+          volume: Number.isFinite(volume) && volume > 0 ? volume : 0,
+          cost: Number.isFinite(cost) && cost > 0 ? cost : 0,
+          phone: typeof phone === 'string' || typeof phone === 'number' ? String(phone) : null,
+        });
+      }
+    }
+    return { currency: typeof r.currency === 'string' && /^[A-Z]{3}$/.test(r.currency) ? r.currency : null, points };
   }
 
   /** Inscreve o app do DreamClin nos webhooks da conta da clínica. */

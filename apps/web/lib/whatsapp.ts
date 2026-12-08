@@ -459,8 +459,9 @@ async function prepareCloudAppointment(
         const api = cloudClient(account);
         const crm = await import('@/crm/agenda-mirror');
         // Paciente escreveu nas últimas 24 horas: sai como mensagem comum com os
-        // mesmos botões, que é grátis e não depende de cartão na Meta. Se a Meta
-        // disser que a janela fechou nesse meio-tempo, vai o modelo aprovado.
+        // mesmos botões, que gasta das 1.000 grátis do mês em vez de pagar o
+        // modelo (`crm/service-quota.ts`). Se a Meta disser que a janela fechou
+        // nesse meio-tempo, vai o modelo aprovado.
         let r: { id: string } | null = null;
         if (await crm.patientWindowOpen(m.tenantId, p.to, m.patientId).catch(() => false)) {
           r = await api
