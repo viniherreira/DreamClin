@@ -62,10 +62,12 @@ const DELAYS: { value: number; label: string }[] = [
   { value: 180, label: 'Depois de 3 horas' },
   { value: 720, label: 'Depois de 12 horas' },
   { value: 1440, label: 'Depois de 1 dia' },
-  // 2 dias e 2 dias e meio: cabem na janela grátis de 72 horas do anúncio (follow-up).
+  // Até 6 dias: cabem na janela grátis de 7 dias do anúncio (follow-up).
   { value: 2880, label: 'Depois de 2 dias' },
   { value: 3600, label: 'Depois de 2 dias e meio' },
   { value: 4320, label: 'Depois de 3 dias' },
+  { value: 7200, label: 'Depois de 5 dias' },
+  { value: 8640, label: 'Depois de 6 dias' },
   { value: 10080, label: 'Depois de 7 dias' },
 ];
 const delayLabel = (m: number) => DELAYS.find((d) => d.value === m)?.label ?? `Depois de ${m} minutos`;
@@ -547,10 +549,10 @@ function AutomationDialog({
                       <label className="flex items-start gap-2 text-sm">
                         <input type="checkbox" checked={adWindow} onChange={(e) => setAdWindow(e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" />
                         <span>
-                          Só dentro da janela grátis do anúncio (72 horas)
+                          Só dentro da janela grátis do anúncio (7 dias)
                           <span className="mt-0.5 block text-xs text-muted-foreground">
-                            Para quem chegou por anúncio do Facebook ou Instagram e foi respondido em até 24 horas: a Meta não cobra os modelos
-                            aprovados nas 72 horas seguintes. Fora desse prazo, esta automação não roda.
+                            Para quem chegou por anúncio do Facebook ou Instagram e foi respondido em até 24 horas: a Meta não cobra as mensagens
+                            nem os modelos aprovados nos 7 dias seguintes. Fora desse prazo, esta automação não roda.
                           </span>
                         </span>
                       </label>

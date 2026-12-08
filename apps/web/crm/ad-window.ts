@@ -3,8 +3,8 @@ import { Prisma, type TenantPrismaClient } from '@clinicaiq/db';
 /**
  * A janela grátis dos anúncios Click-to-WhatsApp (regra da Meta): a pessoa
  * chega por um anúncio, a clínica responde em até 24 horas e, a partir dessa
- * resposta, os modelos aprovados saem sem custo por 72 horas. É o tempo do
- * follow-up de quem veio de anúncio.
+ * resposta, as mensagens e os modelos aprovados saem sem custo por até 7 dias
+ * (eram 72 horas até 28/09/2026). É o tempo do follow-up de quem veio de anúncio.
  *
  * O texto livre continua valendo só nas 24 horas desde a última mensagem da
  * pessoa (`windowOpen`, em `cloud.ts`); aqui é só a janela sem cobrança.
@@ -12,7 +12,7 @@ import { Prisma, type TenantPrismaClient } from '@clinicaiq/db';
  */
 
 export const AD_REPLY_MS = 24 * 60 * 60 * 1000;
-export const AD_WINDOW_MS = 72 * 60 * 60 * 1000;
+export const AD_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface AdWindowMessage {
   direction: 'INBOUND' | 'OUTBOUND';
@@ -47,7 +47,7 @@ export function adWindow(messages: readonly AdWindowMessage[], now: Date = new D
 
 /** A janela de uma conversa, lida do banco: a última chegada por anúncio e a primeira resposta depois dela. */
 export async function loadAdWindow(db: TenantPrismaClient, conversationId: string, now: Date = new Date()): Promise<AdWindow> {
-  // Anúncio mais antigo que 24 h + 72 h já não tem janela.
+  // Anúncio mais antigo que 24 h + 7 dias já não tem janela.
   const desde = new Date(now.getTime() - AD_REPLY_MS - AD_WINDOW_MS);
   const chegada = await db.chatMessage.findFirst({
     where: { conversationId, direction: 'INBOUND', at: { gte: desde }, ad: { not: Prisma.DbNull } },
