@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Loader2, MessageCircle, PanelRight, Search, WifiOff, X } from 'lucide-react';
@@ -15,6 +15,7 @@ import { ThreadSide, type LeadSideBasics } from './lead-side';
 import { StageChip } from '@/components/crm-stage-chip';
 import { ResizeHandle, usePanelWidth } from '@/components/crm-resize';
 import { INBOX_MAX, INBOX_PAGE } from '@/crm/inbox-limits';
+import { singleFlight } from '@/crm/single-flight';
 
 const TABS: { key: InboxTab; label: string }[] = [
   { key: 'all', label: 'Todas' },
@@ -25,6 +26,8 @@ const TABS: { key: InboxTab; label: string }[] = [
 
 /** De quanto em quanto tempo a tela pergunta se chegou algo, enquanto visível. */
 const POLL_MS = 4_000;
+/** Leitura que não volta nesse tempo é dada como perdida: a próxima não espera mais por ela. */
+const LOST_MS = 15_000;
 
 export function Inbox({
   initial,
@@ -68,51 +71,39 @@ export function Inbox({
   const [lido, setLido] = useState(INBOX_PAGE);
   const lista = usePanelWidth('conversas-lista', 330, 260, 520);
   const lado = usePanelWidth('conversas-lead', 350, 290, 560);
-  const emVoo = useRef(false);
-  // Pediram de novo enquanto uma leitura estava no caminho: lê de novo ao terminar.
-  const deNovo = useRef(false);
   const estado = useRef({ tab, q, selectedId, tagId, limite });
   estado.current = { tab, q, selectedId, tagId, limite };
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  // A leitura mais nova que saiu: uma dada como perdida que volte depois não pisa nela.
+  const vez = useRef(0);
 
-  const refresh = useCallback(async () => {
-    if (emVoo.current) {
-      deNovo.current = true;
+  const ler = useCallback(async () => {
+    const minha = ++vez.current;
+    const pedido = { ...estado.current };
+    const r = await refreshInboxAction({ ...pedido, take: pedido.limite });
+    // Se a pessoa trocou de aba, de conversa ou rolou a lista no meio, esta resposta já é velha.
+    const agora = estado.current;
+    if (
+      !r.ok ||
+      minha !== vez.current ||
+      pedido.tab !== agora.tab ||
+      pedido.q !== agora.q ||
+      pedido.selectedId !== agora.selectedId ||
+      pedido.tagId !== agora.tagId ||
+      pedido.limite !== agora.limite
+    )
       return;
-    }
-    emVoo.current = true;
-    try {
-      const pedido = { ...estado.current };
-      const r = await refreshInboxAction({ ...pedido, take: pedido.limite });
-      // Se a pessoa trocou de aba, de conversa ou rolou a lista no meio, esta resposta já é velha.
-      const agora = estado.current;
-      if (
-        !r.ok ||
-        pedido.tab !== agora.tab ||
-        pedido.q !== agora.q ||
-        pedido.selectedId !== agora.selectedId ||
-        pedido.tagId !== agora.tagId ||
-        pedido.limite !== agora.limite
-      )
-        return;
-      const novas = novasRecebidas(snapRef.current, r.snapshot);
-      if (novas) setAviso(novas);
-      // O número do menu acompanha sem recarregar a página: um router.refresh()
-      // aqui cancelava a navegação em andamento numa clínica movimentada.
-      if (r.snapshot.counts.unread !== snapRef.current.counts.unread) announceUnread(r.snapshot.counts.unread);
-      setSnap(r.snapshot);
-      setLido(pedido.limite);
-    } finally {
-      emVoo.current = false;
-      if (deNovo.current) {
-        deNovo.current = false;
-        void refreshRef.current();
-      }
-    }
+    const novas = novasRecebidas(snapRef.current, r.snapshot);
+    if (novas) setAviso(novas);
+    // O número do menu acompanha sem recarregar a página: um router.refresh()
+    // aqui cancelava a navegação em andamento numa clínica movimentada.
+    if (r.snapshot.counts.unread !== snapRef.current.counts.unread) announceUnread(r.snapshot.counts.unread);
+    setSnap(r.snapshot);
+    setLido(pedido.limite);
   }, []);
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  // Uma leitura por vez; a que não voltar em LOST_MS não segura as próximas.
+  const refresh = useMemo(() => singleFlight(ler, LOST_MS), [ler]);
 
   // Filtros e conversa aberta moram na URL (sem recarregar a página).
   useEffect(() => {
@@ -132,7 +123,12 @@ export function Inbox({
       primeira.current = false;
       return;
     }
-    void refresh();
+    // Um instante depois, não na mesma hora: a troca de endereço acima entra na
+    // fila do Next como uma navegação e passa na frente da ação que estiver no
+    // caminho (um envio, por exemplo). Um pedido feito no mesmo instante ficava
+    // pendurado nessa ação descartada e nunca saía: "Carregando conversa…" para sempre.
+    const t = setTimeout(() => void refresh(), 0);
+    return () => clearTimeout(t);
   }, [tab, q, selectedId, tagId, limite, refresh]);
 
   useEffect(() => {
