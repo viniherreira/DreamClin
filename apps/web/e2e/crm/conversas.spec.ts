@@ -63,6 +63,47 @@ test('responder pela tela Conversas e ver na ficha do lead', async ({ page }) =>
   await expect(page.getByText(resposta)).toBeVisible();
 });
 
+test('trocar de conversa com um envio ainda no caminho não fica em "Carregando conversa…"', async ({ page }) => {
+  test.setTimeout(240_000);
+  const primeiro = await createLeadViaModal(page);
+  await incomingMessage(primeiro.phone, 'Primeiro no Zap', 'Vocês atendem sábado?');
+  const segundo = await createLeadViaModal(page);
+  await incomingMessage(segundo.phone, 'Segundo no Zap', 'Qual o valor da limpeza?');
+
+  // Internet lenta: o envio da resposta fica parado no caminho até o teste soltar.
+  // O resto (a leitura da tela, o painel do lead) passa direto.
+  const resposta = `Atendemos, sim ${Date.now()}`;
+  let soltar = () => {};
+  const solto = new Promise<void>((r) => (soltar = r));
+  let parou = () => {};
+  const parado = new Promise<void>((r) => (parou = r));
+  await page.route('**/crm/conversas**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST' && (req.postData() ?? '').includes(resposta)) {
+      parou();
+      await solto;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/crm/conversas');
+  await page.waitForLoadState('networkidle');
+  const lista = page.getByRole('list', { name: 'Lista de conversas' });
+  await lista.getByRole('button', { name: new RegExp(primeiro.name) }).click();
+  const conversa = page.getByRole('region', { name: `Conversa com ${primeiro.name}` });
+  await expect(conversa.getByText('Vocês atendem sábado?')).toBeVisible();
+
+  await conversa.getByRole('combobox', { name: 'Mensagem' }).fill(resposta);
+  await page.keyboard.press('Enter');
+  await parado;
+  // Com o envio ainda no caminho, a pessoa já clica na próxima conversa.
+  await lista.getByRole('button', { name: new RegExp(segundo.name) }).click();
+  await expect(page.getByRole('region', { name: `Conversa com ${segundo.name}` }).getByText('Qual o valor da limpeza?')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Carregando conversa…')).toHaveCount(0);
+
+  soltar();
+});
+
 /** Uma foto de verdade (PNG 24×16, azul), feita na hora: o navegador precisa conseguir desenhar. */
 function png(): Buffer {
   const crc = (buf: Buffer) => {
