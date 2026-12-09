@@ -1,5 +1,6 @@
 import { productOf, productPriceCents, type PlanPrices, type Product, type Tier } from './products';
 import { NO_SUBSCRIPTION, resolveAccess, type SubscriptionStatus } from './subscription';
+import { planForTerm, termOf } from './terms';
 
 /**
  * Os números do painel do DreamClin (`/admin`), calculados sem banco.
@@ -55,6 +56,8 @@ export interface SubscriptionRow {
   clinicEnabled: boolean;
   crmEnabled: boolean;
   billedValueCents: number | null;
+  /** Prazo do plano, em meses. O valor mandado ao Asaas é o do período inteiro. */
+  termMonths: number;
   plan: PlanPrices & { name: string };
 }
 
@@ -103,12 +106,15 @@ export function situacaoOf(sub: SubscriptionRow | null, now: Date): { situacao: 
 }
 
 /**
- * O valor que vai para o Asaas quando já foi calculado (plano + usuários do
- * CRM); senão, o preço de tabela do produto. Estimativa: um desconto combinado
- * direto no Asaas não aparece aqui.
+ * Quanto a clínica rende por mês: o valor do período que vai para o Asaas
+ * (plano + usuários do CRM) dividido pelos meses do prazo; sem ele, o preço de
+ * tabela do produto naquele prazo. Estimativa: um desconto combinado direto no
+ * Asaas não aparece aqui.
  */
 export function monthlyCentsOf(sub: SubscriptionRow): number {
-  return sub.billedValueCents ?? productPriceCents(sub.plan, productOf(sub));
+  const months = termOf(sub.termMonths).months;
+  if (sub.billedValueCents !== null) return Math.round(sub.billedValueCents / months);
+  return productPriceCents(planForTerm(sub.plan, months), productOf(sub));
 }
 
 export function viewClinic(row: ClinicRow, now: Date): ClinicView {

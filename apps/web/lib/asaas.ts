@@ -5,6 +5,7 @@
  * must never reach a Client Component or a bundle.
  */
 import 'server-only';
+import type { AsaasCycle } from './terms';
 
 const SANDBOX = 'https://api-sandbox.asaas.com/v3';
 const PRODUCTION = 'https://api.asaas.com/v3';
@@ -161,6 +162,10 @@ export async function createSubscription(input: {
   priceCents: number;
   planName: string;
   billingType: BillingMethod;
+  /** De quanto em quanto tempo o Asaas cobra: o prazo do plano (3, 6 ou 12 meses). */
+  cycle: AsaasCycle;
+  /** Texto da fatura. Padrão: só o plano. */
+  description?: string;
   /** First due date. Defaults to today so a trial ending today bills today. */
   firstDueDate?: Date;
 }): Promise<AsaasSubscription> {
@@ -172,8 +177,8 @@ export async function createSubscription(input: {
       billingType: input.billingType,
       value: input.priceCents / 100,
       nextDueDate: due.toISOString().slice(0, 10),
-      cycle: 'MONTHLY',
-      description: `DreamClin: plano ${input.planName}`,
+      cycle: input.cycle,
+      description: input.description ?? `DreamClin: plano ${input.planName}`,
       externalReference: input.tenantId,
     }),
   });
@@ -189,12 +194,15 @@ export async function updateSubscriptionValue(
   planName: string,
   /** Texto da fatura. Padrão: só o plano; com o CRM, "plano X + CRM (n usuários)". */
   description: string = `DreamClin: plano ${planName}`,
+  /** O prazo novo, quando a clínica troca de prazo. Vale da próxima cobrança em diante. */
+  cycle?: AsaasCycle,
 ): Promise<void> {
   await request(`/subscriptions/${subscriptionId}`, {
     method: 'PUT',
     body: JSON.stringify({
       value: priceCents / 100,
       description,
+      ...(cycle ? { cycle } : {}),
       // Keeps the already-issued invoice in step with the new plan instead of
       // leaving the clinic with a charge for what it no longer has.
       updatePendingPayments: true,
@@ -216,6 +224,31 @@ export interface AsaasPayment {
   subscription?: string;
   /** Verdadeiro quando a cobrança foi removida. */
   deleted?: boolean;
+}
+
+/**
+ * Cobrança avulsa, fora da assinatura: a diferença de uma mudança no meio de um
+ * período já pago. Sai sem forma de pagamento fixa, para a clínica escolher PIX,
+ * boleto ou cartão na própria fatura.
+ */
+export async function createPayment(input: {
+  customerId: string;
+  tenantId: string;
+  valueCents: number;
+  dueDate: Date;
+  description: string;
+}): Promise<AsaasPayment> {
+  return request<AsaasPayment>('/payments', {
+    method: 'POST',
+    body: JSON.stringify({
+      customer: input.customerId,
+      billingType: 'UNDEFINED',
+      value: input.valueCents / 100,
+      dueDate: input.dueDate.toISOString().slice(0, 10),
+      description: input.description,
+      externalReference: input.tenantId,
+    }),
+  });
 }
 
 export async function listPayments(subscriptionId: string): Promise<AsaasPayment[]> {

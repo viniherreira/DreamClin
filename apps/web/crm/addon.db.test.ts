@@ -57,8 +57,8 @@ describe.skipIf(!process.env.DATABASE_URL)('CRM adicional (banco)', async () => 
     expect((await prisma.user.findUnique({ where: { id: dono.id } }))?.crmSeat).toBe(true);
   });
 
-  it('no teste, o Asaas recebe só o valor do plano', async () => {
-    expect(await syncBillingValue(tenant.id, asaas)).toEqual({ sent: true, valueCents: 23_900 });
+  it('no teste, o Asaas recebe só o valor do plano, pelos 3 meses do prazo', async () => {
+    expect(await syncBillingValue(tenant.id, asaas)).toEqual({ sent: true, valueCents: 71_700 });
     expect(await syncBillingValue(tenant.id, asaas)).toEqual({ sent: false, reason: 'unchanged' });
   });
 
@@ -70,8 +70,8 @@ describe.skipIf(!process.env.DATABASE_URL)('CRM adicional (banco)', async () => 
 
   it('acabou o teste: Profissional com CRM (2 dos 3 usuários incluídos), com a descrição na fatura', async () => {
     const depois = new Date(Date.now() + 15 * 86_400_000);
-    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 35_900 });
-    expect(enviados.at(-1)?.description).toBe('DreamClin: plano Profissional + CRM (2 usuários)');
+    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 107_700 });
+    expect(enviados.at(-1)?.description).toBe('DreamClin: plano Profissional + CRM (2 usuários), 3 meses');
     expect((await loadCrmAddon(tenant.id, depois)).status).toBe('paid');
   });
 
@@ -83,9 +83,22 @@ describe.skipIf(!process.env.DATABASE_URL)('CRM adicional (banco)', async () => 
   it('desligar tira o CRM da cobrança; religar não dá teste de novo', async () => {
     const depois = new Date(Date.now() + 15 * 86_400_000);
     await turnOffCrm(tenant.id, dono.id);
-    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 23_900 });
+    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 71_700 });
     expect(await turnOnCrm(tenant.id, dono.id, depois)).toEqual({ ok: true, mode: 'paid' });
-    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 35_900 });
+    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 107_700 });
+  });
+
+  it('no plano de 12 meses, cobra o ano inteiro com 15% de desconto por mês', async () => {
+    const depois = new Date(Date.now() + 15 * 86_400_000);
+    await prisma.subscription.update({ where: { id: sub.id }, data: { termMonths: 12 } });
+    // Profissional R$ 239 vira R$ 203 e o pacote do CRM R$ 120 vira R$ 102: R$ 305 por mês, vezes 12.
+    expect(await syncBillingValue(tenant.id, asaas, depois)).toEqual({ sent: true, valueCents: 366_000 });
+    expect(enviados.at(-1)?.description).toBe('DreamClin: plano Profissional + CRM (1 usuário), 12 meses');
+    const addon = await loadCrmAddon(tenant.id, depois);
+    expect(addon.termMonths).toBe(12);
+    expect(addon.planPriceCents).toBe(20_300);
+    expect(addon.crmMonthlyCents).toBe(10_200);
+    await prisma.subscription.update({ where: { id: sub.id }, data: { termMonths: 3 } });
   });
 
   it('cortesia: CRM incluído, nada vai ao Asaas', async () => {

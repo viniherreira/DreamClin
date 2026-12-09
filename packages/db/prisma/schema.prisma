@@ -1567,6 +1567,16 @@ model Subscription {
   /// Por que foi concedida — para quem ler a tabela daqui a um ano.
   complimentaryNote String?
 
+  /// Prazo do plano, em meses: 3, 6 ou 12 (apps/web/lib/terms.ts). Não existe
+  /// plano mensal; a clínica paga o período inteiro de uma vez e o desconto do
+  /// prazo sai do código, não daqui.
+  termMonths Int @default(3)
+  /// Valor por mês (já com o desconto do prazo) que o período em curso deixou
+  /// pago. Nulo enquanto nenhum período foi pago. Quando a clínica sobe de plano
+  /// ou põe mais gente no CRM no meio do período, a diferença para este valor é
+  /// cobrada à parte, proporcional ao que falta (apps/web/lib/plan-change.ts).
+  paidMonthlyCents Int?
+
   /// Identificadores no Asaas. Nulos enquanto a cobrança for manual.
   asaasCustomerId     String?
   asaasSubscriptionId String?
@@ -1610,6 +1620,16 @@ model Charge {
   invoiceUrl    String?
   bankSlipUrl   String?
   pixPayload    String?
+
+  /// PERIOD: a cobrança do período (3, 6 ou 12 meses), que renova a assinatura.
+  /// DIFFERENCE: cobrança avulsa da diferença de uma mudança no meio do período.
+  kind      String    @default("PERIOD")
+  /// O que a cobrança de diferença libera quando for paga (plano, usuário a mais
+  /// no CRM ou só a cobertura do valor novo). Formato em apps/web/lib/plan-change.ts.
+  change    Json?
+  /// Quando a mudança foi aplicada. Garante que um pagamento avisado duas vezes
+  /// não aplique duas vezes.
+  appliedAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

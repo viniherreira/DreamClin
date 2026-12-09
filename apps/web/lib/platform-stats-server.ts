@@ -85,6 +85,7 @@ export async function loadPlatformOverview(
               clinicEnabled: true,
               crmEnabled: true,
               billedValueCents: true,
+              termMonths: true,
               plan: {
                 select: {
                   name: true,

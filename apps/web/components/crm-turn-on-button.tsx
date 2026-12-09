@@ -20,7 +20,9 @@ export function CrmTurnOnButton({ label, goTo = '/crm', className = 'btn-primary
           start(async () => {
             const r = await turnOnCrmAction();
             setAviso({ ok: r.ok, text: r.message ?? '' });
-            if (r.ok && goTo) router.push(goTo);
+            // Com diferença a pagar, o CRM ainda não ligou: leva para a cobrança.
+            if (r.ok && r.pending) router.push('/configuracoes#plano');
+            else if (r.ok && goTo) router.push(goTo);
             else router.refresh();
           })
         }

@@ -2599,3 +2599,49 @@
     transform: none;
   }
 }
+
+/* Prazo do plano: a segunda chave da vitrine, menor que a do produto. */
+.lp .term-box {
+  margin-bottom: var(--space-2xl);
+}
+.lp .term-box legend {
+  float: left;
+  margin: 12px 14px 0 0;
+  font: 600 15px/1 var(--text);
+  color: var(--on-night);
+}
+.lp .pick.term {
+  margin-bottom: 0;
+}
+.lp .pick.term span {
+  padding: 10px 18px;
+  font-size: 15px;
+}
+.lp .pick.term em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--mint);
+}
+.lp .pick.term input:checked + span em {
+  color: var(--navy);
+}
+.lp .plan .per {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--on-night);
+}
+@media (max-width: 700px) {
+  .lp .term-box legend {
+    float: none;
+    display: block;
+    margin: 0 0 10px;
+  }
+  .lp .pick.term span {
+    padding: 10px 4px;
+  }
+  .lp .pick.term em {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+  }
+}

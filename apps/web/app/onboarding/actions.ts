@@ -6,8 +6,10 @@ import { relinkByVerifiedEmail } from '@/lib/clerk-relink';
 import { INVITE_VALID_DAYS } from '@/lib/team';
 import { NEW_CLINIC_PRIVACY } from '@/lib/privacy-settings';
 import { syncBillingValue } from '@/crm/addon';
+import { extraSeatCovered } from '@/lib/plan-change';
 import { trialEndFrom } from '@/lib/subscription';
 import { DEFAULT_CHOICE, modulesOf, parseProduct, parseTier, productAvailable } from '@/lib/products';
+import { MIN_TERM, parseTerm } from '@/lib/terms';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
@@ -110,8 +112,10 @@ async function acceptPendingInvite(
 
   // O CRM é da equipe toda: quem entra numa clínica com o CRM ligado já entra
   // nele também (a tela de Equipe desliga, se a clínica não quiser pagar a mais).
+  // No meio de um período já pago, só quando cabe no que foi pago: passar disso
+  // tem diferença a pagar, e quem decide é quem cuida da equipe, na tela de Equipe.
   const crm = await prisma.subscription.findUnique({ where: { tenantId: convite.tenantId }, select: { crmEnabled: true } });
-  const crmSeat = Boolean(crm?.crmEnabled);
+  const crmSeat = Boolean(crm?.crmEnabled) && (await extraSeatCovered(convite.tenantId));
 
   await prisma.$transaction([
     anterior
@@ -155,7 +159,7 @@ async function acceptPendingInvite(
   await clerk.users.updateUserMetadata(clerkUserId, {
     publicMetadata: { tenantId: convite.tenantId, onboardingComplete: true },
   });
-  // Mais uma pessoa no CRM pode mudar a mensalidade (usuários além dos incluídos).
+  // Mais uma pessoa no CRM pode mudar o valor do plano (usuários além dos incluídos).
   if (crmSeat) {
     await syncBillingValue(convite.tenantId).catch((error) =>
       console.error('[onboarding] valor da assinatura não sincronizado', convite.tenantId, error instanceof Error ? error.message : error),
@@ -330,6 +334,9 @@ export async function completeOnboarding(
     data: {
       tenantId: tenant.id,
       tier,
+      // O prazo visto na vitrine, se veio de lá; a clínica confirma (ou troca)
+      // na hora de assinar. Ninguém é cobrado por isto.
+      termMonths: parseTerm(formData.get('term')) ?? MIN_TERM,
       status: 'TRIALING',
       trialEndsAt,
       currentPeriodEnd: trialEndsAt,

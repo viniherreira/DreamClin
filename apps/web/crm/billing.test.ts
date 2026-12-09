@@ -103,5 +103,8 @@ describe('subscriptionDescription', () => {
     expect(subscriptionDescription('Profissional', 'paid', 2)).toBe('DreamClin: plano Profissional + CRM (2 usuários)');
     expect(subscriptionDescription('Essencial', 'paid', 1)).toBe('DreamClin: plano Essencial + CRM (1 usuário)');
     expect(subscriptionDescription('Clínica', 'trial', 3)).toBe('DreamClin: plano Clínica');
+    // Com o prazo, a fatura diz por quantos meses a cobrança vale.
+    expect(subscriptionDescription('Essencial', 'paid', 1, false, 12)).toBe('DreamClin: plano Essencial + CRM (1 usuário), 12 meses');
+    expect(subscriptionDescription('Profissional', 'paid', 2, true, 6)).toBe('DreamClin: CRM Profissional (2 usuários), 6 meses');
   });
 });

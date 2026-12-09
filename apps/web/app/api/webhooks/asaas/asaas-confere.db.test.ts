@@ -62,6 +62,7 @@ describe.skipIf(!process.env.DATABASE_URL)('webhook do Asaas (banco)', async () 
   afterEach(() => vi.unstubAllEnvs());
   afterAll(async () => {
     await prisma.charge.deleteMany({ where: { tenantId: tenant.id } });
+    await prisma.auditLog.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.subscription.deleteMany({ where: { tenantId: tenant.id } });
     await prisma.tenant.delete({ where: { id: tenant.id } });
   });
@@ -89,5 +90,61 @@ describe.skipIf(!process.env.DATABASE_URL)('webhook do Asaas (banco)', async () 
     noAsaas = { status: 'RECEIVED', value: 139 };
     await avisoDePago();
     expect(await situacao()).toEqual({ assinatura: 'ACTIVE', cobranca: 'PAID' });
+    // O período pago guarda o valor por mês que deixou coberto (R$ 139 por 3 meses).
+    expect((await prisma.subscription.findUnique({ where: { id: assinatura.id } }))!.paidMonthlyCents).toBe(4633);
+  });
+
+  describe('cobrança avulsa da diferença', () => {
+    const aviso = (id: string) =>
+      POST(
+        new Request('http://localhost/api/webhooks/asaas', {
+          method: 'POST',
+          headers: { 'asaas-access-token': 'token-do-webhook', 'content-type': 'application/json' },
+          body: JSON.stringify({ event: 'PAYMENT_RECEIVED', payment: { id } }),
+        }),
+      );
+    const nova = () =>
+      prisma.charge.create({
+        data: {
+          tenantId: tenant.id,
+          subscriptionId: assinatura.id,
+          asaasChargeId: `pay_dif_${suffix}_${Math.random().toString(36).slice(2, 8)}`,
+          amountCents: 5000,
+          status: 'PENDING',
+          dueDate: new Date('2026-10-13'),
+          kind: 'DIFFERENCE',
+          change: { type: 'coverage', monthlyCents: 9000, label: 'CRM, depois do teste grátis' },
+        },
+      });
+
+    it('paga, libera a mudança e não mexe no período nem no status da assinatura', async () => {
+      const dif = await nova();
+      const antes = (await prisma.subscription.findUnique({ where: { id: assinatura.id } }))!;
+      noAsaas = { status: 'RECEIVED', value: 50 };
+      expect((await aviso(dif.asaasChargeId!)).status).toBe(200);
+      const depois = (await prisma.subscription.findUnique({ where: { id: assinatura.id } }))!;
+      expect(depois.paidMonthlyCents).toBe(9000);
+      expect(depois.status).toBe('PAST_DUE');
+      expect(depois.currentPeriodEnd).toEqual(antes.currentPeriodEnd);
+      const paga = (await prisma.charge.findUnique({ where: { id: dif.id } }))!;
+      expect(paga.status).toBe('PAID');
+      expect(paga.appliedAt).not.toBeNull();
+    });
+
+    it('paga a menos, não libera', async () => {
+      const dif = await nova();
+      noAsaas = { status: 'RECEIVED', value: 1 };
+      await aviso(dif.asaasChargeId!);
+      expect((await prisma.charge.findUnique({ where: { id: dif.id } }))!.appliedAt).toBeNull();
+    });
+
+    it('vencida, não deixa a clínica inadimplente', async () => {
+      const dif = await nova();
+      await prisma.subscription.update({ where: { id: assinatura.id }, data: { status: 'ACTIVE' } });
+      noAsaas = { status: 'OVERDUE', value: 50 };
+      await aviso(dif.asaasChargeId!);
+      expect((await prisma.subscription.findUnique({ where: { id: assinatura.id } }))!.status).toBe('ACTIVE');
+      expect((await prisma.charge.findUnique({ where: { id: dif.id } }))!.status).toBe('OVERDUE');
+    });
   });
 });

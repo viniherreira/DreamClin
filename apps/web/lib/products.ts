@@ -100,8 +100,9 @@ export const tierSlug = (t: Tier) => t.toLowerCase();
 /** O que o site manda para o cadastro quando a pessoa escolhe um plano. */
 export const DEFAULT_CHOICE: { product: Product; tier: Tier } = { product: 'COMPLETO', tier: 'PROFISSIONAL' };
 
-export function signUpHref(product: Product, tier: Tier): string {
-  return `/sign-up?plano=${productSlug(product)}&tamanho=${tierSlug(tier)}`;
+/** `months` é o prazo que estava na vitrine (3, 6 ou 12): segue com a pessoa até a tela de Plano. */
+export function signUpHref(product: Product, tier: Tier, months?: number): string {
+  return `/sign-up?plano=${productSlug(product)}&tamanho=${tierSlug(tier)}${months ? `&prazo=${months}` : ''}`;
 }
 
 const brl0 = (cents: number) =>

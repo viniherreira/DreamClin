@@ -53,8 +53,9 @@ export async function CrmAddonCard() {
           <p className="mt-2 text-sm">{situacao}</p>
           {a.status === 'paid' && a.planName && (
             <p className="mt-1 text-sm text-muted-foreground">
-              Total do mês: plano {a.planName} {formatCents(a.planPriceCents)} + CRM {formatCents(a.crmMonthlyCents)} ={' '}
-              <span className="font-medium text-foreground">{formatCents(a.planPriceCents + a.crmMonthlyCents)}</span>
+              Total por mês: plano {a.planName} {formatCents(a.planPriceCents)} + CRM {formatCents(a.crmMonthlyCents)} ={' '}
+              <span className="font-medium text-foreground">{formatCents(a.planPriceCents + a.crmMonthlyCents)}</span>, cobrado a
+              cada {a.termMonths} meses ({formatCents((a.planPriceCents + a.crmMonthlyCents) * a.termMonths)}).
             </p>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-2">

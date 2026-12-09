@@ -5,6 +5,7 @@ import { prisma } from '@clinicaiq/db';
 import { requirePlatformAdmin } from '@/lib/platform-admin-server';
 import { monthlyCentsOf, situacaoOf } from '@/lib/platform-stats';
 import { PRODUCT_INFO, productOf } from '@/lib/products';
+import { termLabel } from '@/lib/terms';
 import { Badge, brl, Card, dataBR, haQuanto, Section, TH, TIER_LABEL } from '../../_ui';
 import { AdminActions } from './admin-actions';
 
@@ -94,6 +95,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
           crmEnabled: true,
           crmTrialEndsAt: true,
           billedValueCents: true,
+          termMonths: true,
           plan: {
             select: {
               name: true,
@@ -209,7 +211,9 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
                 <dl className="space-y-3 text-sm">
                   <Campo rotulo="Plano">
                     {produto ? PRODUCT_INFO[produto].name : '—'} · {TIER_LABEL[sub.tier]}
-                    {situacao !== 'cortesia' && <span className="tabular-nums"> · {brl(monthlyCentsOf(sub))}/mês</span>}
+                    {situacao !== 'cortesia' && (
+                      <span className="tabular-nums"> · {brl(monthlyCentsOf(sub))}/mês · plano de {termLabel(sub.termMonths)}</span>
+                    )}
                   </Campo>
                   {situacao === 'teste' && sub.trialEndsAt && (
                     <Campo rotulo="Teste termina">
