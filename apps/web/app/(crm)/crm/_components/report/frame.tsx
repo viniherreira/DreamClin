@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { RefreshCw } from 'lucide-react';
+import { Printer, RefreshCw } from 'lucide-react';
 
 /**
  * O topo das telas de números: título, período e filtros numa linha só, acima
@@ -21,6 +21,7 @@ export function ReportFrame({
   refresh,
   updatedAt,
   tabs,
+  printable = false,
   children,
 }: {
   title: string;
@@ -38,6 +39,8 @@ export function ReportFrame({
   refresh?: () => Promise<{ ok: true } | { ok: false; message: string }>;
   /** "Atualizado às 14:32". */
   updatedAt?: string;
+  /** Mostra o botão Imprimir (a folha sai no tema claro, sem os filtros). */
+  printable?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -53,6 +56,35 @@ export function ReportFrame({
     start(() => router.push(s ? `${basePath}?${s}` : basePath, { scroll: false }));
   };
 
+  // Na folha, sempre o tema claro: o escuro gasta tinta e some no papel.
+  useEffect(() => {
+    if (!printable) return;
+    const c = document.documentElement.classList;
+    let antes: string[] | null = null;
+    const claro = () => {
+      if (!c.contains('dark')) return;
+      antes = ['dark', 'crm-navy', 'crm-light'].filter((k) => c.contains(k));
+      c.remove('dark', 'crm-navy');
+      c.add('crm-light');
+    };
+    const volta = () => {
+      if (!antes) return;
+      c.remove('crm-light');
+      c.add(...antes);
+      antes = null;
+    };
+    window.addEventListener('beforeprint', claro);
+    window.addEventListener('afterprint', volta);
+    return () => {
+      window.removeEventListener('beforeprint', claro);
+      window.removeEventListener('afterprint', volta);
+      volta();
+    };
+  }, [printable]);
+
+  const periodo = periods.find((p) => p.key === period)?.label;
+  const aba = tabs?.find((t) => t.active)?.label;
+
   const atualizar = () =>
     start(async () => {
       setErro('');
@@ -63,7 +95,7 @@ export function ReportFrame({
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="border-b border-border bg-surface px-4 py-3 sm:px-6">
+      <div className="border-b border-border bg-surface px-4 py-3 sm:px-6 print:hidden">
         <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-3">
           <h1 className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
             <span className="relative flex h-2 w-2" aria-hidden="true">
@@ -120,9 +152,15 @@ export function ReportFrame({
                 </select>
               </label>
             ))}
-          {(updatedAt || refresh) && (
+          {(updatedAt || refresh || printable) && (
             <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               {updatedAt && <span className="font-mono text-[11px] tabular-nums">{updatedAt}</span>}
+              {printable && (
+                <button type="button" onClick={() => window.print()} disabled={pending} className="btn-outline btn-sm">
+                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                  Imprimir
+                </button>
+              )}
               {refresh && (
                 <button type="button" onClick={atualizar} disabled={pending} className="btn-outline btn-sm">
                   <RefreshCw className={`h-3.5 w-3.5 ${pending ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
@@ -140,9 +178,26 @@ export function ReportFrame({
       </div>
       <div
         aria-busy={pending}
-        className={`viz-stage flex-1 px-4 py-5 transition-opacity duration-200 sm:px-6 sm:py-6 ${pending ? 'opacity-60' : ''}`}
+        className={`viz-stage flex-1 px-4 py-5 transition-opacity duration-200 sm:px-6 sm:py-6 print:p-0 ${pending ? 'opacity-60' : ''}`}
       >
-        <div className="mx-auto w-full max-w-[1400px] space-y-5">{children}</div>
+        <div className="mx-auto w-full max-w-[1400px] space-y-5">
+          {printable && (
+            // Folha deitada: os gráficos ficam lado a lado como na tela e a tabela cabe inteira.
+            <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
+          )}
+          {printable && (
+            <div className="hidden border-b border-border pb-3 print:block">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {title}
+                {aba ? ` · ${aba}` : ''}
+              </h1>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {[periodo, updatedAt].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
       <p role="status" aria-live="polite" className="sr-only">
         {pending ? 'Carregando os números…' : ''}

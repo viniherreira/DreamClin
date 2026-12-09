@@ -714,6 +714,18 @@
   }
 }
 
+/* As telas de números no papel: fundo branco, sem sombra nem animação, com as
+   cores dos gráficos (o navegador tira as cores de fundo se não pedir). */
+@media print {
+  .viz-stage { background: none !important; }
+  .viz-stage, .viz-stage * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .viz-stage .viz-card { box-shadow: none; background: #fff; break-inside: avoid; }
+  .viz-stage .viz-card::before { display: none; }
+  .viz-stage .viz-rise, .viz-stage .viz-grow-y, .viz-stage .viz-grow-x, .viz-stage .viz-draw,
+  .viz-stage .viz-reveal, .viz-stage .viz-ping, .viz-stage .viz-flow { animation: none !important; }
+  .viz-stage .viz-flow { display: none; }
+}
+
 /* Texto dos documentos do paciente (modelos, documentos, assinatura por link):
    o Tailwind zera listas, títulos e tabelas; aqui eles voltam a aparecer. */
 .doc-body h2 { font-size: 1.15rem; font-weight: 600; margin: 0.6rem 0 0.4rem; }

@@ -143,7 +143,7 @@ export function CampaignTable({
   if (lines.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma campanha com resultado neste período.</p>;
 
   return (
-    <div className="relative -mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5">
+    <div className="relative -mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5 print:overflow-visible">
       <table className="w-full table-fixed text-sm md:table-auto">
         <caption className="sr-only">Resultado por campanha. Abra uma campanha para ver os anúncios dela.</caption>
         <thead>
