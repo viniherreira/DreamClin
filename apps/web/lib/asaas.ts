@@ -5,6 +5,7 @@
  * must never reach a Client Component or a bundle.
  */
 import 'server-only';
+import type { AsaasCycle } from './terms';
 
 const SANDBOX = 'https://api-sandbox.asaas.com/v3';
 const PRODUCTION = 'https://api.asaas.com/v3';
@@ -161,6 +162,10 @@ export async function createSubscription(input: {
   priceCents: number;
   planName: string;
   billingType: BillingMethod;
+  /** De quanto em quanto tempo o Asaas cobra: o prazo do plano (3, 6 ou 12 meses). */
+  cycle: AsaasCycle;
+  /** Texto da fatura. Padrão: só o plano. */
+  description?: string;
   /** First due date. Defaults to today so a trial ending today bills today. */
   firstDueDate?: Date;
 }): Promise<AsaasSubscription> {
@@ -172,8 +177,8 @@ export async function createSubscription(input: {
       billingType: input.billingType,
       value: input.priceCents / 100,
       nextDueDate: due.toISOString().slice(0, 10),
-      cycle: 'MONTHLY',
-      description: `DreamClin: plano ${input.planName}`,
+      cycle: input.cycle,
+      description: input.description ?? `DreamClin: plano ${input.planName}`,
       externalReference: input.tenantId,
     }),
   });
@@ -189,12 +194,15 @@ export async function updateSubscriptionValue(
   planName: string,
   /** Texto da fatura. Padrão: só o plano; com o CRM, "plano X + CRM (n usuários)". */
   description: string = `DreamClin: plano ${planName}`,
+  /** O prazo novo, quando a clínica troca de prazo. Vale da próxima cobrança em diante. */
+  cycle?: AsaasCycle,
 ): Promise<void> {
   await request(`/subscriptions/${subscriptionId}`, {
     method: 'PUT',
     body: JSON.stringify({
       value: priceCents / 100,
       description,
+      ...(cycle ? { cycle } : {}),
       // Keeps the already-issued invoice in step with the new plan instead of
       // leaving the clinic with a charge for what it no longer has.
       updatePendingPayments: true,

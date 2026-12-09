@@ -3,6 +3,7 @@ import { prisma } from '@clinicaiq/db';
 import { chargeStatusFromEvent } from '@/lib/asaas-events';
 import { getPayment, type AsaasPayment } from '@/lib/asaas';
 import { secretMatches } from '@/lib/bearer';
+import { addMonths, termOf } from '@/lib/terms';
 
 /**
  * Asaas payment webhook.
@@ -117,11 +118,11 @@ export async function POST(req: Request) {
     if (status === 'PAID' && !valorConfere) {
       console.error('[asaas webhook] pago abaixo do valor da cobrança; plano não liberado', payment.id, payment.value);
     } else if (status === 'PAID') {
-      // A month from the due date, not from today: paying three days late must
-      // not push every future invoice three days later too.
+      // O período pago é o prazo do plano (3, 6 ou 12 meses), contado do
+      // vencimento e não de hoje: pagar três dias depois não pode empurrar
+      // todas as próximas cobranças três dias para a frente.
       const base = payment.dueDate ? new Date(payment.dueDate) : new Date();
-      const nextEnd = new Date(base);
-      nextEnd.setMonth(nextEnd.getMonth() + 1);
+      const nextEnd = addMonths(base, termOf(subscription.termMonths).months);
 
       await prisma.subscription.update({
         where: { id: subscription.id },

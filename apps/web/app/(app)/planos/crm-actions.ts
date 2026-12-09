@@ -7,7 +7,7 @@ import { setCrmSeat, syncBillingValue, turnOffCrm, turnOnCrm } from '@/crm/addon
 
 /**
  * Contratar e desligar o CRM (perfil `planos`) e dar acesso por pessoa
- * (perfil `equipe`). Cada mudança recalcula a mensalidade no Asaas; se o
+ * (perfil `equipe`). Cada mudança recalcula a cobrança do plano no Asaas; se o
  * Asaas falhar, a mudança vale e a rotina diária acerta o valor depois.
  */
 
@@ -49,7 +49,7 @@ export async function turnOnCrmAction(): Promise<Result> {
           ? 'CRM ligado no seu teste grátis: o plano passa a ser o Completo.'
         : r.mode === 'complimentary'
           ? 'CRM ligado, incluído na cortesia.'
-          : 'CRM ligado. O valor do CRM entra na mensalidade.',
+          : 'CRM ligado. O valor do CRM entra na cobrança do plano.',
   };
 }
 

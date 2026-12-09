@@ -26,6 +26,7 @@ function sub(over: Partial<SubscriptionRow> = {}): SubscriptionRow {
     clinicEnabled: true,
     crmEnabled: false,
     billedValueCents: null,
+    termMonths: 3,
     plan: PLAN,
     ...over,
   };
@@ -98,7 +99,9 @@ describe('viewClinic', () => {
   });
 
   it('com valor enviado ao Asaas, usa ele (inclui usuários extras do CRM)', () => {
-    expect(viewClinic(clinic({ subscription: sub({ billedValueCents: 39800 }) }), NOW).monthlyCents).toBe(39800);
+    // O valor mandado ao Asaas é o do período inteiro: por mês, divide pelo prazo.
+    expect(viewClinic(clinic({ subscription: sub({ billedValueCents: 119400 }) }), NOW).monthlyCents).toBe(39800);
+    expect(viewClinic(clinic({ subscription: sub({ billedValueCents: 405600, termMonths: 12 }) }), NOW).monthlyCents).toBe(33800);
   });
 
   it('cortesia não tem mensalidade nem conta como pagante', () => {

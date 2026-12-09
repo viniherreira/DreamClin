@@ -15,7 +15,9 @@ import {
   isSandbox,
   listPayments,
   toChargeStatus,
+  updateSubscriptionValue,
 } from '../lib/asaas';
+import { periodTotalCents, termOf } from '../lib/terms';
 
 const brl = (cents: number) => `R$ ${(cents / 100).toFixed(2).replace('.', ',')}`;
 
@@ -40,15 +42,32 @@ async function main() {
   const again = await ensureCustomer({ tenantId, name: 'Clínica Teste DreamClin' });
   console.log(`   ${again === customerId ? 'OK — reaproveitou o mesmo cliente' : `FALHOU — criou ${again}`}`);
 
-  console.log('3. criando assinatura mensal…');
+  // Não existe plano mensal: a assinatura nasce no prazo mínimo (3 meses), com o
+  // valor do período inteiro.
+  const tres = termOf(3);
+  console.log('3. criando assinatura de 3 meses…');
   const sub = await createSubscription({
     customerId,
     tenantId,
-    priceCents: 19_700,
-    planName: 'Profissional',
+    priceCents: periodTotalCents(19_900, tres.months),
+    planName: 'Completo Essencial',
     billingType: 'PIX',
+    cycle: tres.cycle,
+    description: 'DreamClin: plano Essencial, 3 meses',
   });
   console.log(`   subscription: ${sub.id} · ${brl(sub.value * 100)} · vence ${sub.nextDueDate}`);
+
+  // Trocar de prazo: o Asaas tem de aceitar o ciclo novo e o valor do ano.
+  const doze = termOf(12);
+  console.log('3b. trocando para 12 meses…');
+  await updateSubscriptionValue(
+    sub.id,
+    periodTotalCents(16_900, doze.months),
+    'Completo Essencial',
+    'DreamClin: plano Essencial, 12 meses',
+    doze.cycle,
+  );
+  console.log('   aceito.');
 
   console.log('4. buscando a cobrança gerada…');
   const payments = await listPayments(sub.id);

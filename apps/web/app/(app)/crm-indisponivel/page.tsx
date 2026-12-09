@@ -51,7 +51,7 @@ export default async function CrmIndisponivelPage() {
     <Cartao icone={<KanbanSquare className="h-6 w-6 text-muted-foreground" aria-hidden="true" />} titulo="Conheça o CRM do DreamClin">
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
         Acompanhe cada interessado do primeiro contato até o orçamento aprovado, com o funil andando sozinho
-        conforme a recepção usa a agenda.{oferta ? ` ${oferta}, somado à mensalidade.` : ''}
+        conforme a recepção usa a agenda.{oferta ? ` ${oferta}, somado ao valor do plano.` : ''}
         {podeContratar ? '' : ' Fale com o responsável pela clínica para ativar.'}
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-2">

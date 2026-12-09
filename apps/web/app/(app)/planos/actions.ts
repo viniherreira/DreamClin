@@ -24,6 +24,7 @@ import { stopComplimentaryBilling } from '@/lib/complimentary';
 import { billingFor } from '@/crm/addon';
 import { CRM_ELIGIBLE_ROLES } from '@/crm/billing';
 import { modulesOf, parseProduct, productAvailable, productOf, PRODUCT_INFO, type Product } from '@/lib/products';
+import { parseTerm, termOf } from '@/lib/terms';
 
 const EM_CORTESIA = 'Sua clínica está em cortesia: acesso completo, sem cobrança. Não há plano a contratar ou cancelar.';
 
@@ -110,8 +111,10 @@ export interface BillingData {
   currentTier: string | null;
   /** Até quando a assinatura está paga. Nulo quando não há assinatura. */
   currentPeriodEnd: string | null;
-  /** True quando o Asaas cobra sozinho todo mês, sem a clínica fazer nada. */
+  /** True quando o Asaas cobra sozinho a cada período, sem a clínica fazer nada. */
   renewsAutomatically: boolean;
+  /** O prazo do plano, em meses (3, 6 ou 12): de quanto em quanto tempo renova. */
+  termMonths: number;
   professionalsInUse: number;
   charges: ChargeRow[];
   /** True while pointing at the Asaas sandbox — shown so nobody mistakes a test charge for real. */
@@ -219,6 +222,7 @@ export async function getBillingData(): Promise<BillingData> {
     // vencimento — ou seja, tarde.
     currentPeriodEnd: subscription?.currentPeriodEnd.toISOString() ?? null,
     renewsAutomatically: Boolean(subscription?.asaasSubscriptionId),
+    termMonths: termOf(subscription?.termMonths).months,
     professionalsInUse,
     charges: charges.map((c) => ({
       id: c.id,
@@ -289,13 +293,15 @@ export interface ChoosePlanResult {
 }
 
 /**
- * Assina (ou troca) o plano: o tamanho (`tier`) e o produto. Na troca, o valor
- * novo vale da próxima fatura em diante e os módulos mudam na hora.
+ * Assina (ou troca) o plano: o tamanho (`tier`), o produto e o prazo (3, 6 ou
+ * 12 meses, pagos de uma vez). Na troca, o valor e o prazo novos valem da
+ * próxima renovação em diante e os módulos mudam na hora.
  */
 export async function choosePlan(
   tier: string,
   method: BillingMethod = 'PIX',
   productInput?: string,
+  termInput?: number | string,
 ): Promise<ChoosePlanResult> {
   const { tenantId, userId } = await requireTenant();
 
@@ -314,7 +320,14 @@ export async function choosePlan(
   const plan = await prisma.plan.findUnique({ where: { tier: tier as PlanOption['tier'] } });
   if (!plan || !plan.active) return { ok: false, error: 'Plano indisponível.' };
 
-  const atual = await prisma.subscription.findUnique({ where: { tenantId }, select: { clinicEnabled: true, crmEnabled: true } });
+  const atual = await prisma.subscription.findUnique({
+    where: { tenantId },
+    select: { clinicEnabled: true, crmEnabled: true, termMonths: true },
+  });
+  // Sem prazo informado, fica o que a clínica já tinha; prazo que não está à
+  // venda (o mensal, por exemplo) é recusado em vez de virar outro em silêncio.
+  if (termInput !== undefined && parseTerm(termInput) === null) return { ok: false, error: 'Prazo indisponível.' };
+  const term = termOf(parseTerm(termInput) ?? atual?.termMonths);
   const product =
     parseProduct(productInput) ?? productOf({ clinicEnabled: atual?.clinicEnabled ?? true, crmEnabled: Boolean(atual?.crmEnabled) });
   if (!productAvailable(plan, product)) return { ok: false, error: `O ${PRODUCT_INFO[product].name} não está à venda no plano ${plan.name}.` };
@@ -362,7 +375,7 @@ export async function choosePlan(
       }));
 
     // Agenda e/ou CRM (pacote e quem passar do incluído), numa cobrança só.
-    const cobranca = await billingFor(tenantId, plan, modulesOf(product));
+    const cobranca = await billingFor(tenantId, plan, modulesOf(product), new Date(), term.months);
 
     // Asaas rejects anything below this, and its own wording ("forma de pagamento
     // Pergunte ao Cliente") tells whoever set the price nothing useful.
@@ -376,10 +389,16 @@ export async function choosePlan(
     // Switching plans updates the existing subscription instead of opening a
     // second one — two live subscriptions would bill the clinic twice.
     if (existing?.asaasSubscriptionId) {
-      await updateSubscriptionValue(existing.asaasSubscriptionId, cobranca.valueCents, `${PRODUCT_INFO[product].name} ${plan.name}`, cobranca.description);
+      await updateSubscriptionValue(
+        existing.asaasSubscriptionId,
+        cobranca.valueCents,
+        `${PRODUCT_INFO[product].name} ${plan.name}`,
+        cobranca.description,
+        term.cycle,
+      );
       await prisma.subscription.update({
         where: { tenantId },
-        data: { tier: plan.tier, asaasCustomerId: customerId, billedValueCents: cobranca.valueCents },
+        data: { tier: plan.tier, termMonths: term.months, asaasCustomerId: customerId, billedValueCents: cobranca.valueCents },
       });
     } else {
       // A clinic still inside its trial keeps every day of it: the first charge
@@ -401,6 +420,8 @@ export async function choosePlan(
         priceCents: cobranca.valueCents,
         planName: `${PRODUCT_INFO[product].name} ${plan.name}`,
         billingType: method,
+        cycle: term.cycle,
+        description: cobranca.description,
         firstDueDate,
       });
 
@@ -409,20 +430,23 @@ export async function choosePlan(
         create: {
           tenantId,
           tier: plan.tier,
+          termMonths: term.months,
           status: 'ACTIVE',
           currentPeriodEnd: new Date(sub.nextDueDate),
           asaasCustomerId: customerId,
           asaasSubscriptionId: sub.id,
+          billedValueCents: cobranca.valueCents,
         },
         update: {
           tier: plan.tier,
+          termMonths: term.months,
           asaasCustomerId: customerId,
           asaasSubscriptionId: sub.id,
           currentPeriodEnd: new Date(sub.nextDueDate),
           cancelledAt: null,
           billedValueCents: cobranca.valueCents,
           // Fora do teste (acabou sem plano, ou estava cancelada): volta a valer
-          // a mensalidade nova. Sem isto o status ficava SUSPENDED ou CANCELLED
+          // a cobrança nova. Sem isto o status ficava SUSPENDED ou CANCELLED
           // e a tolerância antiga já vencida, e escolher o plano não devolvia o
           // acesso, ao contrário do que o aviso promete.
           ...(testeAberto ? {} : { status: 'ACTIVE' as const, trialEndsAt: null, graceEndsAt: null }),
@@ -456,7 +480,11 @@ export async function choosePlan(
  * ninguém paga nada. Só vale enquanto o teste está aberto e sem assinatura —
  * depois disso, a troca é pelo `choosePlan`, que acerta o valor no Asaas.
  */
-export async function switchTrialPlan(tier: string, productInput: string): Promise<{ ok: boolean; error?: string }> {
+export async function switchTrialPlan(
+  tier: string,
+  productInput: string,
+  termInput?: number | string,
+): Promise<{ ok: boolean; error?: string }> {
   const { tenantId, userId } = await requireTenant();
 
   const semAcesso = await capabilityBlocked(tenantId, 'planos');
@@ -475,7 +503,10 @@ export async function switchTrialPlan(tier: string, productInput: string): Promi
     return { ok: false, error: 'O teste grátis já terminou ou o plano já foi assinado. Escolha o plano para assinar.' };
   }
 
-  await prisma.subscription.update({ where: { tenantId }, data: { tier: plan.tier } });
+  // O prazo que estava na tela fica guardado: é o que o resumo mostra e o que
+  // o "assinar" propõe depois. Ninguém paga nada por isto.
+  const months = parseTerm(termInput);
+  await prisma.subscription.update({ where: { tenantId }, data: { tier: plan.tier, ...(months ? { termMonths: months } : {}) } });
   await applyProduct(tenantId, userId, product);
   refreshPlan();
   return { ok: true };

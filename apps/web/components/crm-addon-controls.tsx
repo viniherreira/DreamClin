@@ -15,7 +15,7 @@ export function CrmTurnOffButton() {
         type="button"
         disabled={pending}
         onClick={() => {
-          if (!confirm('Desligar o CRM? Ele sai da mensalidade e a equipe perde o acesso. Os leads ficam guardados se você religar.')) return;
+          if (!confirm('Desligar o CRM? Ele sai da cobrança do plano e a equipe perde o acesso. Os leads ficam guardados se você religar.')) return;
           start(async () => {
             const r = await turnOffCrmAction();
             setAviso({ ok: r.ok, text: r.message ?? '' });

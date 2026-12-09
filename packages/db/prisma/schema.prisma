@@ -1567,6 +1567,11 @@ model Subscription {
   /// Por que foi concedida — para quem ler a tabela daqui a um ano.
   complimentaryNote String?
 
+  /// Prazo do plano, em meses: 3, 6 ou 12 (apps/web/lib/terms.ts). Não existe
+  /// plano mensal; a clínica paga o período inteiro de uma vez e o desconto do
+  /// prazo sai do código, não daqui.
+  termMonths Int @default(3)
+
   /// Identificadores no Asaas. Nulos enquanto a cobrança for manual.
   asaasCustomerId     String?
   asaasSubscriptionId String?

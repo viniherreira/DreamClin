@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { currentUser } from '@clerk/nextjs/server';
 import { prisma } from '@clinicaiq/db';
 import { DEFAULT_CHOICE, parseProduct, parseTier } from '@/lib/products';
+import { parseTerm } from '@/lib/terms';
 import { currentIsPlatformAdmin } from '@/lib/platform-admin-server';
 import { acessoEncerrado, joinFromInviteIfAny } from './actions';
 import { CreateClinicForm, type TrialPlan } from './_components/create-clinic-form';
@@ -37,6 +38,8 @@ export default async function OnboardingPage({
   const meta = ((await currentUser())?.unsafeMetadata ?? {}) as Record<string, unknown>;
   const product = parseProduct(sp.plano) ?? parseProduct(meta.plano) ?? DEFAULT_CHOICE.product;
   const tier = parseTier(sp.tamanho) ?? parseTier(meta.tamanho) ?? DEFAULT_CHOICE.tier;
+  // O prazo visto na vitrine (3, 6 ou 12 meses), quando veio de lá.
+  const term = parseTerm(sp.prazo) ?? parseTerm(meta.prazo);
 
   const plans: TrialPlan[] = await prisma.plan
     .findMany({
@@ -57,8 +60,8 @@ export default async function OnboardingPage({
 
   const encerrado = await acessoEncerrado();
   if (encerrado) {
-    return <AcessoEncerrado clinica={encerrado.clinica} em={encerrado.em} plans={plans} initial={{ product, tier }} />;
+    return <AcessoEncerrado clinica={encerrado.clinica} em={encerrado.em} plans={plans} initial={{ product, tier, term }} />;
   }
 
-  return <CreateClinicForm plans={plans} initial={{ product, tier }} />;
+  return <CreateClinicForm plans={plans} initial={{ product, tier, term }} />;
 }

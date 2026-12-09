@@ -26,6 +26,7 @@ import { Logo } from '@/components/logo';
 import { COMPANY, salesWhatsAppUrl } from '@/lib/company';
 import { TRIAL_DAYS } from '@/lib/subscription';
 import { DEFAULT_CHOICE, productPriceCents, signUpHref, type Product } from '@/lib/products';
+import { planForTerm, SHOWCASE_TERM } from '@/lib/terms';
 import { LandingMotion } from './landing-motion';
 import { faqJsonLd, homeJsonLd, jsonLdHtml } from '@/lib/seo';
 import { loadPublicPlans, Pricing, type PublicPlan } from './pricing-section';
@@ -196,7 +197,7 @@ function Hero() {
             <a href="#planos" className="btn btn-glass">Ver planos e preços</a>
           </div>
           <ul className="proofs">
-            {['Sem cartão de crédito', 'Cancele quando quiser', 'Sem taxa de instalação'].map((p) => (
+            {['Sem cartão de crédito', 'Planos de 3, 6 ou 12 meses', 'Sem taxa de instalação'].map((p) => (
               <li key={p}>
                 <Check className="ic" aria-hidden="true" /> {p}
               </li>
@@ -359,9 +360,10 @@ function Journey() {
 // ─── Produtos: Agenda + CRM = Completo ───────────────────────────────────────
 
 function Products({ plans }: { plans: PublicPlan[] }) {
-  // "A partir de": o menor preço do produto entre os tamanhos à venda.
+  // "A partir de": o menor preço por mês do produto entre os tamanhos à venda,
+  // no prazo mais longo (o de maior desconto).
   const aPartir = (p: Product) => {
-    const precos = plans.map((plan) => productPriceCents(plan, p)).filter((v) => v > 0);
+    const precos = plans.map((plan) => productPriceCents(planForTerm(plan, SHOWCASE_TERM), p)).filter((v) => v > 0);
     return precos.length ? Math.min(...precos) : null;
   };
   const Preco = ({ produto }: { produto: Product }) => {
@@ -784,11 +786,11 @@ export const FAQS = [
   },
   {
     q: 'Posso trocar de plano depois?',
-    a: 'Quando quiser, pela tela de Plano. Subir de plano ou acrescentar o CRM vale na hora; o valor novo entra na próxima fatura, sem cobrança proporcional. Ao trocar de produto, nada é apagado: leads, conversas e pacientes ficam guardados.',
+    a: 'Quando quiser, pela tela de Plano. Subir de plano ou acrescentar o CRM vale na hora; o valor e o prazo novos entram na próxima renovação. Ao trocar de produto, nada é apagado: leads, conversas e pacientes ficam guardados.',
   },
   {
-    q: 'Tem fidelidade ou multa para cancelar?',
-    a: 'Não. Você cancela pela própria tela de Plano e continua com acesso até o fim do mês já pago. Também não há taxa de instalação.',
+    q: 'Qual é o prazo dos planos? Tem multa para cancelar?',
+    a: 'Os planos são de 3, 6 ou 12 meses, pagos de uma vez por PIX, boleto ou cartão; quanto maior o prazo, menor o valor por mês. Não há multa: você cancela a renovação pela própria tela de Plano e continua com acesso até o fim do período já pago. Também não há taxa de instalação.',
   },
   {
     q: 'O WhatsApp é oficial mesmo? Quanto custa?',

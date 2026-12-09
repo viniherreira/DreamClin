@@ -8,6 +8,7 @@ import { NEW_CLINIC_PRIVACY } from '@/lib/privacy-settings';
 import { syncBillingValue } from '@/crm/addon';
 import { trialEndFrom } from '@/lib/subscription';
 import { DEFAULT_CHOICE, modulesOf, parseProduct, parseTier, productAvailable } from '@/lib/products';
+import { MIN_TERM, parseTerm } from '@/lib/terms';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
@@ -330,6 +331,9 @@ export async function completeOnboarding(
     data: {
       tenantId: tenant.id,
       tier,
+      // O prazo visto na vitrine, se veio de lá; a clínica confirma (ou troca)
+      // na hora de assinar. Ninguém é cobrado por isto.
+      termMonths: parseTerm(formData.get('term')) ?? MIN_TERM,
       status: 'TRIALING',
       trialEndsAt,
       currentPeriodEnd: trialEndsAt,

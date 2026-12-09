@@ -22,6 +22,7 @@ import type { BillingMethod } from '@/lib/asaas';
 import { bundleSavingsCents, planFeatures, productAvailable, productPriceCents, PRODUCT_INFO, PRODUCTS, tierPitch, type Product } from '@/lib/products';
 import { formatDocument, onlyDigits } from '@/lib/document';
 import { clinicToday } from '@/lib/tz';
+import { discountLabel, periodTotalCents, planForTerm, TERMS, termOf, type TermMonths } from '@/lib/terms';
 
 const brl = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -98,7 +99,10 @@ function ResumoAssinatura({ data }: { data: BillingData }) {
     valor: plano ? (
       <>
         {PRODUCT_INFO[data.product].name} {plano.name}
-        <span className="text-muted-foreground"> · {brl(productPriceCents(plano, data.product))}/mês</span>
+        <span className="text-muted-foreground">
+          {' '}
+          · {brl(productPriceCents(planForTerm(plano, data.termMonths), data.product))}/mês no plano de {data.termMonths} meses
+        </span>
       </>
     ) : (
       <span className="text-muted-foreground">Nenhum</span>
@@ -139,7 +143,7 @@ function ResumoAssinatura({ data }: { data: BillingData }) {
     valor: data.renewsAutomatically ? (
       <>
         Automática
-        <span className="text-muted-foreground"> · cobrança gerada sozinha todo mês</span>
+        <span className="text-muted-foreground"> · cobrança gerada sozinha a cada {data.termMonths} meses</span>
       </>
     ) : (
       <span className="text-muted-foreground">Manual. Escolha um plano para ativar</span>
@@ -215,7 +219,7 @@ function Cortesia({ data, embutido }: { data: BillingData; embutido: boolean }) 
               Cortesia ativa
             </h2>
             <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Sua clínica tem acesso completo ao DreamClin, sem mensalidade. Nenhuma cobrança é
+              Sua clínica tem acesso completo ao DreamClin, sem pagar plano. Nenhuma cobrança é
               gerada enquanto a cortesia estiver ativa.
             </p>
           </div>
@@ -223,7 +227,7 @@ function Cortesia({ data, embutido }: { data: BillingData; embutido: boolean }) 
         <dl className="grid gap-x-8 gap-y-3 border-t border-border bg-surface-alt/40 px-6 py-5 sm:grid-cols-2">
           {[
             { rotulo: 'Plano', valor: `${plano?.name ?? 'Clínica'} · todos os recursos` },
-            { rotulo: 'Mensalidade', valor: 'Isenta' },
+            { rotulo: 'Cobrança', valor: 'Isenta' },
             { rotulo: 'Profissionais ativos', valor: String(data.professionalsInUse) },
             { rotulo: 'Validade', valor: 'Sem prazo' },
           ].map((i) => (
@@ -274,6 +278,8 @@ export function BillingView({
   // O produto em exibição nos cartões, e o plano escolhido esperando confirmação.
   const [produto, setProduto] = useState<Product>(data.product);
   const [escolha, setEscolha] = useState<{ tier: string; product: Product } | null>(null);
+  // O prazo em exibição: os cartões mostram o valor por mês dele, e é o que se assina.
+  const [prazo, setPrazo] = useState<TermMonths>(termOf(data.termMonths).months);
 
   const openCharge = data.charges.find((c) => c.status === 'PENDING' || c.status === 'OVERDUE');
   const needsDocument = !data.document;
@@ -301,7 +307,7 @@ export function BillingView({
     setError(null);
     setChoosing(tier);
     startTransition(async () => {
-      const res = await choosePlan(tier, method, product);
+      const res = await choosePlan(tier, method, product, prazo);
       setChoosing(null);
       if (!res.ok) {
         setError(res.error ?? 'Não foi possível trocar de plano.');
@@ -321,7 +327,7 @@ export function BillingView({
     setError(null);
     setChoosing(tier);
     startTransition(async () => {
-      const res = await switchTrialPlan(tier, product);
+      const res = await switchTrialPlan(tier, product, prazo);
       setChoosing(null);
       if (!res.ok) return setError(res.error ?? 'Não foi possível trocar o plano do teste.');
       setEscolha(null);
@@ -366,15 +372,15 @@ export function BillingView({
     <div className={embutido ? 'space-y-8' : 'mx-auto max-w-6xl space-y-8 p-6 lg:p-8'}>
       {embutido ? (
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          Escolha o plano que acompanha o tamanho da sua clínica. Pague por PIX, boleto ou cartão,
-          cancele quando quiser.
+          Escolha o plano que acompanha o tamanho da sua clínica e o prazo: 3, 6 ou 12 meses, pagos de
+          uma vez por PIX, boleto ou cartão.
         </p>
       ) : (
         <header className="max-w-2xl">
           <h1 className="text-3xl font-semibold tracking-tight">Planos e cobrança</h1>
           <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
-            Escolha o plano que acompanha o tamanho da sua clínica. Pague por PIX, boleto ou cartão,
-            cancele quando quiser.
+            Escolha o plano que acompanha o tamanho da sua clínica e o prazo: 3, 6 ou 12 meses, pagos de
+            uma vez por PIX, boleto ou cartão.
           </p>
         </header>
       )}
@@ -628,22 +634,62 @@ export function BillingView({
           </div>
         </div>
 
+        {/* O prazo: quanto mais longo, menor o valor por mês. Não existe mensal. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span id="prazo-rotulo" className="text-sm font-medium">
+            Prazo do plano
+          </span>
+          <div role="radiogroup" aria-labelledby="prazo-rotulo" className="inline-flex flex-wrap gap-2">
+            {TERMS.map((t) => {
+              const on = prazo === t.months;
+              const desconto = discountLabel(t);
+              return (
+                <button
+                  key={t.months}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setPrazo(t.months)}
+                  className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                    on
+                      ? 'border-primary bg-primary/5 text-foreground ring-1 ring-primary/30'
+                      : 'border-border text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                  }`}
+                >
+                  {t.months} meses
+                  {desconto && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                      {desconto} de desconto
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <span className="text-sm text-muted-foreground">Você paga o período inteiro de uma vez.</span>
+        </div>
+
         <ul className="grid items-start gap-5 lg:grid-cols-3">
           {data.plans
             .filter((plan) => productAvailable(plan, produto))
             .map((plan, index) => {
               const busy = pending && choosing === plan.tier;
               const atual = plan.current && produto === data.product;
+              // Os preços do cartão já no prazo escolhido: valor por mês e o total do período.
+              const noPrazo = planForTerm(plan, prazo);
+              const porMes = productPriceCents(noPrazo, produto);
               const tooSmall =
                 produto !== 'CRM' && plan.maxProfessionals !== null && data.professionalsInUse > plan.maxProfessionals;
               // O do meio é o que serve à maioria das clínicas — destacá-lo poupa
               // a decisão de quem não quer comparar tabela.
               const featured = index === 1 && !atual;
-              const economia = produto === 'COMPLETO' ? bundleSavingsCents(plan) : 0;
+              const economia = produto === 'COMPLETO' ? bundleSavingsCents(noPrazo) : 0;
               const escolhido = escolha?.tier === plan.tier && escolha.product === produto;
-              // Assinado e em dia: o plano atual não tem o que fazer. No teste (ou
-              // sem assinatura), o atual é justamente o que se assina.
-              const travado = atual && data.renewsAutomatically;
+              // Assinado e em dia, no mesmo prazo: o plano atual não tem o que
+              // fazer. Com outro prazo na tela, dá para trocar só o prazo. No teste
+              // (ou sem assinatura), o atual é justamente o que se assina.
+              const outroPrazo = prazo !== data.termMonths;
+              const travado = atual && data.renewsAutomatically && !outroPrazo;
 
               return (
                 <li key={plan.tier} className={featured ? 'lg:-mt-3' : undefined}>
@@ -681,9 +727,13 @@ export function BillingView({
 
                     <p className="mt-5 flex flex-wrap items-baseline gap-x-1">
                       <span className="text-4xl font-semibold tracking-tight tabular-nums">
-                        {brlInteiro(productPriceCents(plan, produto))}
+                        {brlInteiro(porMes)}
                       </span>
                       <span className="text-sm text-muted-foreground">/mês</span>
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      <span className="font-medium text-foreground tabular-nums">{brlInteiro(periodTotalCents(porMes, prazo))}</span> a cada{' '}
+                      {prazo} meses
                     </p>
                     <p className="mt-1.5 min-h-[1.25rem] text-sm text-muted-foreground">
                       {economia > 0 ? (
@@ -695,7 +745,7 @@ export function BillingView({
                     </p>
 
                     <ul className="mt-6 flex-1 space-y-2.5">
-                      {planFeatures(plan, produto).map((f) => (
+                      {planFeatures(noPrazo, produto).map((f) => (
                         <li key={f} className="flex gap-2.5 text-sm">
                           <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                           <span className="leading-snug">{f}</span>
@@ -725,6 +775,11 @@ export function BillingView({
                         'Seu plano'
                       ) : tooSmall ? (
                         'Não comporta sua equipe'
+                      ) : atual && data.renewsAutomatically ? (
+                        <>
+                          Mudar para {prazo} meses
+                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </>
                       ) : atual ? (
                         <>
                           Assinar este plano
@@ -747,7 +802,8 @@ export function BillingView({
           const plan = data.plans.find((p) => p.tier === escolha.tier);
           if (!plan) return null;
           const nome = `${PRODUCT_INFO[escolha.product].name} ${plan.name}`;
-          const valor = brl(productPriceCents(plan, escolha.product));
+          const porMes = productPriceCents(planForTerm(plan, prazo), escolha.product);
+          const total = brl(periodTotalCents(porMes, prazo));
           const mesmo = plan.current && escolha.product === data.product;
           const aviso = mudancaDeModulos(data.product, escolha.product);
           const assinando = !data.renewsAutomatically;
@@ -761,16 +817,20 @@ export function BillingView({
             >
               <h3 id="confirmar-plano-titulo" className="font-semibold">
                 {assinando ? `Assinar o ${nome}` : `Trocar para o ${nome}`}
-                <span className="font-normal text-muted-foreground"> · {valor}/mês</span>
+                <span className="font-normal text-muted-foreground">
+                  {' '}
+                  · {prazo} meses · {total} ({brl(porMes)}/mês)
+                </span>
               </h3>
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground">
                 {data.trialOpen && data.trialEndsAt
-                  ? `Você não paga nada hoje: a primeira cobrança só vence em ${dataSP(data.trialEndsAt)}, quando o teste termina. `
+                  ? `Você não paga nada hoje: a cobrança de ${total}, pelos ${prazo} meses, só vence em ${dataSP(data.trialEndsAt)}, quando o teste termina. `
                   : assinando
-                    ? 'A primeira cobrança sai hoje, na forma de pagamento escolhida. '
-                    : `O valor novo vale a partir da próxima fatura${data.currentPeriodEnd ? `, em ${date(data.currentPeriodEnd)}` : ''}, sem cobrança proporcional. `}
+                    ? `A cobrança de ${total}, pelos ${prazo} meses, sai hoje, na forma de pagamento escolhida. `
+                    : `O valor e o prazo novos valem a partir da próxima renovação${data.currentPeriodEnd ? `, em ${date(data.currentPeriodEnd)}` : ''}. `}
                 {aviso}
-                {' '}Sem fidelidade: dá para trocar ou cancelar quando quiser.
+                {' '}O plano renova a cada {prazo} meses. Você pode cancelar a renovação quando quiser, e o período já pago
+                continua valendo até o fim.
               </p>
 
               {assinando && !openCharge && (
@@ -978,7 +1038,8 @@ function CancelarAssinatura({ data }: { data: BillingData }) {
       {!confirmando ? (
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Você pode cancelar quando quiser, sem multa e sem precisar falar com ninguém.
+            Você pode cancelar a renovação quando quiser, sem multa e sem precisar falar com ninguém. O
+            período já pago continua valendo até o fim.
           </p>
           <button
             type="button"
