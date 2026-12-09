@@ -261,7 +261,7 @@ export function ChartCard({
       </header>
       {children}
       {table && table.rows.length > 0 && (
-        <details className="group mt-4 border-t border-border/60 pt-3">
+        <details className="group mt-4 border-t border-border/60 pt-3 print:hidden">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
             <span className="group-open:hidden">Ver em tabela</span>
             <span className="hidden group-open:inline">Esconder tabela</span>

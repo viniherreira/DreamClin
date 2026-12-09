@@ -76,6 +76,7 @@ export function AdsReportView({
       refresh={refresh}
       updatedAt={`Atualizado às ${chatTime(new Date(fetchedAt))}`}
       tabs={tabs}
+      printable
     >
       <p className="text-sm text-muted-foreground">
         <span className="font-medium text-foreground">{titulo}</span> · {rangeText(range.since, range.until)} · as setas comparam com {versus}
@@ -339,7 +340,8 @@ export function AdsReportView({
       )}
 
       <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">{source.footer}</p>
-      {extra}
+      {/* Os assuntos são para configurar: não vão para a folha. */}
+      {extra && <div className="print:hidden">{extra}</div>}
     </ReportFrame>
   );
 }

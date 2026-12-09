@@ -113,7 +113,7 @@ export async function AppShell({
   // dentro das listas longas não podem esticar a página — a tela de Conversas
   // ficava com uma rolagem enorme e vazia embaixo.
   return (
-    <div className="relative flex h-[100dvh] overflow-clip bg-background">
+    <div className="relative flex h-[100dvh] overflow-clip bg-background print:block print:h-auto print:overflow-visible">
       <AppSidebar
         clinicName={tenant.name}
         role={role}
@@ -126,7 +126,7 @@ export async function AppShell({
         patientAgenda={patientAgenda}
         standing={standingLabel(access)}
       />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col print:block">
         <AppHeader
           clinicName={tenant.name}
           userName={me?.name?.trim() || me?.email || 'Usuário'}
@@ -146,8 +146,10 @@ export async function AppShell({
           patientPalette={patientAgenda}
           finance={finance}
         />
-        <SubscriptionBanner access={access} canManage={can(me?.role, 'planos')} />
-        <main id="main-content" className="flex-1 overflow-auto bg-canvas">
+        <div className="print:hidden">
+          <SubscriptionBanner access={access} canManage={can(me?.role, 'planos')} />
+        </div>
+        <main id="main-content" className="flex-1 overflow-auto bg-canvas print:overflow-visible">
           {children}
         </main>
       </div>
