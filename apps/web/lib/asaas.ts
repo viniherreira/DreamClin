@@ -226,6 +226,31 @@ export interface AsaasPayment {
   deleted?: boolean;
 }
 
+/**
+ * Cobrança avulsa, fora da assinatura: a diferença de uma mudança no meio de um
+ * período já pago. Sai sem forma de pagamento fixa, para a clínica escolher PIX,
+ * boleto ou cartão na própria fatura.
+ */
+export async function createPayment(input: {
+  customerId: string;
+  tenantId: string;
+  valueCents: number;
+  dueDate: Date;
+  description: string;
+}): Promise<AsaasPayment> {
+  return request<AsaasPayment>('/payments', {
+    method: 'POST',
+    body: JSON.stringify({
+      customer: input.customerId,
+      billingType: 'UNDEFINED',
+      value: input.valueCents / 100,
+      dueDate: input.dueDate.toISOString().slice(0, 10),
+      description: input.description,
+      externalReference: input.tenantId,
+    }),
+  });
+}
+
 export async function listPayments(subscriptionId: string): Promise<AsaasPayment[]> {
   const res = await request<{ data: AsaasPayment[] }>(
     `/subscriptions/${subscriptionId}/payments?limit=24`,

@@ -53,7 +53,15 @@ export default function TermosPage() {
           Os planos com CRM incluem um número de pessoas com acesso; cada pessoa a mais é cobrada à parte. Quem assina a Agenda e
           acrescenta o CRM tem 14 dias grátis do CRM na primeira ativação.
         </li>
-        <li>A troca de plano vale na hora; o valor e o prazo novos entram na próxima renovação.</li>
+        <li>
+          Subir de plano, ligar o CRM ou incluir mais usuários no meio de um período já pago gera a cobrança da diferença,
+          proporcional ao tempo que falta do período. A mudança vale quando essa cobrança é paga; sem o pagamento, nada muda.
+        </li>
+        <li>
+          Quando o teste grátis do CRM termina no meio de um período já pago, a diferença do CRM é cobrada do mesmo jeito. Sem o
+          pagamento, o CRM é desligado e os dados dele ficam guardados.
+        </li>
+        <li>Descer de plano ou trocar só o prazo vale na hora; o valor e o prazo novos entram na próxima renovação.</li>
         <li>
           A clínica pode cancelar a renovação quando quiser, sem multa. O período já pago continua valendo até o fim, com acesso
           completo.

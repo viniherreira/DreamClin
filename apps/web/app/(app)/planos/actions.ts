@@ -19,12 +19,22 @@ import {
 } from '@/lib/asaas';
 import { NO_SUBSCRIPTION, resolveAccess, type Access } from '@/lib/subscription';
 import { documentError, formatDocument, isValidDocument } from '@/lib/document';
-import { capabilityBlocked, currentRole } from '@/lib/access';
+import { capabilityBlocked } from '@/lib/access';
 import { stopComplimentaryBilling } from '@/lib/complimentary';
 import { billingFor } from '@/crm/addon';
-import { CRM_ELIGIBLE_ROLES } from '@/crm/billing';
 import { modulesOf, parseProduct, productAvailable, productOf, PRODUCT_INFO, type Product } from '@/lib/products';
 import { parseTerm, termOf } from '@/lib/terms';
+import {
+  applyProduct,
+  cancelDifference,
+  pendingDifference,
+  planDifferences,
+  quoteChange,
+  refreshDifferences,
+  requestChange,
+  type PendingDifference,
+} from '@/lib/plan-change';
+import { chargeable } from '@/lib/proration';
 
 const EM_CORTESIA = 'Sua clínica está em cortesia: acesso completo, sem cobrança. Não há plano a contratar ou cancelar.';
 
@@ -39,34 +49,6 @@ async function requireTenant() {
   if (!user) redirect('/onboarding');
 
   return { tenantId: user.tenantId, userId: user.id };
-}
-
-/**
- * Liga os módulos do produto escolhido. Com o CRM, quem escolheu ganha acesso a
- * ele se ninguém tiver — senão a clínica pagaria por um CRM que ninguém abre.
- * Sem o CRM, os leads ficam guardados para quando religar.
- */
-async function applyProduct(tenantId: string, userId: string, product: Product) {
-  const m = modulesOf(product);
-  const sub = await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true, clinicEnabled: true, crmEnabled: true } });
-  if (!sub) return;
-  if (sub.clinicEnabled === m.clinicEnabled && sub.crmEnabled === m.crmEnabled) return;
-  const role = await currentRole(tenantId);
-  const [comAcesso, eu] = await Promise.all([
-    prisma.user.count({ where: { tenantId, active: true, crmSeat: true } }),
-    prisma.user.findFirst({ where: { id: userId, tenantId }, select: { crmSeat: true } }),
-  ]);
-  // Só com o CRM, quem trocou precisa entrar nele: fora do CRM sobram só as Configurações.
-  const darAcesso = m.crmEnabled && !eu?.crmSeat && (comAcesso === 0 || !m.clinicEnabled);
-  await prisma.$transaction([
-    prisma.subscription.update({ where: { id: sub.id }, data: m }),
-    ...(darAcesso && (CRM_ELIGIBLE_ROLES as readonly string[]).includes(role)
-      ? [prisma.user.updateMany({ where: { id: userId, tenantId }, data: { crmSeat: true } })]
-      : []),
-    prisma.auditLog.create({
-      data: { tenantId, userId, action: `PRODUCT_CHANGED_${product}`, entity: 'Subscription', entityId: sub.id },
-    }),
-  ]);
 }
 
 function refreshPlan() {
@@ -103,6 +85,8 @@ export interface ChargeRow {
   invoiceUrl: string | null;
   bankSlipUrl: string | null;
   pixPayload: string | null;
+  /** PERIOD: a cobrança do período. DIFFERENCE: a diferença de uma mudança no meio dele. */
+  kind: string;
 }
 
 export interface BillingData {
@@ -129,6 +113,13 @@ export interface BillingData {
   trialOpen: boolean;
   /** Fim do teste grátis, quando houver. */
   trialEndsAt: string | null;
+  /** Mudança (plano, CRM ou acesso) esperando o pagamento da diferença. */
+  difference: PendingDifference | null;
+  /**
+   * Com um período pago em curso: quanto custa agora subir para cada plano e
+   * produto (`TIER:PRODUTO`, em centavos; zero quando não há o que pagar).
+   */
+  differences: { daysLeft: number; periodEnd: string; byPlan: Record<string, number> } | null;
 }
 
 /**
@@ -190,6 +181,18 @@ export async function getBillingData(): Promise<BillingData> {
     await syncCharges(tenantId, subscription.id, subscription.asaasSubscriptionId);
   }
 
+  // A diferença paga há pouco libera a mudança já, sem esperar o aviso do Asaas.
+  if (subscription && !subscription.complimentary) {
+    await refreshDifferences(tenantId).catch((e) =>
+      console.error('[plano] diferença não conferida', tenantId, e instanceof Error ? e.message : e),
+    );
+  }
+  const [difference, differences] = subscription?.complimentary
+    ? [null, null]
+    : await Promise.all([pendingDifference(tenantId), planDifferences(tenantId)]);
+  // A mudança pode ter acabado de valer: o plano e os módulos são lidos de novo.
+  const atual = subscription ? await prisma.subscription.findUnique({ where: { tenantId } }) : null;
+
   const charges = await prisma.charge.findMany({
     where: { tenantId },
     orderBy: { dueDate: 'desc' },
@@ -210,19 +213,21 @@ export async function getBillingData(): Promise<BillingData> {
       crmIncludedSeats: p.crmIncludedSeats,
       crmSeatPriceCents: p.crmSeatPriceCents,
       crmOnlyPriceCents: p.crmOnlyPriceCents,
-      current: subscription?.tier === p.tier,
+      current: atual?.tier === p.tier,
     })),
-    product: productOf({ clinicEnabled: subscription?.clinicEnabled ?? true, crmEnabled: Boolean(subscription?.crmEnabled) }),
+    difference,
+    differences,
+    product: productOf({ clinicEnabled: atual?.clinicEnabled ?? true, crmEnabled: Boolean(atual?.crmEnabled) }),
     trialOpen: access.status === 'TRIALING' && !subscription?.asaasSubscriptionId,
     trialEndsAt: subscription?.trialEndsAt?.toISOString() ?? null,
     access,
-    currentTier: subscription?.tier ?? null,
+    currentTier: atual?.tier ?? null,
     // A data que a clínica procura primeiro quando abre esta tela: até quando
     // está paga. Sem ela, a única pista era um aviso que só aparecia perto do
     // vencimento — ou seja, tarde.
     currentPeriodEnd: subscription?.currentPeriodEnd.toISOString() ?? null,
     renewsAutomatically: Boolean(subscription?.asaasSubscriptionId),
-    termMonths: termOf(subscription?.termMonths).months,
+    termMonths: termOf(atual?.termMonths).months,
     professionalsInUse,
     charges: charges.map((c) => ({
       id: c.id,
@@ -233,6 +238,7 @@ export async function getBillingData(): Promise<BillingData> {
       invoiceUrl: c.invoiceUrl,
       bankSlipUrl: c.bankSlipUrl,
       pixPayload: c.pixPayload,
+      kind: c.kind,
     })),
     sandbox: isSandbox(),
     gatewayReady: isConfigured(),
@@ -290,12 +296,18 @@ export interface ChoosePlanResult {
   invoiceUrl?: string;
   /** Tells the screen to ask for the CPF/CNPJ instead of just showing an error. */
   needsDocument?: boolean;
+  /** A troca espera o pagamento desta diferença: o plano novo vale quando ela for paga. */
+  difference?: PendingDifference;
 }
 
 /**
  * Assina (ou troca) o plano: o tamanho (`tier`), o produto e o prazo (3, 6 ou
- * 12 meses, pagos de uma vez). Na troca, o valor e o prazo novos valem da
- * próxima renovação em diante e os módulos mudam na hora.
+ * 12 meses, pagos de uma vez).
+ *
+ * Trocar para um plano mais caro no meio de um período já pago abre a cobrança
+ * da diferença, proporcional ao tempo que falta, e o plano novo só vale quando
+ * ela é paga. Sem diferença a pagar (descer de plano, trocar só o prazo, teste
+ * grátis), a troca vale na hora e o valor novo entra na próxima renovação.
  */
 export async function choosePlan(
   tier: string,
@@ -386,9 +398,18 @@ export async function choosePlan(
       };
     }
 
+    const mudanca = { type: 'plan' as const, tier: plan.tier, product, months: term.months, userId };
+
     // Switching plans updates the existing subscription instead of opening a
     // second one — two live subscriptions would bill the clinic twice.
     if (existing?.asaasSubscriptionId) {
+      const pedido = await requestChange(tenantId, mudanca);
+      if (pedido.status === 'blocked') return { ok: false, error: pedido.message };
+      if (pedido.status === 'pending') {
+        refreshPlan();
+        return { ok: true, difference: pedido.charge, invoiceUrl: pedido.charge.invoiceUrl ?? undefined };
+      }
+
       await updateSubscriptionValue(
         existing.asaasSubscriptionId,
         cobranca.valueCents,
@@ -401,6 +422,17 @@ export async function choosePlan(
         data: { tier: plan.tier, termMonths: term.months, asaasCustomerId: customerId, billedValueCents: cobranca.valueCents },
       });
     } else {
+      // Cancelou e ainda tem período pago: subir de plano de graça até o fim
+      // dele seria um atalho. Primeiro reativa o que tem; depois troca e paga
+      // só a diferença.
+      const cotacao = await quoteChange(tenantId, mudanca);
+      if (cotacao && chargeable(cotacao.cents)) {
+        return {
+          ok: false,
+          error: `Sua assinatura está cancelada e o período pago vai até ${cotacao.period.end.toISOString().slice(0, 10).split('-').reverse().join('/')}. Reative primeiro o plano que você tem; depois troque de plano e pague só a diferença.`,
+        };
+      }
+
       // A clinic still inside its trial keeps every day of it: the first charge
       // lands when the trial ends, not today.
       // Quem cancelou e volta com o mês ainda pago, idem: a cobrança começa
@@ -460,7 +492,7 @@ export async function choosePlan(
     if (fresh?.asaasSubscriptionId) await syncCharges(tenantId, fresh.id, fresh.asaasSubscriptionId);
 
     const openCharge = await prisma.charge.findFirst({
-      where: { tenantId, status: { in: ['PENDING', 'OVERDUE'] } },
+      where: { tenantId, kind: 'PERIOD', status: { in: ['PENDING', 'OVERDUE'] } },
       orderBy: { dueDate: 'asc' },
       select: { invoiceUrl: true },
     });
@@ -508,6 +540,19 @@ export async function switchTrialPlan(
   const months = parseTerm(termInput);
   await prisma.subscription.update({ where: { tenantId }, data: { tier: plan.tier, ...(months ? { termMonths: months } : {}) } });
   await applyProduct(tenantId, userId, product);
+  refreshPlan();
+  return { ok: true };
+}
+
+/** A clínica desiste de uma mudança que esperava o pagamento da diferença. */
+export async function cancelPlanChange(chargeId: string): Promise<{ ok: boolean; error?: string }> {
+  const { tenantId, userId } = await requireTenant();
+
+  const semAcesso = await capabilityBlocked(tenantId, 'planos');
+  if (semAcesso) return { ok: false, error: semAcesso };
+
+  const r = await cancelDifference(tenantId, chargeId, userId);
+  if (!r.ok) return { ok: false, error: r.message };
   refreshPlan();
   return { ok: true };
 }

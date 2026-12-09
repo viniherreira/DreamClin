@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { cancelPlan, choosePlan, saveDocument, switchTrialPlan, type BillingData } from '../actions';
+import { cancelPlan, cancelPlanChange, choosePlan, saveDocument, switchTrialPlan, type BillingData } from '../actions';
 import type { BillingMethod } from '@/lib/asaas';
 import { bundleSavingsCents, planFeatures, productAvailable, productPriceCents, PRODUCT_INFO, PRODUCTS, tierPitch, type Product } from '@/lib/products';
 import { formatDocument, onlyDigits } from '@/lib/document';
@@ -86,7 +86,7 @@ function formaDaCobranca(c: {
 function ResumoAssinatura({ data }: { data: BillingData }) {
   const plano = data.plans.find((p) => p.current);
   const paga = data.charges
-    .filter((c) => c.status === 'PAID' && c.paidAt)
+    .filter((c) => c.kind !== 'DIFFERENCE' && c.status === 'PAID' && c.paidAt)
     .sort((a, b) => (a.paidAt! < b.paidAt! ? 1 : -1))[0];
 
   const atrasada = data.access.status === 'PAST_DUE' || (data.access.level === 'readonly' && !data.access.trialEnded);
@@ -281,7 +281,11 @@ export function BillingView({
   // O prazo em exibição: os cartões mostram o valor por mês dele, e é o que se assina.
   const [prazo, setPrazo] = useState<TermMonths>(termOf(data.termMonths).months);
 
-  const openCharge = data.charges.find((c) => c.status === 'PENDING' || c.status === 'OVERDUE');
+  const aberta = (c: BillingData['charges'][number]) => c.status === 'PENDING' || c.status === 'OVERDUE';
+  // A cobrança do período vem primeiro: sem ela paga, a clínica perde o acesso.
+  // A da diferença só não libera a mudança pedida.
+  const periodCharge = data.charges.find((c) => c.kind !== 'DIFFERENCE' && aberta(c));
+  const openCharge = periodCharge ?? data.charges.find((c) => c.kind === 'DIFFERENCE' && aberta(c));
   const needsDocument = !data.document;
 
   // The PIX code is drawn here rather than fetched as an image: Asaas returns a
@@ -319,6 +323,16 @@ export function BillingView({
       setEscolha(null);
       router.refresh();
       if (res.invoiceUrl) window.open(res.invoiceUrl, '_blank', 'noopener');
+    });
+  }
+
+  /** Desiste da mudança que esperava o pagamento da diferença. */
+  function desistir(chargeId: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await cancelPlanChange(chargeId);
+      if (!res.ok) return setError(res.error ?? 'Não foi possível desistir da mudança.');
+      router.refresh();
     });
   }
 
@@ -395,6 +409,48 @@ export function BillingView({
         </p>
       )}
 
+      {data.difference && (
+        <section
+          aria-labelledby="mudanca-aguardando"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-6 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-50"
+        >
+          <h2 id="mudanca-aguardando" className="font-semibold">
+            {data.difference.type === 'coverage' ? 'O teste grátis do CRM terminou' : 'Mudança aguardando pagamento'}
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed">
+            {data.difference.type === 'coverage' ? (
+              <>
+                O período que você já pagou não incluía o CRM. Para continuar com ele, pague a diferença de{' '}
+                <strong className="font-semibold">{brl(data.difference.amountCents)}</strong>, proporcional ao tempo que falta
+                {data.differences ? ` até ${date(data.differences.periodEnd)}` : ''}. Vence em {date(data.difference.dueDate)}; sem o
+                pagamento, o CRM é desligado e os leads ficam guardados.
+              </>
+            ) : (
+              <>
+                Você pediu: <strong className="font-semibold">{data.difference.label}</strong>. Falta pagar a diferença de{' '}
+                <strong className="font-semibold">{brl(data.difference.amountCents)}</strong>, proporcional ao tempo que falta do
+                período já pago{data.differences ? ` (até ${date(data.differences.periodEnd)})` : ''}. A mudança vale assim que o
+                pagamento for confirmado. Vence em {date(data.difference.dueDate)}.
+              </>
+            )}
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {data.difference.invoiceUrl && (
+              <a href={data.difference.invoiceUrl} target="_blank" rel="noopener noreferrer" className="btn-primary btn-md">
+                <Receipt className="h-4 w-4" aria-hidden="true" />
+                Pagar a diferença
+                <ExternalLink className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
+              </a>
+            )}
+            {data.difference.type !== 'coverage' && (
+              <button type="button" onClick={() => desistir(data.difference!.id)} disabled={pending} className="btn-outline btn-md">
+                Desistir da mudança
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Status + fatura em aberto */}
       <section
         aria-labelledby="situacao"
@@ -441,15 +497,16 @@ export function BillingView({
             </div>
           </div>
 
-          {openCharge?.invoiceUrl && (
+          {/* A diferença tem o próprio botão, no aviso da mudança: aqui é só a cobrança do período. */}
+          {periodCharge?.invoiceUrl && (
             <a
-              href={openCharge.invoiceUrl}
+              href={periodCharge.invoiceUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-primary btn-md shadow-sm"
             >
               <Receipt className="h-4 w-4" aria-hidden="true" />
-              Pagar {brl(openCharge.amountCents)}
+              Pagar {brl(periodCharge.amountCents)}
               <ExternalLink className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
             </a>
           )}
@@ -477,7 +534,7 @@ export function BillingView({
               <div className="min-w-[260px] flex-1">
                 <h3 className="flex items-center gap-2 font-semibold">
                   <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
-                  Pague por PIX
+                  {openCharge.kind === 'DIFFERENCE' ? `Pague a diferença de ${brl(openCharge.amountCents)} por PIX` : 'Pague por PIX'}
                 </h3>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Aponte a câmera do banco para o código, ou use o copia e cola abaixo.
@@ -807,6 +864,8 @@ export function BillingView({
           const mesmo = plan.current && escolha.product === data.product;
           const aviso = mudancaDeModulos(data.product, escolha.product);
           const assinando = !data.renewsAutomatically;
+          // No meio de um período pago, subir de plano tem diferença a pagar agora.
+          const diferenca = assinando ? 0 : (data.differences?.byPlan[`${escolha.tier}:${escolha.product}`] ?? 0);
           return (
             <div
               id="confirmar-plano"
@@ -827,13 +886,15 @@ export function BillingView({
                   ? `Você não paga nada hoje: a cobrança de ${total}, pelos ${prazo} meses, só vence em ${dataSP(data.trialEndsAt)}, quando o teste termina. `
                   : assinando
                     ? `A cobrança de ${total}, pelos ${prazo} meses, sai hoje, na forma de pagamento escolhida. `
-                    : `O valor e o prazo novos valem a partir da próxima renovação${data.currentPeriodEnd ? `, em ${date(data.currentPeriodEnd)}` : ''}. `}
-                {aviso}
+                    : diferenca > 0 && data.differences
+                      ? `Você paga agora só a diferença de ${brl(diferenca)}, proporcional aos ${data.differences.daysLeft} dias que faltam do período já pago (até ${date(data.differences.periodEnd)}). O plano novo vale assim que o pagamento for confirmado, e a renovação seguinte já sai por ${total}. `
+                      : `A troca vale na hora, sem nada a pagar agora. O valor e o prazo novos entram na próxima renovação${data.currentPeriodEnd ? `, em ${date(data.currentPeriodEnd)}` : ''}. `}
+                {diferenca > 0 ? null : aviso}
                 {' '}O plano renova a cada {prazo} meses. Você pode cancelar a renovação quando quiser, e o período já pago
                 continua valendo até o fim.
               </p>
 
-              {assinando && !openCharge && (
+              {assinando && !periodCharge && (
                 <fieldset className="mt-4">
                   <legend className="text-sm font-medium">Como você prefere pagar?</legend>
                   <div className="mt-2.5 inline-flex flex-wrap gap-2" role="radiogroup" aria-label="Forma de pagamento">
@@ -878,7 +939,7 @@ export function BillingView({
                   className="btn-primary btn-md"
                 >
                   {pending && choosing === escolha.tier && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                  {assinando ? 'Assinar agora' : 'Confirmar a troca'}
+                  {assinando ? 'Assinar agora' : diferenca > 0 ? `Gerar a cobrança de ${brl(diferenca)}` : 'Confirmar a troca'}
                 </button>
                 {data.trialOpen && !mesmo && (
                   <button
@@ -927,7 +988,10 @@ export function BillingView({
                   const s = CHARGE_STATUS[c.status] ?? CHARGE_STATUS.PENDING;
                   return (
                     <tr key={c.id} className="border-b border-border last:border-0">
-                      <td className="py-3 tabular-nums">{date(c.dueDate)}</td>
+                      <td className="py-3 tabular-nums">
+                        {date(c.dueDate)}
+                        {c.kind === 'DIFFERENCE' && <span className="ml-2 text-xs text-muted-foreground">diferença</span>}
+                      </td>
                       <td className="py-3 font-medium tabular-nums">{brl(c.amountCents)}</td>
                       <td className="py-3">
                         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>

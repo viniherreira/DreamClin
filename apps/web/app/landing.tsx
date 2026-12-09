@@ -786,7 +786,7 @@ export const FAQS = [
   },
   {
     q: 'Posso trocar de plano depois?',
-    a: 'Quando quiser, pela tela de Plano. Subir de plano ou acrescentar o CRM vale na hora; o valor e o prazo novos entram na próxima renovação. Ao trocar de produto, nada é apagado: leads, conversas e pacientes ficam guardados.',
+    a: 'Quando quiser, pela tela de Plano. Para subir de plano, ligar o CRM ou incluir mais usuários no meio de um período já pago, você paga só a diferença, proporcional ao tempo que falta, e a mudança vale assim que o pagamento é confirmado. Descer de plano vale na hora, e o valor novo entra na próxima renovação. Ao trocar de produto, nada é apagado: leads, conversas e pacientes ficam guardados.',
   },
   {
     q: 'Qual é o prazo dos planos? Tem multa para cancelar?',

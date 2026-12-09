@@ -36,10 +36,24 @@ export function CrmTurnOffButton() {
 }
 
 /** A chave "Acesso ao CRM" de uma pessoa da equipe. */
-export function CrmSeatToggle({ userId, name, on, hint }: { userId: string; name: string; on: boolean; hint: string }) {
+export function CrmSeatToggle({
+  userId,
+  name,
+  on,
+  hint,
+  waiting = false,
+}: {
+  userId: string;
+  name: string;
+  on: boolean;
+  hint: string;
+  /** O acesso foi pedido e espera o pagamento da diferença. */
+  waiting?: boolean;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
   // A chave muda na hora do clique; se o servidor recusar, volta.
   const [ligada, setLigada] = useState(on);
   useEffect(() => {
@@ -48,7 +62,7 @@ export function CrmSeatToggle({ userId, name, on, hint }: { userId: string; name
   return (
     <div className="flex flex-col items-end gap-1">
       <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-        <span className="text-xs text-muted-foreground">{hint}</span>
+        <span className="text-xs text-muted-foreground">{waiting && !ligada ? 'aguardando o pagamento da diferença' : hint}</span>
         <input
           type="checkbox"
           role="switch"
@@ -57,6 +71,7 @@ export function CrmSeatToggle({ userId, name, on, hint }: { userId: string; name
           aria-label={`Acesso ao CRM para ${name}`}
           onChange={(e) => {
             setErro('');
+            setAviso('');
             const quer = e.target.checked;
             setLigada(quer);
             start(async () => {
@@ -64,6 +79,10 @@ export function CrmSeatToggle({ userId, name, on, hint }: { userId: string; name
               if (!r.ok) {
                 setLigada(!quer);
                 setErro(r.message);
+              } else if (r.pending) {
+                // O acesso só vale depois de a diferença ser paga.
+                setLigada(false);
+                setAviso(r.message ?? '');
               }
               router.refresh();
             });
@@ -72,6 +91,12 @@ export function CrmSeatToggle({ userId, name, on, hint }: { userId: string; name
         />
       </label>
       {erro && <p role="alert" className="max-w-xs text-right text-xs text-destructive">{erro}</p>}
+      {aviso && (
+        <p role="status" className="max-w-xs text-right text-xs text-muted-foreground">
+          {aviso}{' '}
+          <a href="#plano" className="font-medium text-primary hover:underline">Ver a cobrança</a>
+        </p>
+      )}
     </div>
   );
 }

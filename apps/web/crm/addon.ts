@@ -11,7 +11,7 @@ import {
   trialAvailable,
 } from './billing';
 import type { Modules } from '@/lib/products';
-import { periodTotalCents, planForTerm, termOf } from '@/lib/terms';
+import { periodTotalCents, planForTerm, termOf, type AsaasCycle } from '@/lib/terms';
 
 /**
  * O CRM como adicional pago: ligar (com teste de 14 dias na primeira vez),
@@ -61,7 +61,7 @@ function valueFor(plan: PlanPrice, clinicEnabled: boolean, status: ReturnType<ty
 /** O que `syncBillingValue` precisa do Asaas — injetável para teste. */
 export interface BillingGateway {
   configured: () => boolean;
-  updateValue: (subscriptionId: string, priceCents: number, planName: string, description: string) => Promise<void>;
+  updateValue: (subscriptionId: string, priceCents: number, planName: string, description: string, cycle?: AsaasCycle) => Promise<void>;
 }
 
 async function defaultGateway(): Promise<BillingGateway> {
@@ -117,14 +117,50 @@ export async function syncBillingValue(
   const gw = gateway ?? (await defaultGateway());
   if (!gw.configured()) return { sent: false, reason: 'not-configured' };
 
+  // O ciclo vai junto: o prazo guardado é o que a próxima renovação cobra.
   await gw.updateValue(
     sub.asaasSubscriptionId,
     valueCents,
     sub.plan.name,
     subscriptionDescription(sub.plan.name, status, seats, !sub.clinicEnabled, months),
+    termOf(sub.termMonths).cycle,
   );
   await prisma.subscription.update({ where: { id: sub.id }, data: { billedValueCents: valueCents } });
   return { sent: true, valueCents };
+}
+
+/** Uma situação hipotética da clínica, para saber quanto ela custaria por mês. */
+export interface MonthlyScenario {
+  /** O plano (tamanho). Padrão: o atual. */
+  plan?: PlanPrice;
+  /** Os módulos. Padrão: os atuais. */
+  modules?: Modules;
+  /** Pessoas a mais no CRM, além de quem já tem acesso. */
+  addSeats?: number;
+  /** Os meses do período: é deles que sai o desconto. */
+  months: number;
+}
+
+/**
+ * Carrega a assinatura e a equipe uma vez e devolve uma função que diz quanto a
+ * clínica custaria por mês em cada situação (outro plano, outro produto, mais
+ * gente no CRM). É a base da diferença cobrada no meio do período.
+ */
+export async function monthlyQuoter(tenantId: string, now: Date = new Date()) {
+  const [sub, users] = await Promise.all([
+    prisma.subscription.findUnique({
+      where: { tenantId },
+      select: { clinicEnabled: true, crmEnabled: true, crmTrialEndsAt: true, complimentary: true, plan: { select: PLAN_PRICE } },
+    }),
+    prisma.user.findMany({ where: { tenantId }, select: { active: true, crmSeat: true, role: true } }),
+  ]);
+  const seats = seatsCharged(users);
+  return (cenario: MonthlyScenario): number => {
+    if (!sub) return 0;
+    const modules = cenario.modules ?? { clinicEnabled: sub.clinicEnabled, crmEnabled: sub.crmEnabled };
+    const status = crmStatus({ ...sub, crmEnabled: modules.crmEnabled }, now);
+    return valueFor(cenario.plan ?? sub.plan, modules.clinicEnabled, status, seats + (cenario.addSeats ?? 0), cenario.months);
+  };
 }
 
 /**
@@ -185,11 +221,9 @@ export async function turnOnCrm(
   });
   if (!sub) return { ok: false, message: 'A clínica ainda não tem um plano. Escolha um plano primeiro.' };
 
-  // Ainda no teste grátis da clínica, sem assinar: o CRM entra nele (o plano
-  // vira o Completo) e os 14 dias do CRM ficam guardados para depois.
-  const noTesteDaClinica =
-    sub.status === 'TRIALING' && Boolean(sub.trialEndsAt && sub.trialEndsAt > now) && !sub.asaasSubscriptionId;
-  const comTeste = !sub.complimentary && !noTesteDaClinica && trialAvailable(sub);
+  const modo = turnOnMode(sub, now);
+  const noTesteDaClinica = modo === 'in-trial';
+  const comTeste = modo === 'trial';
   const quem = await prisma.user.findFirst({ where: { id: userId, tenantId, active: true }, select: { role: true } });
 
   await prisma.$transaction([
@@ -213,11 +247,39 @@ export async function turnOnCrm(
       },
     }),
   ]);
-  return { ok: true, mode: sub.complimentary ? 'complimentary' : noTesteDaClinica ? 'in-trial' : comTeste ? 'trial' : 'paid' };
+  return { ok: true, mode: modo };
+}
+
+type TurnOnMode = 'trial' | 'paid' | 'complimentary' | 'in-trial';
+
+function turnOnMode(
+  sub: { complimentary: boolean; status: string; trialEndsAt: Date | null; asaasSubscriptionId: string | null; crmTrialEndsAt: Date | null },
+  now: Date,
+): TurnOnMode {
+  if (sub.complimentary) return 'complimentary';
+  // Ainda no teste grátis da clínica, sem assinar: o CRM entra nele (o plano
+  // vira o Completo) e os 14 dias do CRM ficam guardados para depois.
+  const noTesteDaClinica =
+    sub.status === 'TRIALING' && Boolean(sub.trialEndsAt && sub.trialEndsAt > now) && !sub.asaasSubscriptionId;
+  if (noTesteDaClinica) return 'in-trial';
+  return trialAvailable(sub) ? 'trial' : 'paid';
+}
+
+/**
+ * Como o CRM ligaria agora: no teste de 14 dias, já pagando, na cortesia ou
+ * dentro do teste grátis da clínica. Só o "já pagando" pode ter diferença a
+ * cobrar antes de ligar.
+ */
+export async function crmTurnOnMode(tenantId: string, now: Date = new Date()): Promise<TurnOnMode | null> {
+  const sub = await prisma.subscription.findUnique({
+    where: { tenantId },
+    select: { complimentary: true, status: true, trialEndsAt: true, asaasSubscriptionId: true, crmTrialEndsAt: true },
+  });
+  return sub ? turnOnMode(sub, now) : null;
 }
 
 /** Desliga o CRM: sai da cobrança, os dados ficam guardados para religar. */
-export async function turnOffCrm(tenantId: string, userId: string): Promise<Result> {
+export async function turnOffCrm(tenantId: string, userId: string | null): Promise<Result> {
   const sub = await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true, crmEnabled: true } });
   if (!sub) return { ok: false, message: 'Assinatura não encontrada.' };
   if (!sub.crmEnabled) return { ok: true };
