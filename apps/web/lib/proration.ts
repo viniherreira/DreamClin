@@ -44,19 +44,25 @@ export function periodMonths(start: Date, end: Date): number {
  * O período pago em curso, ou null quando não há um: cortesia, teste grátis,
  * nada pago ainda, ou o período já acabou. Sem período pago em curso não existe
  * diferença a cobrar; a mudança só acerta o valor da próxima cobrança.
+ *
+ * Um período pago que ainda não começou também conta: quem paga durante o teste
+ * grátis tem o período contado do fim do teste. Subir de plano antes disso
+ * cobra a diferença do período inteiro, senão o período sairia no plano novo
+ * pelo preço do antigo.
  */
 export function runningPeriod(sub: PeriodState | null, now: Date = new Date()): RunningPeriod | null {
   if (!sub || sub.complimentary) return null;
   if (sub.paidMonthlyCents === null) return null;
   if (sub.status === 'TRIALING') return null;
   const { currentPeriodStart: start, currentPeriodEnd: end } = sub;
-  if (!(start.getTime() <= now.getTime() && now.getTime() < end.getTime())) return null;
+  if (!(now.getTime() < end.getTime() && start.getTime() < end.getTime())) return null;
   return { start, end, months: periodMonths(start, end), paidMonthlyCents: sub.paidMonthlyCents };
 }
 
-/** Dias que faltam para o período acabar (arredonda para cima). */
+/** Dias que faltam para o período acabar (arredonda para cima); antes de ele começar, o período inteiro. */
 export function daysLeft(period: RunningPeriod, now: Date = new Date()): number {
-  return Math.max(0, Math.ceil((period.end.getTime() - now.getTime()) / DAY_MS));
+  const desde = Math.max(now.getTime(), period.start.getTime());
+  return Math.max(0, Math.ceil((period.end.getTime() - desde) / DAY_MS));
 }
 
 /**

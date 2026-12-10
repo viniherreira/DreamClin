@@ -30,7 +30,14 @@ describe('período pago em curso', () => {
     expect(runningPeriod({ ...anual, status: 'TRIALING' }, dia('2027-03-01'))).toBeNull();
     expect(runningPeriod({ ...anual, complimentary: true }, dia('2027-03-01'))).toBeNull();
     expect(runningPeriod(anual, dia('2027-12-08'))).toBeNull();
-    expect(runningPeriod(anual, dia('2026-12-07'))).toBeNull();
+  });
+
+  it('pago durante o teste grátis: o período que ainda vai começar já conta, inteiro', () => {
+    const p = runningPeriod(anual, dia('2026-12-01'))!;
+    expect(p.months).toBe(12);
+    expect(daysLeft(p, dia('2026-12-01'))).toBe(365);
+    // Subir de plano antes de o período começar cobra a diferença do ano todo.
+    expect(differenceCents(p, 30_500, dia('2026-12-01'))).toBe((30_500 - 16_900) * 12);
   });
 
   it('quem cancelou segue com o período pago até o fim', () => {
