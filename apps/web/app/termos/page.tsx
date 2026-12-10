@@ -66,6 +66,10 @@ export default function TermosPage() {
           A clínica pode cancelar a renovação quando quiser, sem multa. O período já pago continua valendo até o fim, com acesso
           completo.
         </li>
+        <li>
+          O valor de um período já pago não é devolvido, nem em parte: nem ao cancelar a renovação, nem ao descer de plano, tirar
+          usuários ou trocar o prazo no meio do período.
+        </li>
         <li>Mudanças de preço são avisadas com antecedência e valem a partir do ciclo seguinte.</li>
         <li>Sem pagamento, o acesso pode ficar restrito à consulta dos dados até a regularização.</li>
         <li>

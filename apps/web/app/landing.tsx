@@ -790,7 +790,7 @@ export const FAQS = [
   },
   {
     q: 'Qual é o prazo dos planos? Tem multa para cancelar?',
-    a: 'Os planos são de 3, 6 ou 12 meses, pagos de uma vez por PIX, boleto ou cartão; quanto maior o prazo, menor o valor por mês. Não há multa: você cancela a renovação pela própria tela de Plano e continua com acesso até o fim do período já pago. Também não há taxa de instalação.',
+    a: 'Os planos são de 3, 6 ou 12 meses, pagos de uma vez por PIX, boleto ou cartão; quanto maior o prazo, menor o valor por mês. Não há multa: você cancela a renovação pela própria tela de Plano e continua com acesso até o fim do período já pago. O valor já pago não é devolvido. Também não há taxa de instalação.',
   },
   {
     q: 'O WhatsApp é oficial mesmo? Quanto custa?',
