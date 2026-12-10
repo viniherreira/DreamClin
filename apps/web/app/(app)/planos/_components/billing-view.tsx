@@ -891,7 +891,7 @@ export function BillingView({
                       : `A troca vale na hora, sem nada a pagar agora. O valor e o prazo novos entram na próxima renovação${data.currentPeriodEnd ? `, em ${date(data.currentPeriodEnd)}` : ''}. `}
                 {diferenca > 0 ? null : aviso}
                 {' '}O plano renova a cada {prazo} meses. Você pode cancelar a renovação quando quiser, e o período já pago
-                continua valendo até o fim.
+                continua valendo até o fim. O valor já pago não é devolvido.
               </p>
 
               {assinando && !periodCharge && (
@@ -1103,7 +1103,7 @@ function CancelarAssinatura({ data }: { data: BillingData }) {
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
             Você pode cancelar a renovação quando quiser, sem multa e sem precisar falar com ninguém. O
-            período já pago continua valendo até o fim.
+            período já pago continua valendo até o fim, e o valor dele não é devolvido.
           </p>
           <button
             type="button"

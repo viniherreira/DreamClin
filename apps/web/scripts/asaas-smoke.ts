@@ -2,7 +2,7 @@
  * Exercises the whole Asaas path against the sandbox: customer, subscription,
  * charge, PIX code — then cleans up after itself.
  *
- *   pnpm --filter @clinicaiq/web exec tsx --env-file=.env.local scripts/asaas-smoke.ts
+ *   pnpm --filter @clinicaiq/web exec tsx --conditions=react-server --env-file=.env.local scripts/asaas-smoke.ts
  *
  * Refuses to run outside the sandbox: this creates and cancels real
  * subscriptions, which is not something to discover in production.
