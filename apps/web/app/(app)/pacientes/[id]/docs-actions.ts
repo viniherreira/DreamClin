@@ -138,6 +138,8 @@ export async function saveDocumentAction(
   const title = (input.title ?? '').trim().slice(0, 120) || 'Documento';
   if (input.professionalId && !(await prisma.professional.count({ where: { id: input.professionalId, tenantId: c.tenantId } }))) return { ok: false, message: 'Profissional não encontrado.' };
   if (input.appointmentId && !(await prisma.appointment.count({ where: { id: input.appointmentId, tenantId: c.tenantId, patientId } }))) return { ok: false, message: 'Agendamento não encontrado.' };
+  // O modelo usado precisa ser desta clínica.
+  if (input.templateId && !(await prisma.documentTemplate.count({ where: { id: input.templateId, tenantId: c.tenantId } }))) return { ok: false, message: 'Modelo não encontrado.' };
   if (input.id) {
     const atual = await getTenantClient(c.tenantId).patientDocument.findFirst({ where: { id: input.id, patientId }, select: { id: true, signatures: { where: { status: 'SIGNED' }, select: { id: true } } } });
     if (!atual) return { ok: false, message: 'Documento não encontrado.' };
@@ -176,6 +178,8 @@ export async function sendQuestionnaireAction(patientId: string, questionnaireId
   if (!(await ownPatient(c.tenantId, patientId))) return { ok: false, message: 'Paciente não encontrado.' };
   const q = await getTenantClient(c.tenantId).questionnaire.findFirst({ where: { id: questionnaireId, active: true }, select: { name: true } });
   if (!q) return { ok: false, message: 'Questionário não encontrado.' };
+  // O agendamento precisa ser desta clínica e deste paciente.
+  if (appointmentId && !(await prisma.appointment.count({ where: { id: appointmentId, tenantId: c.tenantId, patientId } }))) return { ok: false, message: 'Agendamento não encontrado.' };
   const token = newToken();
   await prisma.questionnaireRequest.create({
     data: { tenantId: c.tenantId, patientId, questionnaireId, token, expiresAt: new Date(Date.now() + LINK_TTL_MS.questionnaire), appointmentId: appointmentId || null, createdById: c.userId },
