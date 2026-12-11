@@ -1,5 +1,6 @@
 'use server';
 
+import { prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { billAppointmentTx, discardUnpaidTitleTx, noChargeTx, openTitleOf, quoteItemsFor, undoNoChargeTx, type ApptEnv } from '@/fin/appointments';
@@ -69,7 +70,8 @@ export async function appointmentItemsForEdit(appointmentId: string): Promise<{ 
   });
   if (!a) return null;
   const qIds = a.items.map((i) => i.quoteItemId).filter((x): x is string => Boolean(x));
-  const numeros = new Map((qIds.length ? await db.quoteItem.findMany({ where: { id: { in: qIds }, quote: { tenantId: gate.ctx.tenantId } }, select: { id: true, quote: { select: { number: true } } } }) : []).map((q) => [q.id, q.quote.number]));
+  // QuoteItem não tem tenantId: vai pelo cliente cru, filtrado pela clínica do orçamento.
+  const numeros = new Map((qIds.length ? await prisma.quoteItem.findMany({ where: { id: { in: qIds }, quote: { tenantId: gate.ctx.tenantId } }, select: { id: true, quote: { select: { number: true } } } }) : []).map((q) => [q.id, q.quote.number]));
   const items: EditItem[] = a.items.length
     ? a.items.map((i) => ({
         procedureId: i.procedureId,
