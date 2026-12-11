@@ -64,6 +64,8 @@ export type Capability =
   // ── Paciente e agenda (spec 2026-11-18).
   /** Exportar a lista de pacientes e a ficha (a recepção, só se a clínica liberar). */
   | 'pacientes_exportar'
+  /** Excluir paciente (sai da lista; os dados ficam no sistema). */
+  | 'pacientes_excluir'
   /** Excluir agendamento lançado por engano (some da agenda, fica na auditoria). */
   | 'agenda_excluir'
   /** Alterações em massa na agenda. */
@@ -125,7 +127,7 @@ const FIN_GESTAO: readonly Capability[] = [...FIN_RECEPCAO, 'fin_caixas_outros',
  * Exportar pela recepção depende da clínica (`Tenant.settings.patients.receptionCanExport`,
  * conferido em `lib/access.ts`); apagar anexo pelo profissional, só os dele (na action).
  */
-const PAC_GESTAO: readonly Capability[] = ['pacientes_exportar', 'agenda_excluir', 'agenda_massa', 'anexos_apagar', 'agenda_config'];
+const PAC_GESTAO: readonly Capability[] = ['pacientes_exportar', 'pacientes_excluir', 'agenda_excluir', 'agenda_massa', 'anexos_apagar', 'agenda_config'];
 
 const GRANTS: Record<Role, readonly Capability[]> = {
   OWNER: [...DIA_A_DIA, ...ADMIN_ONLY, ...CRM_ADMIN, ...FIN_GESTAO, ...PAC_GESTAO],
@@ -177,6 +179,7 @@ const LABEL: Record<Capability, string> = {
   fin_relatorios: 'os relatórios gerenciais do financeiro',
   fin_config: 'as configurações do financeiro',
   pacientes_exportar: 'exportar pacientes',
+  pacientes_excluir: 'excluir pacientes',
   agenda_excluir: 'excluir agendamentos',
   agenda_massa: 'as alterações em massa da agenda',
   anexos_apagar: 'apagar anexos',

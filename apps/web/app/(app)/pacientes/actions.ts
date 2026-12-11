@@ -613,22 +613,29 @@ export async function togglePatientActive(id: string) {
 
 // ─── Soft delete ──────────────────────────────────────────────────────────────
 
-export async function deletePatient(id: string) {
+/**
+ * Tira o paciente da lista (os dados ficam no sistema). Só o dono e o
+ * administrador: some da agenda, dos lembretes e das buscas, e a base de
+ * pacientes é o que a clínica não pode perder.
+ */
+export async function deletePatient(id: string): Promise<{ ok: true } | { ok: false; message: string }> {
   const { tenantId, userId } = await requireTenant();
 
-  const bloqueio = await writeBlocked(tenantId);
-  if (bloqueio) return;
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'pacientes_excluir'));
+  if (bloqueio) return { ok: false, message: bloqueio };
 
-  await prisma.patient.update({
-    where: { id, tenantId },
+  const { count } = await prisma.patient.updateMany({
+    where: { id, tenantId, deletedAt: null },
     data: { deletedAt: new Date(), updatedById: userId },
   });
+  if (!count) return { ok: false, message: 'Paciente não encontrado.' };
 
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'DELETE', entity: 'Patient', entityId: id },
   });
 
   revalidatePath('/pacientes');
+  return { ok: true };
 }
 
 // ─── Add note ─────────────────────────────────────────────────────────────────

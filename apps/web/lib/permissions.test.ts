@@ -114,7 +114,7 @@ describe('capabilityDeniedMessage', () => {
 
 describe('can — paciente e agenda', () => {
   it('exportar, excluir, mexer em massa e apagar anexos são de dono e admin', () => {
-    for (const cap of ['pacientes_exportar', 'agenda_excluir', 'agenda_massa', 'anexos_apagar'] as const) {
+    for (const cap of ['pacientes_exportar', 'pacientes_excluir', 'agenda_excluir', 'agenda_massa', 'anexos_apagar'] as const) {
       expect(PAPEIS.filter((r) => can(r, cap))).toEqual(['OWNER', 'ADMIN']);
     }
   });
