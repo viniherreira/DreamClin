@@ -13,4 +13,13 @@ describe('manifesto do conector', () => {
     // O Flow só aceita a marca em consulta.
     expect(busca.kind).toBe('read');
   });
+
+  it('as consultas de dinheiro só leem e avisam que os valores vêm em centavos', () => {
+    for (const nome of ['faturamento', 'saldo_devedor', 'buscar_orcamentos']) {
+      const t = MANIFEST.tools.find((x) => x.name === nome)!;
+      expect(t.kind).toBe('read');
+      expect(t.description).toContain('centavos');
+    }
+    expect(MANIFEST.tools.find((x) => x.name === 'listar_leads')!.kind).toBe('read');
+  });
 });

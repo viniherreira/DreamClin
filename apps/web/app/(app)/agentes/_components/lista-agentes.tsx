@@ -42,7 +42,7 @@ export function ListaAgentes({ agentes }: { agentes: Agente[] }) {
       {agentes.length === 0 && (
         <div className="rounded-xl border border-border bg-surface px-5 py-10 text-center">
           <p className="font-medium">Nenhum agente ligado à clínica</p>
-          <p className="mt-1 text-sm text-muted-foreground">Crie o primeiro no Flow.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Crie o primeiro no riaflo.</p>
         </div>
       )}
 
@@ -94,7 +94,7 @@ export function ListaAgentes({ agentes }: { agentes: Agente[] }) {
 
       <form action="/api/flow/open" method="post" target="_blank">
         <button type="submit" className="btn-outline btn-md">
-          Ajustar regras e criar agentes no Flow
+          Ajustar regras e criar agentes no riaflo
           <ExternalLink className="h-4 w-4" aria-hidden="true" />
           <span className="sr-only">(abre em outra aba)</span>
         </button>

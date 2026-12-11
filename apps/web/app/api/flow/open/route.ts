@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     activeLink(access.tenantId),
     getTenantClient(access.tenantId).user.findFirst({ where: { id: access.userId }, select: { name: true } }),
   ]);
-  if (!link) return text('Esta clínica não está ligada ao Flow.', 404);
+  if (!link) return text('Esta clínica não está ligada ao riaflo.', 404);
   const url = await panelLink(link.accountId, { ref: access.userId, name: user?.name || 'Equipe' });
   return url ? NextResponse.redirect(url, 303) : text('Não foi possível abrir o painel. Tente de novo.', 502);
 }

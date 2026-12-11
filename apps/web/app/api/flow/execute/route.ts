@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   const { action_id: actionId, tool } = payload ?? {};
   if (!payload || typeof actionId !== 'string' || typeof tool !== 'string') return new Response(null, { status: 400 });
   const tenantId = await tenantOf(payload.external_ref);
-  if (!tenantId) return Response.json(fail('not_enabled', 'esta clínica não está ligada ao Flow'));
+  if (!tenantId) return Response.json(fail('not_enabled', 'esta clínica não está ligada ao riaflo'));
   const who = payload.on_behalf_of as { ref?: unknown } | undefined;
   // Presente mas torto vira um id que não existe: nunca vira "sem pessoa".
   const ref = who === undefined ? undefined : typeof who?.ref === 'string' ? who.ref : '';

@@ -96,7 +96,7 @@ async def scenario(mcp: Client, run: str) -> None:
 
     again = await call("criar_agendamento", **booking)
     assert again.get("duplicate") is True and again["action"]["id"] == made["action"]["id"], again
-    print("5. Mesmo pedido de novo: o Flow não marcou duas vezes")
+    print("5. Mesmo pedido de novo: o riaflo não marcou duas vezes")
 
     taken = await call("criar_agendamento", **booking, idempotency_key=f"outra-{run}")
     assert taken["action"]["status"] == "failed", taken

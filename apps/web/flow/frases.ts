@@ -133,7 +133,7 @@ const FALHAS: Record<string, string> = {
   invalid_state: 'Consulta já não estava em aberto',
   subscription_blocked: 'Assinatura com pendência',
   unit_required: 'Faltou a unidade',
-  not_enabled: 'Flow desligado na clínica',
+  not_enabled: 'riaflo desligado na clínica',
 };
 
 const ESTADOS: Record<string, { rotulo: string; tom: Tom }> = {
@@ -193,4 +193,4 @@ const ERROS: Record<string, string> = {
 };
 
 export const erroDoFlow = (code: string | undefined) =>
-  (code && ERROS[code]) || 'Não deu para falar com o Flow. Tente de novo.';
+  (code && ERROS[code]) || 'Não deu para falar com o riaflo. Tente de novo.';

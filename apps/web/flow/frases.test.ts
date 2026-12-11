@@ -77,6 +77,7 @@ describe('estado', () => {
     expect(de('blocked')).toEqual({ rotulo: 'Bloqueado pelas regras', tom: 'erro' });
     expect(de('failed', { ok: false, error: { code: 'slot_taken' } })).toEqual({ rotulo: 'Horário ocupado', tom: 'erro' });
     expect(de('failed', { ok: false, error: { code: 'holiday' } })).toEqual({ rotulo: 'Feriado', tom: 'erro' });
+    expect(de('failed', { ok: false, error: { code: 'not_enabled' } })).toEqual({ rotulo: 'riaflo desligado na clínica', tom: 'erro' });
     expect(de('failed', { ok: false, error: { code: 'outro' } })).toEqual({ rotulo: 'Não deu certo', tom: 'erro' });
   });
 
@@ -147,6 +148,6 @@ describe('erro ao decidir', () => {
     expect(erroDoFlow('approval_not_pending')).toBe('Esse pedido já foi decidido.');
     expect(erroDoFlow('approval_expired')).toBe('O prazo desse pedido venceu.');
     expect(erroDoFlow('agent_disabled')).toBe('O agente está pausado. Reative-o para aprovar, ou recuse o pedido.');
-    expect(erroDoFlow(undefined)).toBe('Não deu para falar com o Flow. Tente de novo.');
+    expect(erroDoFlow(undefined)).toBe('Não deu para falar com o riaflo. Tente de novo.');
   });
 });

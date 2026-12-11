@@ -22,7 +22,7 @@ export class FlowRecusou extends Error {
 
 async function call<T>(accountId: string, path: string, method = 'GET', body?: object): Promise<T> {
   const config = flowConfig();
-  if (!config) throw new FlowIndisponivel('Flow não configurado');
+  if (!config) throw new FlowIndisponivel('riaflo não configurado');
   let res: Response;
   try {
     res = await fetch(`${config.url}/v1/connector/accounts/${encodeURIComponent(accountId)}${path}`, {

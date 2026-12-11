@@ -3,7 +3,8 @@ import 'server-only';
 /**
  * Consultas de dinheiro e de leads para o assistente. Os números saem das mesmas
  * contas das telas: com o financeiro completo, de títulos e movimentos; sem
- * ele, de pagamentos e orçamentos. Nunca saem CPF, telefone nem e-mail.
+ * ele, de pagamentos e orçamentos. O que sai vai ao provedor do modelo: valores
+ * em centavos, só o primeiro nome, e nunca CPF, telefone nem e-mail.
  */
 import { getTenantClient, type Prisma, type QuoteStatus } from '@clinicaiq/db';
 import { financeEnabled } from '@/fin/flag';
@@ -11,17 +12,16 @@ import { clinicNow } from '@/lib/availability';
 import { clinicDayOf } from '@/lib/tz';
 import { wallDate } from './dates';
 import type { Pessoa } from './pessoa';
+import { primeiroNome } from './primeiro-nome';
 import { fail, type Args, type Result } from './tools';
 
 const TETO = 50;
 const DIA_MS = 24 * 60 * 60_000;
 
-const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-/** "R$ 1.234,56", com espaço comum. */
-const reais = (cents: number) => brl.format(cents / 100).replace(/ /g, ' ');
 const centavos = (v: unknown) => Math.round(Number(v) * 100);
 
-const lista = <T>(itens: T[]) => ({ itens: itens.slice(0, TETO), total: itens.length, cortado: itens.length > TETO });
+/** Os primeiros `TETO`, com o total de verdade quando a consulta já veio cortada. */
+const lista = <T>(itens: T[], total = itens.length) => ({ itens: itens.slice(0, TETO), total, cortado: total > TETO });
 
 const FORMAS: Record<string, string> = {
   CASH: 'Dinheiro',
@@ -67,40 +67,43 @@ async function faturamento(tenantId: string, args: Args): Promise<Result> {
     data: {
       inicio: args.inicio,
       fim: args.fim,
-      total: reais(linhas.reduce((s, l) => s + l.cents, 0)),
+      totalCentavos: linhas.reduce((s, l) => s + l.cents, 0),
       recebimentos: linhas.length,
-      porForma: [...porForma.entries()].sort((a, b) => b[1] - a[1]).map(([forma, c]) => ({ forma, total: reais(c) })),
+      porForma: [...porForma.entries()].sort((a, b) => b[1] - a[1]).map(([forma, totalCentavos]) => ({ forma, totalCentavos })),
     },
   };
 }
 
 interface Divida {
   paciente: string;
+  numero: number;
   aberto: number;
   vencido: number;
 }
+
+const PACIENTE = { id: true, name: true, controlNumber: true } as const;
 
 async function dividas(tenantId: string, pacienteId?: string): Promise<Map<string, Divida>> {
   const db = getTenantClient(tenantId);
   const filtro = pacienteId ? { patientId: pacienteId } : {};
   const conta = new Map<string, Divida>();
-  const somar = (id: string, nome: string, aberto: number, vencido: number) => {
-    const c = conta.get(id) ?? { paciente: nome, aberto: 0, vencido: 0 };
+  const somar = (p: { id: string; name: string; controlNumber: number }, aberto: number, vencido: number) => {
+    const c = conta.get(p.id) ?? { paciente: primeiroNome(p.name), numero: p.controlNumber, aberto: 0, vencido: 0 };
     c.aberto += aberto;
     c.vencido += vencido;
-    conta.set(id, c);
+    conta.set(p.id, c);
   };
 
   if (await financeEnabled(tenantId)) {
     const hoje = wallDate(clinicNow().date)!;
     const titulos = await db.financialTitle.findMany({
       where: { direction: 'RECEIVABLE', status: { in: ['OPEN', 'PARTIAL'] }, patient: { deletedAt: null }, ...filtro },
-      select: { amount: true, paidAmount: true, dueDate: true, patient: { select: { id: true, name: true } } },
+      select: { amount: true, paidAmount: true, dueDate: true, patient: { select: PACIENTE } },
     });
     for (const t of titulos) {
       if (!t.patient) continue;
       const aberto = Math.max(0, centavos(t.amount) - centavos(t.paidAmount));
-      somar(t.patient.id, t.patient.name, aberto, t.dueDate < hoje ? aberto : 0);
+      somar(t.patient, aberto, t.dueDate < hoje ? aberto : 0);
     }
     return conta;
   }
@@ -108,14 +111,14 @@ async function dividas(tenantId: string, pacienteId?: string): Promise<Map<strin
   const [orcamentos, pagamentos] = await Promise.all([
     db.quote.findMany({
       where: { status: 'ACCEPTED', patient: { active: true, deletedAt: null }, ...filtro },
-      select: { total: true, patient: { select: { id: true, name: true } } },
+      select: { total: true, patient: { select: PACIENTE } },
     }),
     db.payment.findMany({
       where: { patient: { active: true, deletedAt: null }, ...filtro },
       select: { patientId: true, amount: true },
     }),
   ]);
-  for (const o of orcamentos) somar(o.patient.id, o.patient.name, centavos(o.total), 0);
+  for (const o of orcamentos) somar(o.patient, centavos(o.total), 0);
   for (const p of pagamentos) {
     const c = conta.get(p.patientId);
     if (c) c.aberto -= centavos(p.amount);
@@ -128,18 +131,19 @@ async function saldoDevedor(tenantId: string, args: Args): Promise<Result> {
   const devedores = [...(await dividas(tenantId, args.pacienteId)).entries()]
     .filter(([, d]) => d.aberto > 0)
     .sort(([, a], [, b]) => b.aberto - a.aberto);
-  const soma = (campo: 'aberto' | 'vencido') => reais(devedores.reduce((s, [, d]) => s + d[campo], 0));
+  const soma = (campo: 'aberto' | 'vencido') => devedores.reduce((s, [, d]) => s + d[campo], 0);
   return {
     ok: true,
     data: {
-      totalEmAberto: soma('aberto'),
-      ...(comVencimento ? { totalVencido: soma('vencido') } : {}),
+      totalEmAbertoCentavos: soma('aberto'),
+      ...(comVencimento ? { totalVencidoCentavos: soma('vencido') } : {}),
       ...lista(
         devedores.map(([id, d]) => ({
           pacienteId: id,
+          pacienteNumero: d.numero,
           paciente: d.paciente,
-          emAberto: reais(d.aberto),
-          ...(comVencimento ? { vencido: reais(d.vencido) } : {}),
+          emAbertoCentavos: d.aberto,
+          ...(comVencimento ? { vencidoCentavos: d.vencido } : {}),
         })),
       ),
     },
@@ -181,65 +185,83 @@ async function buscarOrcamentos(tenantId: string, args: Args): Promise<Result> {
         }
       : {}),
   };
-  const orcamentos = await getTenantClient(tenantId).quote.findMany({
-    where,
-    select: { number: true, status: true, total: true, sentAt: true, acceptedAt: true, patient: { select: { id: true, name: true } } },
-    orderBy: [{ sentAt: 'asc' }, { number: 'asc' }],
-    take: 500,
-  });
+  const db = getTenantClient(tenantId);
+  // A soma e a contagem saem do banco: valem para tudo, não só para o que cabe na lista.
+  const [tudo, orcamentos] = await Promise.all([
+    db.quote.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
+    db.quote.findMany({
+      where,
+      select: { number: true, status: true, total: true, sentAt: true, acceptedAt: true, patient: { select: PACIENTE } },
+      orderBy: [{ sentAt: 'asc' }, { number: 'asc' }],
+      take: TETO,
+    }),
+  ]);
   return {
     ok: true,
     data: {
-      valor: reais(orcamentos.reduce((s, o) => s + centavos(o.total), 0)),
+      valorCentavos: centavos(tudo._sum?.total ?? 0),
       ...lista(
         orcamentos.map((o) => ({
           numero: o.number,
           pacienteId: o.patient.id,
-          paciente: o.patient.name,
+          pacienteNumero: o.patient.controlNumber,
+          paciente: primeiroNome(o.patient.name),
           situacao: NOMES[o.status],
-          total: reais(centavos(o.total)),
+          totalCentavos: centavos(o.total),
           enviadoEm: o.sentAt ? clinicDayOf(o.sentAt) : null,
           aprovadoEm: o.acceptedAt ? clinicDayOf(o.acceptedAt) : null,
         })),
+        tudo._count?._all ?? 0,
       ),
     },
   };
 }
 
+/** A regra da aba "sem resposta" das conversas: esperando a equipe, e não recusada. */
+const SEM_RESPOSTA = { status: { not: 'DECLINED' }, awaitingReply: true } satisfies Prisma.ConversationWhereInput;
+
 async function listarLeads(tenantId: string, args: Args, pessoa: Pessoa): Promise<Result> {
-  const desde = args.desde ? wallDate(args.desde) : null;
-  if (args.desde && !desde) return fail('not_found', 'data inválida');
-  const leads = await getTenantClient(tenantId).lead.findMany({
-    where: {
-      deletedAt: null,
-      wonAt: null,
-      lostAt: null,
-      ...(desde ? { createdAt: { gte: new Date(`${args.desde}T00:00:00-03:00`) } } : {}),
-      ...(pessoa.soOsMeusLeads ? { OR: [{ assignedToId: pessoa.userId }, { assignedToId: null }] } : {}),
-    },
-    select: {
-      name: true,
-      createdAt: true,
-      stage: { select: { name: true } },
-      assignedTo: { select: { name: true } },
-      conversations: { select: { messages: { select: { direction: true, at: true }, orderBy: { at: 'desc' }, take: 1 } } },
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 500,
-  });
-  const itens = leads.map((l) => {
-    // Sem resposta: a última mensagem de alguma conversa é do contato.
-    const semResposta = l.conversations.some((c) => c.messages[0]?.direction === 'INBOUND');
-    return {
-      nome: l.name,
-      etapa: l.stage.name,
-      responsavel: l.assignedTo?.name ?? null,
-      chegouEm: l.createdAt.toISOString().slice(0, 10),
-      semResposta,
-    };
-  });
-  const escolhidos = String(args.semResposta) === 'true' ? itens.filter((i) => i.semResposta) : itens;
-  return { ok: true, data: lista(escolhidos) };
+  // O dia é o do relógio da clínica: Brasília, sem horário de verão.
+  if (args.desde && !wallDate(args.desde)) return fail('not_found', 'data inválida');
+  const where: Prisma.LeadWhereInput = {
+    deletedAt: null,
+    wonAt: null,
+    lostAt: null,
+    ...(args.desde ? { createdAt: { gte: new Date(`${args.desde}T00:00:00-03:00`) } } : {}),
+    ...(String(args.semResposta) === 'true' ? { conversations: { some: SEM_RESPOSTA } } : {}),
+    ...(pessoa.soOsMeusLeads ? { OR: [{ assignedToId: pessoa.userId }, { assignedToId: null }] } : {}),
+  };
+  const db = getTenantClient(tenantId);
+  const [total, leads] = await Promise.all([
+    db.lead.count({ where }),
+    db.lead.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        createdAt: true,
+        stage: { select: { name: true } },
+        assignedTo: { select: { name: true } },
+        conversations: { where: SEM_RESPOSTA, select: { id: true }, take: 1 },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: TETO,
+    }),
+  ]);
+  return {
+    ok: true,
+    data: lista(
+      leads.map((l) => ({
+        id: l.id,
+        nome: primeiroNome(l.name),
+        etapa: l.stage.name,
+        responsavel: l.assignedTo ? primeiroNome(l.assignedTo.name) : null,
+        chegouEm: clinicDayOf(l.createdAt),
+        semResposta: l.conversations.length > 0,
+      })),
+      total,
+    ),
+  };
 }
 
 export const CONSULTAS: Record<string, (tenantId: string, args: Args, pessoa: Pessoa) => Promise<Result>> = {

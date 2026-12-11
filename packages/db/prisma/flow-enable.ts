@@ -35,7 +35,7 @@ async function ligarAssistente(tenantId: string, accountId: string, adminKey?: s
       method: 'POST',
       headers: { Authorization: `Bearer ${key}` },
     });
-    if (!keys.ok) throw new Error(`O Flow recusou a chave: ${keys.status}`);
+    if (!keys.ok) throw new Error(`O riaflo recusou a chave: ${keys.status}`);
     admin = ((await keys.json()) as { admin_key: string }).admin_key;
   }
   const res = await fetch(`${url}/v1/agents`, {
@@ -46,7 +46,7 @@ async function ligarAssistente(tenantId: string, accountId: string, adminKey?: s
       rules: LEITURAS.map((t) => ({ tool: `dreamclin.${t}`, mode: 'allow' })),
     }),
   });
-  if (!res.ok) throw new Error(`O Flow não criou o agente (${res.status}): sincronize o conector e rode de novo.`);
+  if (!res.ok) throw new Error(`O riaflo não criou o agente (${res.status}): sincronize o conector e rode de novo.`);
   const { key: agentKey } = (await res.json()) as { key: string };
   await prisma.flowConnection.update({
     where: { tenantId },
@@ -74,13 +74,13 @@ async function main() {
   if (flag === '--off') {
     await prisma.flowConnection.updateMany({ where: { tenantId: tenant.id }, data: { disabledAt: new Date() } });
     await audit('flow.disabled');
-    console.log(`Flow desligado para ${tenant.name}.`);
+    console.log(`riaflo desligado para ${tenant.name}.`);
     return;
   }
   if (tenant.flowConnection) {
     await prisma.flowConnection.update({ where: { tenantId: tenant.id }, data: { disabledAt: null } });
     await audit('flow.enabled');
-    console.log(`Flow religado para ${tenant.name} (conta ${tenant.flowConnection.accountId}).`);
+    console.log(`riaflo religado para ${tenant.name} (conta ${tenant.flowConnection.accountId}).`);
     await ligarAssistente(tenant.id, tenant.flowConnection.accountId);
     return;
   }
@@ -102,14 +102,14 @@ async function main() {
   } else if (res.status === 409 && answer?.error?.account_id) {
     // A conta nasceu numa tentativa anterior que não chegou a gravar aqui: aproveita.
     const keys = await call(`/v1/connector/accounts/${answer.error.account_id}/keys`);
-    if (!keys.ok) throw new Error(`O Flow recusou a chave: ${keys.status}`);
+    if (!keys.ok) throw new Error(`O riaflo recusou a chave: ${keys.status}`);
     account = { account_id: answer.error.account_id, admin_key: (await keys.json()).admin_key };
   } else {
-    throw new Error(`O Flow recusou: ${res.status} ${JSON.stringify(answer)}`);
+    throw new Error(`O riaflo recusou: ${res.status} ${JSON.stringify(answer)}`);
   }
   await prisma.flowConnection.create({ data: { tenantId: tenant.id, accountId: account.account_id } });
   await audit('flow.enabled');
-  console.log(`Flow ligado para ${tenant.name}. Conta: ${account.account_id}`);
+  console.log(`riaflo ligado para ${tenant.name}. Conta: ${account.account_id}`);
   console.log(`Chave admin (aparece só agora, não é guardada): ${account.admin_key}`);
   await ligarAssistente(tenant.id, account.account_id, account.admin_key);
 }
