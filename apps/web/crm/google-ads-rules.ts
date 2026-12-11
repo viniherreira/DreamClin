@@ -61,10 +61,11 @@ export function microsToCents(v: unknown): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n / 10_000) : 0;
 }
 
-const inteiro = (v: unknown) => {
+const numero = (v: unknown) => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 };
+const inteiro = (v: unknown) => Math.round(numero(v));
 
 /** O caminho dentro do JSON da API ("campaign.id" → r.campaign.id). */
 function at(r: unknown, path: string): unknown {
@@ -95,7 +96,8 @@ export function parseGoogleRow(raw: unknown): InsightRow {
     impressions: inteiro(at(raw, 'metrics.impressions')),
     reach: 0,
     clicks: inteiro(at(raw, 'metrics.clicks')),
-    conversations: inteiro(at(raw, 'metrics.conversions')),
+    // Conversão do Google pode ser fracionada (1,5): fica assim e só a tela arredonda.
+    conversations: numero(at(raw, 'metrics.conversions')),
   };
 }
 

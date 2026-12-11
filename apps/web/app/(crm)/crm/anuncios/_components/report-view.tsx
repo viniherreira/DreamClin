@@ -102,7 +102,7 @@ export function AdsReportView({
                 tone={r.kpis.spend.tone}
                 versus={versus}
                 trend={r.kpis.spend.trend}
-                detail={`${formatCount(r.totals.conversations)} ${r.totals.conversations === 1 ? source.result.one : source.result.many} · ${formatCount(r.totals.won)} ${r.totals.won === 1 ? 'paciente' : 'pacientes'}`}
+                detail={`${formatCount(r.totals.conversations)} ${Math.round(r.totals.conversations) === 1 ? source.result.one : source.result.many} · ${formatCount(r.totals.won)} ${r.totals.won === 1 ? 'paciente' : 'pacientes'}`}
               />
               <StatTile
                 index={1}
@@ -191,7 +191,7 @@ export function AdsReportView({
               subtitle="Três gráficos com os mesmos dias: passe o mouse e o mesmo dia acende nos três."
               table={{
                 columns: ['Dia', 'Gasto', source.result.column, 'Agendamentos'],
-                rows: r.daily.map((p) => [p.label, formatMoney(p.spendCents), p.conversations, p.scheduled]),
+                rows: r.daily.map((p) => [p.label, formatMoney(p.spendCents), formatCount(p.conversations), p.scheduled]),
               }}
             >
               <StackedCharts

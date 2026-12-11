@@ -76,8 +76,8 @@ const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL'
 const brl2 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 });
 const num = new Intl.NumberFormat('pt-BR');
 
-/** Valores chegam inteiros: centavos em 'money', unidades em 'count'. */
-const fmt = (v: number, f: ValueFormat) => (f === 'money' ? brl2.format(v / 100) : num.format(v));
+/** Centavos em 'money', unidades em 'count' (conversão do Google pode vir fracionada: arredonda). */
+const fmt = (v: number, f: ValueFormat) => (f === 'money' ? brl2.format(v / 100) : num.format(Math.round(v)));
 const fmtAxis = (v: number, f: ValueFormat) => (f === 'money' ? brl0.format(v / 100) : num.format(v));
 
 /** O topo do eixo: o próximo número "redondo" acima do maior valor. */
@@ -496,7 +496,7 @@ export function Heatmap({ cells, unit = 'leads' }: { cells: number[][]; unit?: s
           {active ? (
             <>
               <span className="font-mono font-semibold text-foreground">
-                {num.format(v)} {v === 1 ? unit.replace(/s$/, '') : unit}
+                {num.format(Math.round(v))} {Math.round(v) === 1 ? unit.replace(/s$/, '') : unit}
               </span>{' '}
               · {DIAS_LONGOS[active.d]}, das {active.h}h às {active.h + 1}h
             </>

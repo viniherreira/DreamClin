@@ -37,9 +37,13 @@ describe('Google Ads: regras', () => {
       impressions: 1200,
       reach: 0,
       clicks: 48,
-      conversations: 7,
+      // Fracionada, como o Google manda: somar dia a dia não pode arredondar cada dia.
+      conversations: 6.7,
     });
     expect(parseGoogleRow({}).spendCents).toBe(0);
+    const dias = [0.4, 0.4, 0.4].map((c) => parseGoogleRow({ metrics: { conversions: c } }).conversations);
+    expect(dias.reduce((s, c) => s + c, 0)).toBeCloseTo(1.2);
+    expect(parseGoogleRow({ metrics: { conversions: '-1' } }).conversations).toBe(0);
   });
 
   it('junta os lotes do searchStream', () => {
