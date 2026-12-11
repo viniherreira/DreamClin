@@ -55,16 +55,34 @@ export async function savePatientRules(input: { required: string[]; receptionCan
   const validas = new Set<string>(OPTIONAL_REQUIRABLE.map((o) => o.key));
   const t = await prisma.tenant.findUnique({ where: { id: g.tenantId }, select: { settings: true } });
   const atual = (t?.settings ?? {}) as Record<string, unknown>;
+  const anteriores = (atual.patients as Record<string, unknown>) ?? {};
+  const exportavaAntes = anteriores.receptionCanExport === true;
+  const exportaAgora = input.receptionCanExport === true;
+  // Deixar a recepção exportar pacientes é decisão de privacidade (LGPD): quem
+  // só tem acesso às configurações (a recepção, por exemplo) não muda isso.
+  if (exportaAgora !== exportavaAntes) {
+    const semPrivacidade = await capabilityBlocked(g.tenantId, 'privacidade');
+    if (semPrivacidade) return { ok: false, message: 'Só quem cuida da privacidade da clínica pode mudar quem exporta pacientes.' };
+  }
   const patients = {
-    ...((atual.patients as Record<string, unknown>) ?? {}),
+    ...anteriores,
     required: [...new Set((input.required ?? []).filter((k) => validas.has(k)))],
-    receptionCanExport: input.receptionCanExport === true,
+    receptionCanExport: exportaAgora,
   };
   await prisma.tenant.update({
     where: { id: g.tenantId },
     data: { settings: JSON.parse(JSON.stringify({ ...atual, patients })) as Prisma.InputJsonValue },
   });
-  await audit(g.tenantId, g.userId, 'UPDATE_PATIENT_RULES', g.tenantId);
+  await prisma.auditLog.create({
+    data: {
+      tenantId: g.tenantId,
+      userId: g.userId,
+      action: 'UPDATE_PATIENT_RULES',
+      entity: 'PatientSettings',
+      entityId: g.tenantId,
+      metadata: { receptionCanExport: { antes: exportavaAntes, depois: exportaAgora } },
+    },
+  });
   revalidatePath('/configuracoes');
   return { ok: true };
 }
