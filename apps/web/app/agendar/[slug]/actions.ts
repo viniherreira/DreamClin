@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { timelineAppointment } from '@/lib/timeline-hooks';
 import { z } from 'zod';
-import { prisma, encrypt, decrypt } from '@clinicaiq/db';
+import { prisma, encrypt, decrypt, Prisma } from '@clinicaiq/db';
 import { addDays, format, parseISO } from 'date-fns';
 import {
   clinicNow,
@@ -21,6 +21,10 @@ import { prepareAppointmentMessage, deliverPrepared, type Preparation } from '@/
 import { notifyCrm } from '@/crm/notify';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
 import { tenantReadonly } from '@/lib/tenant-standing';
+import { busyStatusFilter } from '@/lib/appointment-status';
+import { holidayOn } from '@/lib/holidays';
+import { lockProfessionalAgenda } from '@/lib/agenda-lock';
+import { notBeforeMinutes } from '@/lib/online-booking-window';
 
 /**
  * O agendamento online, aberto ao público (sem login): o paciente escolhe o
@@ -32,6 +36,9 @@ import { tenantReadonly } from '@/lib/tenant-standing';
  */
 
 type Clinic = { id: string; name: string; settings: unknown };
+
+/** O horário foi tomado entre a conferência e a gravação: desfaz a transação inteira. */
+class SlotTaken extends Error {}
 
 async function clinicBySlug(slug: string): Promise<{ clinic: Clinic; rules: OnlineBookingSettings } | null> {
   const found = await clinicOrPaused(slug);
@@ -161,11 +168,14 @@ async function slotsFor(
   const agora = clinicNow();
   const limite = format(addDays(parseISO(agora.date), rules.maxDaysAhead), 'yyyy-MM-dd');
   if (date < agora.date || date > limite) return [];
-  const antecedencia = rules.minAdvanceHours * 60;
-  const notBefore = date === agora.date ? agora.minutes + antecedencia : date === format(addDays(parseISO(agora.date), 1), 'yyyy-MM-dd') ? agora.minutes + antecedencia - 24 * 60 : 0;
+  // Antecedência mínima contada em dias inteiros: 48 horas também fecham o dia depois de amanhã.
+  const notBefore = notBeforeMinutes(agora, date, rules.minAdvanceHours);
 
   const inicioDia = new Date(`${date}T00:00:00.000Z`);
   const fimDia = new Date(`${date}T23:59:59.999Z`);
+  // Feriado (nacional ou da clínica) não aparece no site, como na busca de horários livres da agenda.
+  const feriadosDaClinica = await prisma.holiday.findMany({ where: { tenantId, date: inicioDia }, select: { date: true, name: true } });
+  if (holidayOn(date, feriadosDaClinica.map((h) => ({ date: h.date.toISOString().slice(0, 10), name: h.name })))) return [];
   const [map, appts, bloqueios] = await Promise.all([
     // O expediente desta unidade; os horários ocupados valem em todas (a pessoa não está em dois lugares).
     buildWorkingDaysMap(tenantId, [professionalId], date, date, {
@@ -174,7 +184,7 @@ async function slotsFor(
       businessHours: onde.unit.businessHours,
     }),
     prisma.appointment.findMany({
-      where: { tenantId, professionalId, status: { notIn: ['CANCELLED', 'RESCHEDULED'] }, startTime: { lt: fimDia }, endTime: { gt: inicioDia } },
+      where: { tenantId, professionalId, status: busyStatusFilter(), startTime: { lt: fimDia }, endTime: { gt: inicioDia } },
       select: { startTime: true, endTime: true },
     }),
     prisma.blockedSlot.findMany({
@@ -283,45 +293,65 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
   const professional = (await allowedProfessionals(tenantId, rules)).find((p) => p.id === d.professionalId);
   if (!professional) return { ok: false, message: 'Profissional indisponível.' };
 
-  const appointment = await prisma.$transaction(async (tx) => {
-    if (!patientId) {
-      const ultimo = await tx.patient.findFirst({ where: { tenantId }, orderBy: { controlNumber: 'desc' }, select: { controlNumber: true } });
-      const novo = await tx.patient.create({
+  // Conferido de novo dentro da transação, com a agenda do profissional travada:
+  // dois pacientes no mesmo segundo não ficam com o mesmo horário. Com choque, a
+  // transação desfaz tudo, inclusive o cadastro novo (não fica paciente sem horário).
+  const marcar = () =>
+    prisma.$transaction(async (tx) => {
+      await lockProfessionalAgenda(tx, tenantId, d.professionalId);
+      const choque =
+        (await tx.appointment.findFirst({
+          where: { tenantId, professionalId: d.professionalId, status: busyStatusFilter(), startTime: { lt: end }, endTime: { gt: start } },
+          select: { id: true },
+        })) ??
+        (await tx.blockedSlot.findFirst({
+          where: { tenantId, professionalId: d.professionalId, startTime: { lt: end }, endTime: { gt: start } },
+          select: { id: true },
+        }));
+      if (choque) throw new SlotTaken();
+      let paciente = patientId;
+      if (!paciente) {
+        const ultimo = await tx.patient.findFirst({ where: { tenantId }, orderBy: { controlNumber: 'desc' }, select: { controlNumber: true } });
+        const novo = await tx.patient.create({
+          data: {
+            tenantId,
+            controlNumber: (ultimo?.controlNumber ?? 0) + 1,
+            name: d.name,
+            phoneEncrypted: encrypt(fone, key, tenantId),
+            email: d.email || null,
+            notes: 'Cadastro feito pelo agendamento online.',
+            lgpdConsentAt: new Date(),
+          },
+          select: { id: true },
+        });
+        paciente = novo.id;
+      }
+      return tx.appointment.create({
         data: {
           tenantId,
-          controlNumber: (ultimo?.controlNumber ?? 0) + 1,
-          name: d.name,
-          phoneEncrypted: encrypt(fone, key, tenantId),
-          email: d.email || null,
-          notes: 'Cadastro feito pelo agendamento online.',
-          lgpdConsentAt: new Date(),
+          unitId: onde.unit.id,
+          patientId: paciente,
+          professionalId: d.professionalId,
+          procedureId: d.procedureId,
+          startTime: start,
+          endTime: end,
+          status: 'SCHEDULED',
+          notes: 'Agendado pelo site.',
         },
-        select: { id: true },
+        select: { id: true, patientId: true },
       });
-      patientId = novo.id;
+    });
+  let appointment: { id: string; patientId: string } | null = null;
+  for (let tentativa = 0; !appointment; tentativa++) {
+    try {
+      appointment = await marcar();
+    } catch (e) {
+      if (e instanceof SlotTaken) return { ok: false, message: 'Esse horário acabou de ser ocupado. Escolha outro.' };
+      // Outro cadastro pegou o mesmo número ao mesmo tempo: tenta com o próximo.
+      const repetido = e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && String(e.meta?.target ?? '').includes('controlNumber');
+      if (!repetido || tentativa >= 4) throw e;
     }
-    // Conferido de novo dentro da transação: dois pacientes no mesmo segundo não ficam com o mesmo horário.
-    const choque = await tx.appointment.findFirst({
-      where: { tenantId, professionalId: d.professionalId, status: { notIn: ['CANCELLED', 'RESCHEDULED'] }, startTime: { lt: end }, endTime: { gt: start } },
-      select: { id: true },
-    });
-    if (choque) return null;
-    return tx.appointment.create({
-      data: {
-        tenantId,
-        unitId: onde.unit.id,
-        patientId: patientId!,
-        professionalId: d.professionalId,
-        procedureId: d.procedureId,
-        startTime: start,
-        endTime: end,
-        status: 'SCHEDULED',
-        notes: 'Agendado pelo site.',
-      },
-      select: { id: true, patientId: true },
-    });
-  });
-  if (!appointment) return { ok: false, message: 'Esse horário acabou de ser ocupado. Escolha outro.' };
+  }
 
   await prisma.auditLog.create({
     data: { tenantId, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: appointment.id, metadata: { actorLabel: 'Paciente pelo agendamento online' } },
