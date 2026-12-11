@@ -172,6 +172,7 @@ model Tenant {
   assistantConversations AssistantConversation[]
   assistantMessages      AssistantMessage[]
   flowConnection FlowConnection?
+  flowAuthCodes  FlowAuthCode[]
   flowExecutions FlowExecution[]
   flowApprovals  FlowApproval[]
   messageTemplates     MessageTemplate[]
@@ -2576,6 +2577,24 @@ model AssistantMessage {
   @@unique([conversationId, seq])
   @@index([tenantId])
   @@map("assistant_messages")
+}
+
+/// Código de autorização do "Conectar" do riaflo: uso único, 5 minutos.
+/// Só o resumo (SHA-256) do código é guardado.
+model FlowAuthCode {
+  id            String    @id @default(cuid())
+  tenantId      String
+  userId        String
+  codeHash      String    @unique
+  codeChallenge String
+  redirectUri   String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+  tenant        Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, expiresAt])
+  @@map("flow_auth_codes")
 }
 
 /// Uma ação do Flow já executada: a mesma `actionId` nunca roda duas vezes.

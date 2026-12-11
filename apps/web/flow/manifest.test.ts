@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { MANIFEST } from './manifest';
+import { LEITURAS_DO_ASSISTENTE } from '@clinicaiq/db';
+import { describe, expect, it, vi } from 'vitest';
+import { MANIFEST, manifesto } from './manifest';
 
 describe('manifesto do conector', () => {
   it('oferece a agenda do dia e os procedimentos como consultas', () => {
@@ -21,5 +22,22 @@ describe('manifesto do conector', () => {
       expect(t.description).toContain('centavos');
     }
     expect(MANIFEST.tools.find((x) => x.name === 'listar_leads')!.kind).toBe('read');
+  });
+
+  it('diz onde autorizar a conexão, no endereço público do sistema', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://clinica.example/');
+    expect(manifesto().connect).toEqual({
+      authorize_url: 'https://clinica.example/riaflo/conectar',
+      token_url: 'https://clinica.example/api/flow/oauth/token',
+    });
+    expect(manifesto().events).toEqual(
+      expect.arrayContaining(['approval.requested', 'approval.resolved', 'connection.created', 'connection.disabled']),
+    );
+    vi.unstubAllEnvs();
+  });
+
+  it('o assistente recebe exatamente as consultas do manifesto', () => {
+    const consultas = MANIFEST.tools.filter((t) => t.kind === 'read').map((t) => t.name);
+    expect([...LEITURAS_DO_ASSISTENTE].sort()).toEqual(consultas.sort());
   });
 });

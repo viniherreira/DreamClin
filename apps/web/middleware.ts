@@ -25,6 +25,7 @@ const isPublicRoute = createRouteMatcher([
   '/api/flow/execute',
   '/api/flow/events',
   '/api/flow/describe',
+  '/api/flow/oauth/token', // troca do código do riaflo: confere o segredo do conector
 ]);
 
 export default clerkMiddleware(async (auth, request) => {

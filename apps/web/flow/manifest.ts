@@ -2,6 +2,8 @@
  * O que o DreamClin oferece ao Flow. Os `title` e as descrições aparecem para
  * a pessoa que aprova o pedido: linguagem comum.
  */
+import { siteUrl } from '@/lib/company';
+
 const text = (title: string, extra: object = {}) => ({ type: 'string', title, minLength: 1, ...extra });
 
 const tool = (
@@ -23,9 +25,9 @@ const hora = text('Hora', { pattern: '^\\d{2}:\\d{2}$' });
 const periodo = text('Início', { pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 
 export const MANIFEST = {
-  version: '2026-12-04.1',
+  version: '2026-12-11',
   describe: true,
-  events: ['approval.requested', 'approval.resolved'],
+  events: ['approval.requested', 'approval.resolved', 'connection.created', 'connection.disabled'],
   tools: [
     tool('listar_profissionais', 'read', 'Lista os profissionais e as unidades.'),
     tool('listar_procedimentos', 'read', 'Lista os procedimentos e quanto tempo cada um leva.'),
@@ -117,3 +119,12 @@ export const MANIFEST = {
     ),
   ],
 };
+
+/** O que o riaflo recebe: o manifesto e onde a pessoa autoriza a conexão. */
+export const manifesto = () => ({
+  ...MANIFEST,
+  connect: {
+    authorize_url: `${siteUrl()}/riaflo/conectar`,
+    token_url: `${siteUrl()}/api/flow/oauth/token`,
+  },
+});
