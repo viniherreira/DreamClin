@@ -257,7 +257,7 @@ export async function linkConversationAction(
   const g = await guardConversation('crm', conversationId);
   if (!g.ok) return g;
   if ('patientId' in target && !g.agenda) return { ok: false, message: 'Só com o CRM não há ficha de paciente para ligar.' };
-  const r = await linkConversation(g.db, conversationId, target);
+  const r = await linkConversation(g.db, conversationId, target, leadScope(g));
   if (r.ok) revalidatePath('/crm');
   return r;
 }
