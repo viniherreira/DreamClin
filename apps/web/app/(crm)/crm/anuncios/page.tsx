@@ -128,6 +128,7 @@ export default async function AnunciosPage({ searchParams }: { searchParams: Pro
       accountId={data.accountId}
       range={data.range}
       fetchedAt={data.fetchedAt}
+      failedAccounts={data.failedAccounts}
       extra={assuntos}
       tabs={tabs}
     />

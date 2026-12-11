@@ -1,6 +1,6 @@
-import { SearchX } from 'lucide-react';
+import { AlertTriangle, SearchX } from 'lucide-react';
 import type { AdsBreakdowns } from '@/crm/ads-report';
-import { accountsLabel, ageLabel, BREAKDOWN_METRIC_LABEL, formatCount, formatMoney, formatRate, type AdsReport, type FunnelStep } from '@/crm/ads-rules';
+import { accountsLabel, ageLabel, namesList, BREAKDOWN_METRIC_LABEL, formatCount, formatMoney, formatRate, type AdsReport, type FunnelStep } from '@/crm/ads-rules';
 import { chatTime, formatCents } from '@/crm/format';
 import { rangeText } from '@/crm/period';
 import { DEFAULT_REPORT_PERIOD, PREVIOUS_LABEL, REPORT_PERIODS, type DayRange, type ReportPeriodKey } from '@/crm/report-period';
@@ -25,6 +25,7 @@ export function AdsReportView({
   accountId = null,
   range,
   fetchedAt,
+  failedAccounts = [],
   extra,
   tabs,
   source = META_SOURCE,
@@ -47,6 +48,8 @@ export function AdsReportView({
   accountId?: string | null;
   range: Pick<DayRange, 'since' | 'until'>;
   fetchedAt: string;
+  /** As contas que não responderam agora: os números são só das outras. */
+  failedAccounts?: string[];
 }) {
   const versus = PREVIOUS_LABEL[period];
   const d = r.delivery;
@@ -81,6 +84,15 @@ export function AdsReportView({
       <p className="text-sm text-muted-foreground">
         <span className="font-medium text-foreground">{titulo}</span> · {rangeText(range.since, range.until)} · as setas comparam com {versus}
       </p>
+      {failedAccounts.length > 0 && (
+        <p role="status" className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Não deu para ler {failedAccounts.length === 1 ? 'a conta' : 'as contas'} {namesList(failedAccounts)} agora. Os números abaixo são só das outras contas. Use o botão
+            Atualizar para tentar de novo.
+          </span>
+        </p>
+      )}
 
       {r.empty ? (
         <EmptyState icon={<SearchX className="h-5 w-5" />} title="Nenhum anúncio rodou neste período">

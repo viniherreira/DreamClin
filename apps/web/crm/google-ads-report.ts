@@ -4,8 +4,22 @@ import { unstable_cache } from 'next/cache';
 import { googleAdsConnection, googleAdsCredentials, googleAdsTag, type GoogleAdsConnection } from './google-ads-account';
 import { GoogleAdsError, googleSearch } from './google-ads-api';
 import { buildGoogleAudience, parseGoogleBreakdown, parseGoogleRow, type GoogleBreakdownKind } from './google-ads-rules';
-import { buildAdHours, buildAdsReport, buildPlatforms, crmOfAccount, type AdInfo, type AdsReport, type BreakdownRow, type CrmEventRow, type InsightRow, type MetaErrorKind } from './ads-rules';
-import { googleLeadEvents, type AdsBreakdowns } from './ads-report';
+import {
+  buildAdHours,
+  buildAdsReport,
+  buildPlatforms,
+  crmOfAccount,
+  isNonBrl,
+  NON_BRL_MESSAGE,
+  splitAccountResults,
+  type AdInfo,
+  type AdsReport,
+  type BreakdownRow,
+  type CrmEventRow,
+  type InsightRow,
+  type MetaErrorKind,
+} from './ads-rules';
+import { failedNames, googleLeadEvents, type AdsBreakdowns } from './ads-report';
 import { daysOf, reportRange, type DayRange, type ReportPeriodKey } from './report-period';
 
 /**
@@ -101,6 +115,8 @@ export type GoogleAdsPageData =
       breakdowns: AdsBreakdowns;
       range: DayRange;
       fetchedAt: string;
+      /** As contas que não responderam agora (os números são só das outras). */
+      failedAccounts: string[];
     };
 
 export async function loadGoogleAdsPage(
@@ -119,30 +135,48 @@ export async function loadGoogleAdsPage(
   const filtroConta = opts.accountId && ligadas.includes(opts.accountId) ? opts.accountId : null;
   const contas = filtroConta ? [filtroConta] : ligadas;
   const { current, previous } = reportRange(period, opts.now);
+  // O CRM guarda valores em real: conta antiga ligada em outra moeda precisa ser trocada.
+  if (connection.accounts.some(isNonBrl)) return { state: 'error', connection, kind: 'permission', message: NON_BRL_MESSAGE };
 
   try {
     // Os recortes são um extra: se o Google negar um deles, a tela segue sem aquele gráfico.
-    const recorte = (conta: string, kind: GoogleBreakdownKind) =>
-      g.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId }).catch((e) => {
+    const recorte = (conta: string, kind: GoogleBreakdownKind, campanha: string | null) =>
+      g.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId: campanha }).catch((e) => {
         if (e instanceof GoogleAdsError && e.kind === 'auth') throw e;
         return [] as BreakdownRow[];
       });
+    const recortes = (conta: string, campanha: string | null) =>
+      Promise.all([
+        recorte(conta, 'network', campanha),
+        recorte(conta, 'device', campanha),
+        recorte(conta, 'age', campanha),
+        recorte(conta, 'gender', campanha),
+        recorte(conta, 'hour', campanha),
+      ]).then(([rede, aparelho, idade, genero, hora]) => ({ rede, aparelho, idade, genero, hora }));
+    // Os recortes saem junto com os números, já com a campanha pedida. Se ela não existir
+    // no período, o relatório ignora o filtro e os recortes são buscados de novo sem ele.
+    const recortesCedo = new Map(
+      contas.map((conta) => {
+        const p = recortes(conta, campaignId);
+        p.catch(() => undefined); // o erro é tratado lá embaixo; aqui só não fica solto
+        return [conta, p] as const;
+      }),
+    );
     const daConta = (conta: string) =>
       Promise.all([
         g.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
         g.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
-        recorte(conta, 'network'),
-        recorte(conta, 'device'),
-        recorte(conta, 'age'),
-        recorte(conta, 'gender'),
-        recorte(conta, 'hour'),
-      ]).then(([campanhaDia, anuncio, rede, aparelho, idade, genero, hora]) => ({ conta, campanhaDia, anuncio, rede, aparelho, idade, genero, hora }));
-    const [porConta, crmTodos, crmTodosAntes] = await Promise.all([
-      Promise.all(contas.map(daConta)),
+      ]).then(([campanhaDia, anuncio]) => ({ conta, campanhaDia, anuncio }));
+    const [tentativas, crmTodos, crmTodosAntes] = await Promise.all([
+      Promise.allSettled(contas.map(daConta)),
       // Os leads que chegaram pelo link de WhatsApp do Google, com a campanha de cada um.
       googleLeadEvents(tenantId, current),
       googleLeadEvents(tenantId, previous),
     ]);
+    // Uma conta com problema não derruba as outras; todas com problema, vale o erro.
+    const { ok: porConta, failed, error } = splitAccountResults(contas, tentativas, (e) => e instanceof GoogleAdsError && e.kind === 'auth');
+    if (error) throw error;
+    if (failed.length) console.error('[crm] contas do google ads sem resposta', { tenantId, falharam: failed.length, de: contas.length });
 
     // Com uma conta no filtro, o CRM conta só os leads das campanhas dela.
     const donoCampanha = new Map<string, string>();
@@ -174,17 +208,28 @@ export async function loadGoogleAdsPage(
       crmPrevious: crmAntes,
       campaignId,
     });
+    // A campanha do filtro já foi conferida no relatório: os recortes seguem o mesmo filtro.
+    const porRecorte = await Promise.all(porConta.map((c) => (report.campaignId === campaignId ? recortesCedo.get(c.conta)! : recortes(c.conta, report.campaignId))));
     const breakdowns: AdsBreakdowns = {
-      platforms: buildPlatforms(porConta.flatMap((c) => c.rede)),
-      devices: buildPlatforms(porConta.flatMap((c) => c.aparelho)),
+      platforms: buildPlatforms(porRecorte.flatMap((c) => c.rede)),
+      devices: buildPlatforms(porRecorte.flatMap((c) => c.aparelho)),
       audience: buildGoogleAudience(
-        porConta.flatMap((c) => c.idade),
-        porConta.flatMap((c) => c.genero),
+        porRecorte.flatMap((c) => c.idade),
+        porRecorte.flatMap((c) => c.genero),
       ),
-      hours: buildAdHours(porConta.flatMap((c) => c.hora)),
+      hours: buildAdHours(porRecorte.flatMap((c) => c.hora)),
     };
     const at = Math.min(...porConta.flatMap((c) => [c.campanhaDia.at, c.anuncio.at]));
-    return { state: 'ok', connection, accountId: filtroConta, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
+    return {
+      state: 'ok',
+      connection,
+      accountId: filtroConta,
+      report,
+      breakdowns,
+      range: current,
+      fetchedAt: new Date(at).toISOString(),
+      failedAccounts: failedNames(connection.accounts, failed),
+    };
   } catch (e) {
     if (e instanceof GoogleAdsError) return { state: 'error', connection, kind: e.kind, message: e.message };
     console.error('[crm] aba google falhou', { tenantId, message: e instanceof Error ? e.name : 'erro desconhecido' });

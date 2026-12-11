@@ -251,6 +251,8 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
     // Moedas diferentes não podem ser somadas.
     meta({ [`act_${parada}`]: () => ({ body: { ...contas[0], currency: 'USD' } }), [`act_${clinica}`]: () => ({ body: contas[1] }) });
     expect(await account.chooseAdAccounts(tenant.id, null, [clinica, parada])).toMatchObject({ ok: false, message: expect.stringMatching(/moedas diferentes/) });
+    // Conta em dólar: os valores do CRM estão em real, o retorno sairia errado.
+    expect(await account.chooseAdAccounts(tenant.id, null, [parada])).toMatchObject({ ok: false, message: expect.stringMatching(/em real \(BRL\)/) });
 
     meta({ [`act_${parada}`]: () => ({ body: contas[0] }), [`act_${clinica}`]: () => ({ body: contas[1] }) });
     expect(await account.chooseAdAccounts(tenant.id, null, [clinica, parada, clinica])).toEqual({ ok: true });
@@ -303,6 +305,34 @@ describe.skipIf(!process.env.DATABASE_URL)('Gerenciador de Anúncios: conexão e
     // Conta que não está ligada no filtro: mostra todas.
     const estranha = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers, accountId: '111111111' });
     expect(estranha).toMatchObject({ state: 'ok', accountId: null });
+
+    // Campanha que não existe no período: o relatório ignora o filtro, e os recortes também.
+    pedidos.length = 0;
+    const velha = await loadAdsPage(tenant.id, '7d', '99999999', { fetchers: liveFetchers });
+    if (velha.state !== 'ok') throw new Error(`estado ${velha.state}`);
+    expect(velha.report.campaignId).toBeNull();
+    expect(velha.breakdowns.platforms.lines).toMatchObject([{ label: 'Instagram', value: 12 }]);
+    const recortes = pedidos.filter((p) => p.url.includes('breakdowns='));
+    expect(recortes.some((p) => !p.url.includes('99999999'))).toBe(true);
+
+    // Uma conta com problema não derruba a outra: a tela mostra a que respondeu e avisa.
+    const insightsOk = (u: URL) => {
+      const linha = daConta[clinica];
+      if (u.searchParams.get('breakdowns')) return { body: { data: [] } };
+      if (u.searchParams.get('time_increment')) return { body: { data: [{ ...linha, date_start: hoje, date_stop: hoje }] } };
+      return { body: { data: [linha] } };
+    };
+    meta({
+      insights: (u) => (u.pathname.includes(parada) ? { status: 500, body: { error: { code: 1 } } } : insightsOk(u)),
+      '': () => ({ body: {} }),
+    });
+    const metade = await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers });
+    if (metade.state !== 'ok') throw new Error(`estado ${metade.state}`);
+    expect(metade.failedAccounts).toEqual(['Conta parada']);
+    expect(metade.report.totals.spendCents).toBe(30000);
+    // As duas com a conexão vencida: continua pedindo para conectar de novo.
+    meta({ insights: () => ({ status: 400, body: { error: { code: 190 } } }) });
+    expect(await loadAdsPage(tenant.id, '7d', null, { fetchers: liveFetchers })).toMatchObject({ state: 'error', kind: 'auth' });
 
     // Conectar de novo (a cada 60 dias) mantém as duas contas escolhidas.
     meta({
