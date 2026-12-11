@@ -31,6 +31,9 @@ function authorized(req: Request): boolean {
 }
 
 export async function GET(req: Request) {
+  // Os lembretes param de começar envios novos antes dos 60 segundos da função,
+  // para a resposta sair e o que ficou contar como "ficou para depois".
+  const inicio = Date.now();
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
   }
@@ -64,7 +67,7 @@ export async function GET(req: Request) {
     finance = { error: 'falhou' };
   }
 
-  const porDia = await sendDueReminders();
+  const porDia = await sendDueReminders({ deadline: inicio + 50_000 });
 
   return NextResponse.json({
     ok: true,
@@ -72,6 +75,7 @@ export async function GET(req: Request) {
     candidates: porDia.reduce((n, d) => n + d.candidates, 0),
     sent: porDia.reduce((n, d) => n + d.sent, 0),
     failed: porDia.reduce((n, d) => n + d.failed, 0),
+    deferred: porDia.reduce((n, d) => n + d.deferred, 0),
     subscriptions,
     finance,
   });

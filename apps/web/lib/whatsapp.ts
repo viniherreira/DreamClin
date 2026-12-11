@@ -17,7 +17,8 @@ import {
   type AppointmentMessageData,
   type WhatsAppProvider,
 } from '@clinicaiq/whatsapp';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { wallClockTime, wallDateBR } from './tz';
 import { ptBR } from 'date-fns/locale';
 import { normalizeBrazilPhone } from './phone';
 import { siteUrl } from './company';
@@ -305,7 +306,7 @@ export async function prepareAppointmentMessage(
       id: true,
       tenantId: true,
       startTime: true,
-      patient: { select: { id: true, name: true, phoneEncrypted: true } },
+      patient: { select: { id: true, name: true, phoneEncrypted: true, deletedAt: true } },
       professional: { select: { name: true } },
       procedure: { select: { name: true } },
       tenant: { select: { name: true } },
@@ -313,6 +314,8 @@ export async function prepareAppointmentMessage(
     },
   });
   if (!appt) return { kind: 'done', result: { success: false, error: 'appointment-not-found' } };
+  // Paciente excluído não recebe mensagem da agenda.
+  if (appt.patient.deletedAt) return { kind: 'done', result: { success: false, error: 'patient-deleted' } };
   // Com mais de uma unidade, o paciente precisa saber qual: "Clínica Sorriso – Centro".
   const unidades = appt.unit ? await prisma.clinicUnit.count({ where: { tenantId: appt.tenantId, active: true } }) : 0;
   const clinicName =
@@ -326,8 +329,9 @@ export async function prepareAppointmentMessage(
     clinicName,
     professionalName: appt.professional.name,
     procedureName: appt.procedure?.name ?? null,
-    dateLabel: format(appt.startTime, "EEEE, dd/MM", { locale: ptBR }),
-    timeLabel: format(appt.startTime, 'HH:mm'),
+    // Hora de parede gravada em UTC (lib/tz.ts): lida pelas partes UTC, e não pelo fuso do servidor.
+    dateLabel: format(parseISO(appt.startTime.toISOString().slice(0, 10)), "EEEE, dd/MM", { locale: ptBR }),
+    timeLabel: wallClockTime(appt.startTime),
   };
 
   const isReminder = kind === 'reminder';
@@ -532,7 +536,7 @@ export async function dispatchQuoteMessage(quoteId: string): Promise<SendMessage
     patientName: quote.patient.name,
     clinicName: quote.tenant.name,
     totalLabel: formatBRL(Number(quote.total)),
-    validUntilLabel: format(quote.validUntil, 'dd/MM/yyyy'),
+    validUntilLabel: wallDateBR(quote.validUntil),
     link: `${appUrl()}/orcamento/${quote.publicToken}`,
   };
   const body = buildQuoteSentBody(quoteData);
