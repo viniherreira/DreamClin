@@ -11,6 +11,7 @@ import {
 } from 'date-fns';
 import { PROFESSIONAL_COLORS } from './_components/constants';
 import { buildWorkingDaysMap, buildWorkingHoursMap } from '@/lib/working-hours';
+import { clinicHolidays, findBlocked, findConflict, holidayBlock } from '@/lib/agenda-booking';
 import { getUnitContext } from '@/lib/units';
 import { unitAppointmentWhere } from '@/lib/unit-rules';
 import { readAgendaRules } from '@/lib/agenda-rules';
@@ -38,7 +39,7 @@ import { appointmentBadges, type Badge } from '@/lib/agenda-view';
 import { displayName } from '@/lib/patient-name';
 import { highlightedAnswers, priorityLabel, readCustomAnswers } from '@/lib/patient-fields';
 import { cancelError, cancelReasonText, DEFAULT_CANCEL_REASONS, directStatusChange, isReschedule, statusLabel } from '@/lib/appointment-status';
-import { holidayOn, holidaysBetween } from '@/lib/holidays';
+import { holidaysBetween } from '@/lib/holidays';
 import { isRepeatKind, occurrences, type RepeatRule } from '@/lib/recurrence';
 import { recordPatientEvent } from '@/lib/patient-timeline';
 
@@ -289,46 +290,6 @@ function buildDateTimes(date: string, startTime: string, endTime: string) {
   return { start, end };
 }
 
-async function checkConflict(
-  tenantId: string,
-  professionalId: string,
-  start: Date,
-  end: Date,
-  excludeId?: string,
-) {
-  const conflict = await prisma.appointment.findFirst({
-    where: {
-      tenantId,
-      professionalId,
-      status: { notIn: ['CANCELLED', 'MISSED'] },
-      NOT: excludeId ? { id: excludeId } : undefined,
-      AND: [
-        { startTime: { lt: end } },
-        { endTime: { gt: start } },
-      ],
-    },
-    // O profissional não está em duas unidades ao mesmo tempo: confere em todas.
-    include: { patient: { select: { name: true } }, unit: { select: { name: true } } },
-  });
-  return conflict;
-}
-
-/** Finds a blocked slot overlapping [start, end) for the professional. */
-async function checkBlocked(
-  tenantId: string,
-  professionalId: string,
-  start: Date,
-  end: Date,
-) {
-  return prisma.blockedSlot.findFirst({
-    where: {
-      tenantId,
-      professionalId,
-      AND: [{ startTime: { lt: end } }, { endTime: { gt: start } }],
-    },
-  });
-}
-
 /** Itens e convênio que a janela de agendar manda quando o financeiro novo está ligado. */
 async function financeFields(fin: NonNullable<Awaited<ReturnType<typeof agendaFinance>>>, formData: FormData, type: string) {
   const lidos = fin.readItems(formData);
@@ -378,7 +339,7 @@ export async function createAppointment(
     if (sala) return { success: false, errors: {}, message: sala };
   }
 
-  const conflict = regrasCriar.allowOverlap || novo.careType?.allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end);
+  const conflict = regrasCriar.allowOverlap || novo.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end);
   if (conflict) {
     return {
       success: false,
@@ -387,7 +348,7 @@ export async function createAppointment(
     };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return {
       success: false,
@@ -500,7 +461,7 @@ export async function updateAppointment(
     return { success: false, errors: {}, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end, id);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end, id);
   if (conflict) {
     return {
       success: false,
@@ -509,7 +470,7 @@ export async function updateAppointment(
     };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return {
       success: false,
@@ -592,12 +553,12 @@ export async function moveAppointment(
     return { success: false, message: refErrorMessage(foreign) };
   }
 
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, professionalId, start, end, id);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, professionalId, start, end, id);
   if (conflict) {
     return { success: false, message: `Conflito com ${conflict.patient.name}` };
   }
 
-  const blocked = await checkBlocked(tenantId, professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, professionalId, start, end);
   if (blocked) {
     return { success: false, message: `Horário bloqueado${blocked.reason ? ` (${blocked.reason})` : ''}` };
   }
@@ -666,7 +627,7 @@ export async function createBlockedSlot(
   const { start, end } = buildDateTimes(date, startTime, endTime);
   if (end <= start) return { success: false, message: 'O fim deve ser após o início.' };
 
-  const appt = await checkConflict(tenantId, professionalId, start, end);
+  const appt = await findConflict(prisma, tenantId, professionalId, start, end);
   if (appt) {
     return {
       success: false,
@@ -1246,9 +1207,9 @@ export async function rescheduleAppointmentAction(
   if (!antes) return { ok: false, message: 'Agendamento não encontrado.' };
   if (['CANCELLED', 'ATTENDED', 'MISSED'].includes(antes.status)) return { ok: false, message: 'Só dá para remarcar o que ainda vai acontecer.' };
   if (!isReschedule(antes, { startTime: start, endTime: end, professionalId: input.professionalId })) return { ok: false, message: 'Escolha outro dia, horário ou profissional.' };
-  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await checkConflict(tenantId, input.professionalId, start, end, id);
+  const conflict = (await agendaRules(tenantId)).allowOverlap ? null : await findConflict(prisma, tenantId, input.professionalId, start, end, id);
   if (conflict) return { ok: false, message: `Conflito com o agendamento de ${conflict.patient.name} às ${wallClockTime(conflict.startTime)}.` };
-  const blocked = await checkBlocked(tenantId, input.professionalId, start, end);
+  const blocked = await findBlocked(prisma, tenantId, input.professionalId, start, end);
   if (blocked) return { ok: false, message: `Horário bloqueado${blocked.reason ? ` (${blocked.reason})` : ''}.` };
   const foto = await appointmentSnapshot(tenantId, id);
   await prisma.appointment.update({ where: { id, tenantId }, data: { startTime: start, endTime: end, professionalId: input.professionalId, arrivedAt: null, startedAt: null, updatedById: userId } });
@@ -1307,17 +1268,6 @@ async function checkResourceConflict(
   return outro ? `${f.resource.name} já está ocupada às ${wallClockTime(outro.startTime)} (${outro.patient.name}).` : null;
 }
 
-async function clinicHolidays(tenantId: string, from: string, to: string) {
-  const rows = await prisma.holiday.findMany({ where: { tenantId, date: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${to}T00:00:00Z`) } }, select: { date: true, name: true } });
-  return rows.map((r) => ({ date: r.date.toISOString().slice(0, 10), name: r.name }));
-}
-
-async function holidayBlock(tenantId: string, date: string, block: boolean): Promise<string | null> {
-  if (!block) return null;
-  const f = holidayOn(date, await clinicHolidays(tenantId, date, date));
-  return f ? `${f.name} é feriado e a clínica não marca em feriado (Configurações › Feriados).` : null;
-}
-
 /** Cria as outras datas da série com os mesmos dados, pulando conflito, bloqueio e feriado bloqueado. */
 async function createSeries(
   tenantId: string,
@@ -1338,8 +1288,8 @@ async function createSeries(
     const prof = String(dados.professionalId);
     const ruim =
       (await holidayBlock(tenantId, d, rules.blockHolidays)) ||
-      (rules.allowOverlap || f.careType?.allowOverlap ? null : await checkConflict(tenantId, prof, start, end)) ||
-      (await checkBlocked(tenantId, prof, start, end)) ||
+      (rules.allowOverlap || f.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, prof, start, end)) ||
+      (await findBlocked(prisma, tenantId, prof, start, end)) ||
       (await checkResourceConflict(tenantId, f, start, end));
     if (ruim) continue;
     const criado = await prisma.appointment.create({ data: { ...(dados as Parameters<typeof prisma.appointment.create>[0]['data']), startTime: start, endTime: end, seriesId: firstId, seriesIndex: i++ } });
@@ -1374,8 +1324,8 @@ export async function previewSeriesAction(input: {
   const out: { date: string; problem: string | null }[] = [];
   for (const d of datas) {
     const { start, end } = buildDateTimes(d, input.startTime, input.endTime);
-    const conflito = rules.allowOverlap || f.careType?.allowOverlap ? null : await checkConflict(tenantId, input.professionalId, start, end);
-    const bloqueio = await checkBlocked(tenantId, input.professionalId, start, end);
+    const conflito = rules.allowOverlap || f.careType?.allowOverlap ? null : await findConflict(prisma, tenantId, input.professionalId, start, end);
+    const bloqueio = await findBlocked(prisma, tenantId, input.professionalId, start, end);
     out.push({
       date: d,
       problem:

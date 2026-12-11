@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronRight, Menu, Search, X } from 'lucide-react';
 import { can } from '@/lib/permissions';
-import { activeHref, navFor } from './app-sidebar';
+import { activeHref, navFor, withAgentes } from './app-sidebar';
 import { clinicHomeFor, ModuleSwitcher, type Space } from './module-switcher';
 import { ThemeToggle } from './theme-toggle';
 import { CrmThemeToggle } from './crm-theme';
@@ -29,6 +29,7 @@ export function AppHeader({
   crmTheme,
   units = null,
   crmOnly = false,
+  agentes = false,
   crmManager,
   crmAvailable,
   patientPalette = false,
@@ -60,6 +61,7 @@ export function AppHeader({
   units?: UnitChoice | null;
   /** A clínica contratou só o CRM. */
   crmOnly?: boolean;
+  agentes?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -67,7 +69,7 @@ export function AppHeader({
   const buscaId = useId();
   const [busca, setBusca] = useState('');
   // O menu do celular precisa esconder exatamente o mesmo que a lateral.
-  const itens = navFor(role, space, crmOnly, crmManager, finance, patientPalette);
+  const itens = withAgentes(navFor(role, space, crmOnly, crmManager, finance, patientPalette), agentes);
   const ativo = activeHref(itens, pathname);
   const atual = itens.find((i) => i.href === ativo);
   // A busca rápida de paciente, como a do topo do Clínica nas Nuvens: Enter abre a lista filtrada.

@@ -167,6 +167,14 @@ model Tenant {
 
   // CRM (API oficial, transmissões, robô e automações)
   whatsappCloudAccount WhatsAppCloudAccount?
+
+  // Conector do Flow
+  assistantConversations AssistantConversation[]
+  assistantMessages      AssistantMessage[]
+  flowConnection FlowConnection?
+  flowAuthCodes  FlowAuthCode[]
+  flowExecutions FlowExecution[]
+  flowApprovals  FlowApproval[]
   messageTemplates     MessageTemplate[]
   broadcasts           Broadcast[]
   broadcastRecipients  BroadcastRecipient[]
@@ -286,6 +294,7 @@ model User {
   assignedConversations Conversation[] @relation("ConversationAssignee")
   cashSessions          CashSession[]
 
+  assistantConversations AssistantConversation[]
   @@index([tenantId])
   @@index([tenantId, deactivatedAt])
   @@map("users")
@@ -1601,6 +1610,9 @@ model Subscription {
   plan    Plan     @relation(fields: [tier], references: [tier])
   charges Charge[]
 
+  /// Liberação do assistente por clínica, antes de existir o plano com IA.
+  assistantEnabled Boolean @default(false)
+
   @@index([status, currentPeriodEnd])
   @@map("subscriptions")
 }
@@ -2503,6 +2515,112 @@ model RateLimit {
 
   @@index([resetAt])
   @@map("rate_limits")
+}
+
+// ─── Conector do Flow (agentes de IA) ─────────────────────────────────────────
+
+/// Ligação da clínica com a conta dela no Flow. Sem linha ativa, nada executa.
+model FlowConnection {
+  id         String    @id @default(cuid())
+  tenantId   String    @unique
+  accountId  String    @unique
+  disabledAt DateTime?
+  createdAt  DateTime  @default(now())
+  /// Chave do agente do assistente (só leitura), cifrada com a chave da clínica.
+  assistantKeyEncrypted String?
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@map("flow_connections")
+}
+
+// ─── Assistente da equipe ─────────────────────────────────────────────────────
+
+/// Conversa de uma pessoa com o assistente. Título e mensagens cifrados; apagada
+/// 30 dias depois da última mensagem.
+model AssistantConversation {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id])
+  user     User               @relation(fields: [userId], references: [id])
+  messages AssistantMessage[]
+
+  @@index([tenantId, userId, updatedAt(sort: Desc)])
+  @@index([updatedAt])
+  @@map("assistant_conversations")
+}
+
+model AssistantMessage {
+  id             String   @id @default(cuid())
+  tenantId       String
+  conversationId String
+  seq            Int
+  role           String
+  /// `encrypt(JSON.stringify(mensagem))`.
+  content        String
+  /// Nomes das ferramentas chamadas (sem os dados).
+  tools           String[] @default([])
+  /// Para medir o custo por conversa.
+  model           String?
+  inputTokens     Int      @default(0)
+  cacheReadTokens Int      @default(0)
+  outputTokens    Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  tenant       Tenant                @relation(fields: [tenantId], references: [id])
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
+  @@index([tenantId])
+  @@map("assistant_messages")
+}
+
+/// Código de autorização do "Conectar" do riaflo: uso único, 5 minutos.
+/// Só o resumo (SHA-256) do código é guardado.
+model FlowAuthCode {
+  id            String    @id @default(cuid())
+  tenantId      String
+  userId        String
+  codeHash      String    @unique
+  codeChallenge String
+  redirectUri   String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+  tenant        Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, expiresAt])
+  @@map("flow_auth_codes")
+}
+
+/// Uma ação do Flow já executada: a mesma `actionId` nunca roda duas vezes.
+model FlowExecution {
+  id        String   @id @default(cuid())
+  tenantId  String
+  actionId  String   @unique
+  response  Json?
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@map("flow_executions")
+}
+
+/// Pedido esperando decisão no Flow, para a faixa no topo.
+model FlowApproval {
+  id         String    @id @default(cuid())
+  tenantId   String
+  approvalId String    @unique
+  expiresAt  DateTime
+  resolvedAt DateTime?
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, resolvedAt, expiresAt])
+  @@map("flow_approvals")
 }
 
 // ─── Financeiro completo ─────────────────────────────────

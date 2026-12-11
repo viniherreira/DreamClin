@@ -2,7 +2,9 @@ import { auth } from '@clerk/nextjs/server';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { prisma } from '@clinicaiq/db';
+import { assistenteDa } from '@/assistente/acesso';
 import { AppSidebar } from '@/components/app-sidebar';
+import { AssistentePainel } from '@/components/assistente/assistente-painel';
 import { financeEnabled } from '@/fin/flag';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { AppHeader } from '@/components/app-header';
@@ -10,9 +12,10 @@ import { SubscriptionBanner } from '@/components/subscription-banner';
 import { planScreens, type Space } from '@/components/module-switcher';
 import { getTenantAccess, getTenantModules } from '@/lib/access';
 import { standingLabel } from '@/lib/subscription';
-import { can } from '@/lib/permissions';
+import { can, type Role } from '@/lib/permissions';
 import { effectiveRights } from '@/lib/crm-rights';
 import { conversationScope } from '@/crm/scope-rules';
+import { contaDaCentral } from '@/flow/acesso';
 import { getUnitContext } from '@/lib/units';
 import { isPlatformAdminEmail } from '@/lib/platform-admin-server';
 import { ESPACO_COOKIE } from '@/lib/platform-admin';
@@ -82,6 +85,19 @@ export async function AppShell({
   const entraNoCrm = modules.crm && seat && can(role, 'crm');
   // Cada plano vê só o que comprou (ver planScreens).
   const { showSwitcher, shownSpace } = planScreens({ clinic: modules.clinic, crm: modules.crm, entraNoCrm, space });
+
+  // Painel do assistente. Falha em silêncio: nunca derruba a tela.
+  const assistente =
+    shownSpace === 'clinic' && me
+      ? Boolean(await assistenteDa(tenant.id).catch(() => null))
+      : false;
+
+  // Item "Agentes" no menu. Falha em silêncio: o menu nunca derruba a tela.
+  const agentes =
+    shownSpace === 'clinic' && me
+      ? Boolean(await contaDaCentral(tenant.id, me.role as Role).catch(() => null))
+      : false;
+
   // O quadro de permissões manda (o cargo é só o ponto de partida dele).
   const rights = effectiveRights(role, me?.crmRole, me?.crmRights);
   const crmManager = rights.config;
@@ -122,6 +138,7 @@ export async function AppShell({
         counts={{ '/crm/conversas': unread }}
         crmOnly={crmOnly}
         crmManager={crmManager}
+        agentes={agentes}
         finance={finance}
         patientAgenda={patientAgenda}
         standing={standingLabel(access)}
@@ -142,6 +159,7 @@ export async function AppShell({
           units={units}
           crmOnly={crmOnly}
           crmManager={crmManager}
+          agentes={agentes}
           crmAvailable={shownSpace === 'crm' && entraNoCrm ? (me?.crmAvailable ?? true) : undefined}
           patientPalette={patientAgenda}
           finance={finance}
@@ -152,6 +170,7 @@ export async function AppShell({
         <main id="main-content" className="flex-1 overflow-auto bg-canvas print:overflow-visible">
           {children}
         </main>
+        {assistente && <AssistentePainel />}
       </div>
     </div>
   );

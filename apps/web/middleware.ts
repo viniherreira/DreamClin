@@ -20,6 +20,12 @@ const isPublicRoute = createRouteMatcher([
   '/api/webhooks/(.*)',
   '/api/cron/(.*)', // Vercel Cron authenticates via CRON_SECRET, not Clerk
   '/api/health', // monitor de site fora do ar: só diz se está de pé
+  // Conector do Flow: cada rota confere a assinatura. `/api/flow/open` fica de fora.
+  '/api/flow/manifest',
+  '/api/flow/execute',
+  '/api/flow/events',
+  '/api/flow/describe',
+  '/api/flow/oauth/token', // troca do código do riaflo: confere o segredo do conector
 ]);
 
 export default clerkMiddleware(async (auth, request) => {

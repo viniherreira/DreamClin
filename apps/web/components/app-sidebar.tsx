@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useLiveUnread } from './crm-chat/unread';
 import {
   LayoutDashboard, CalendarDays, Users, Stethoscope, FileText, Wallet,
-  MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap, TrendingUp, Receipt, Banknote, ClipboardList, Percent, Cake, CalendarCheck, Hourglass, Sun,
+  Bot, MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap, TrendingUp, Receipt, Banknote, ClipboardList, Percent, Cake, CalendarCheck, Hourglass, Sun,
 } from 'lucide-react';
 import { CrmRail } from './crm-rail';
 import { ClinicSidebar } from './clinic-sidebar';
@@ -110,6 +110,14 @@ export function navFor(role: string | null | undefined, space: Space = 'clinic',
 }
 
 /**
+ * A central de agentes só entra no menu quando a clínica está ligada ao Flow e
+ * a pessoa pode decidir (`flow/acesso.ts`). Quem barra de verdade é a página.
+ */
+export function withAgentes(items: NavItem[], agentes: boolean): NavItem[] {
+  return agentes ? [...items, { href: '/agentes', label: 'Agentes', icon: Bot, group: 'Atendimento' }] : items;
+}
+
+/**
  * Item ativo: o de endereço mais longo que casa com a página. Sem isso, em
  * /crm/leads o "Funil" (/crm) também acenderia, porque /crm/leads começa com /crm.
  */
@@ -127,10 +135,13 @@ export function AppSidebar({
   counts = {},
   crmOnly = false,
   crmManager,
+  agentes = false,
   finance = false,
   patientAgenda = false,
   standing,
 }: {
+  /** A central de agentes está disponível para esta pessoa. */
+  agentes?: boolean;
   clinicName: string;
   /** A situação do plano, no cartão da clínica. */
   standing?: { label: string; tone: 'ok' | 'warn' | 'blocked' };
@@ -150,7 +161,7 @@ export function AppSidebar({
   counts?: Record<string, number>;
 }) {
   const pathname = usePathname();
-  const itens = navFor(role, space, crmOnly, crmManager, finance, patientAgenda);
+  const itens = withAgentes(navFor(role, space, crmOnly, crmManager, finance, patientAgenda), agentes);
   const unread = useLiveUnread(counts['/crm/conversas'] ?? 0);
   const contagem: Record<string, number> = { ...counts, '/crm/conversas': unread };
   const ativo = activeHref(itens, pathname);
