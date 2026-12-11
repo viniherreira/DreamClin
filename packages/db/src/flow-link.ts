@@ -23,7 +23,6 @@ const post = (url: string, key: string, body?: object) =>
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
-    cache: 'no-store',
     signal: AbortSignal.timeout(10_000),
   });
 
