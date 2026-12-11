@@ -76,7 +76,7 @@ export default function PrivacidadePage() {
       <p>
         As mensagens enviadas e recebidas pelo WhatsApp passam pela plataforma do WhatsApp, da Meta, que também trata esses dados de
         acordo com as políticas dela. As mensagens ficam guardadas no {b} para a clínica acompanhar as conversas. Quem não quiser
-        receber mensagens de transmissão pode responder &ldquo;SAIR&rdquo;.
+        receber mensagens de transmissão pode pedir à clínica, por ela mesma ou pelo próprio WhatsApp, e deixa de recebê-las.
       </p>
 
       <h3>Anúncios da clínica na Meta</h3>
@@ -180,6 +180,8 @@ export default function PrivacidadePage() {
         <li>Login e autenticação (Clerk).</li>
         <li>Cobrança (Asaas).</li>
         <li>Mensagens (WhatsApp Business Platform, da Meta).</li>
+        <li>Anúncios, quando a clínica conecta as contas dela (Meta e Google Ads).</li>
+        <li>Registro de erros do sistema (Sentry), para corrigir falhas.</li>
       </ul>
       <p>
         Alguns desses fornecedores ficam fora do Brasil, como nos Estados Unidos. Essas transferências seguem o art. 33 da LGPD, com

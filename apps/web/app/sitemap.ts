@@ -10,10 +10,10 @@ import { SITE } from '@/lib/seo';
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
-    { url: `${SITE}/`, lastModified: '2026-11-10', changeFrequency: 'weekly', priority: 1 },
-    { url: `${SITE}/sign-up`, lastModified: '2026-11-10', changeFrequency: 'monthly', priority: 0.6 },
+    { url: `${SITE}/`, lastModified: '2026-12-10', changeFrequency: 'weekly', priority: 1 },
+    { url: `${SITE}/sign-up`, lastModified: '2026-12-10', changeFrequency: 'monthly', priority: 0.6 },
     { url: `${SITE}/ajuda/conectar-whatsapp`, lastModified: '2026-10-26', changeFrequency: 'monthly', priority: 0.5 },
-    { url: `${SITE}/privacidade`, lastModified: '2026-10-12', changeFrequency: 'yearly', priority: 0.3 },
-    { url: `${SITE}/termos`, lastModified: '2026-10-26', changeFrequency: 'yearly', priority: 0.3 },
+    { url: `${SITE}/privacidade`, lastModified: '2026-12-10', changeFrequency: 'yearly', priority: 0.3 },
+    { url: `${SITE}/termos`, lastModified: '2026-12-10', changeFrequency: 'yearly', priority: 0.3 },
   ];
 }

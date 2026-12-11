@@ -368,7 +368,7 @@ function Products({ plans }: { plans: PublicPlan[] }) {
   };
   const Preco = ({ produto }: { produto: Product }) => {
     const v = aPartir(produto);
-    return v === null ? null : <p className="pz">a partir de<b className="num">{brl(v)}</b></p>;
+    return v === null ? null : <p className="pz">a partir de<b className="num">{brl(v)}</b><span className="pz-sub">por mês no plano de {SHOWCASE_TERM} meses</span></p>;
   };
   const Lista = ({ itens }: { itens: string[] }) => (
     <ul>
@@ -593,7 +593,6 @@ function Anuncios() {
   return (
     <section className="night inner ads-grid" id="anuncios" aria-labelledby="anuncios-titulo">
       <div className="ads-head wide">
-        <span className="soon" data-r>Em breve: aguardando a liberação da Meta</span>
         <h2 id="anuncios-titulo" data-r>Quanto custou cada paciente que veio do anúncio.</h2>
         <p className="lede" data-r style={{ '--i': 1 } as React.CSSProperties}>
           O gasto da Meta ao lado do que aconteceu na clínica. Pare de pagar por clique que não vira consulta.

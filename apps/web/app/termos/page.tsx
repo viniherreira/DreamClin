@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { LegalPage, PrivacyContact } from '@/components/legal-page';
 import { COMPANY, companyLine } from '@/lib/company';
 import { pageMetadata } from '@/lib/seo';
+import { TRIAL_DAYS } from '@/lib/subscription';
+import { CRM_TRIAL_DAYS } from '@/crm/billing';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Termos de Uso',
@@ -45,13 +47,13 @@ export default function TermosPage() {
           inteiro de uma vez, no começo dele, e o plano renova pelo mesmo prazo até ser cancelado. A cobrança é feita pelo Asaas.
         </li>
         <li>
-          A conta nova tem 14 dias de teste grátis, sem cartão, no plano escolhido. Assinando durante o teste, a primeira cobrança
+          A conta nova tem {TRIAL_DAYS} dias de teste grátis, sem cartão, no plano escolhido. Assinando durante o teste, a primeira cobrança
           vence no fim dele. Sem assinatura, nada é cobrado e, ao fim do teste, o acesso fica restrito à consulta dos dados até a
           clínica escolher um plano.
         </li>
         <li>
           Os planos com CRM incluem um número de pessoas com acesso; cada pessoa a mais é cobrada à parte. Quem assina a Agenda e
-          acrescenta o CRM tem 14 dias grátis do CRM na primeira ativação.
+          acrescenta o CRM tem {CRM_TRIAL_DAYS} dias grátis do CRM na primeira ativação.
         </li>
         <li>
           Subir de plano, ligar o CRM ou incluir mais usuários no meio de um período já pago gera a cobrança da diferença,

@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { Check } from 'lucide-react';
 import { completeOnboarding } from '../actions';
 import { LogoMark } from '@/components/logo';
+import { TRIAL_DAYS } from '@/lib/subscription';
 import { planForTerm, SHOWCASE_TERM, type TermMonths } from '@/lib/terms';
 import {
   productAvailable,
@@ -84,7 +85,7 @@ export function CreateClinicForm({
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Configure sua clínica</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Leva um minuto. Você começa com 14 dias grátis, sem cartão, e ajusta tudo depois em Configurações.
+            Leva um minuto. Você começa com {TRIAL_DAYS} dias grátis, sem cartão, e ajusta tudo depois em Configurações.
           </p>
         </div>
 
@@ -198,7 +199,7 @@ export function CreateClinicForm({
 
               {plano && (
                 <p className="rounded-lg bg-surface-alt px-4 py-3 text-sm" aria-live="polite">
-                  <strong className="font-semibold">14 dias grátis, sem cartão.</strong> Depois, se quiser continuar, o{' '}
+                  <strong className="font-semibold">{TRIAL_DAYS} dias grátis, sem cartão.</strong> Depois, se quiser continuar, o{' '}
                   {PRODUCT_INFO[product].name} {plano.name} sai por{' '}
                   <strong className="font-semibold tabular-nums">
                     {brl(productPriceCents(planForTerm(plano, prazo), product))}/mês
@@ -223,6 +224,17 @@ export function CreateClinicForm({
           >
             {isPending ? 'Criando conta...' : 'Começar o teste grátis'}
           </button>
+          <p className="text-center text-xs text-muted-foreground">
+            Ao continuar, você concorda com os{' '}
+            <a href="/termos" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-foreground">
+              Termos de uso
+            </a>{' '}
+            e a{' '}
+            <a href="/privacidade" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-foreground">
+              Política de privacidade
+            </a>
+            .
+          </p>
         </form>
       </div>
     </main>
