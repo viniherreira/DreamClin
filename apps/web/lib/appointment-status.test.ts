@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cancelError, cancelReasonText, confirmedByPatient, directStatusChange, isReschedule, statusLabel } from './appointment-status';
+import { busyStatusFilter, cancelError, cancelReasonText, confirmedByPatient, directStatusChange, isFreeStatus, isReschedule, reoccupiesSlot, statusLabel } from './appointment-status';
 
 describe('situação do agendamento', () => {
   it('confirmado pelo paciente vem do WhatsApp ou do link', () => {
@@ -47,5 +47,21 @@ describe('situação do agendamento', () => {
     expect(isReschedule(a, { ...a })).toBe(false);
     expect(isReschedule(a, { ...a, startTime: '2026-12-02T10:00:00Z' })).toBe(true);
     expect(isReschedule(a, { ...a, professionalId: 'p2' })).toBe(true);
+  });
+
+  it('só cancelado e faltou deixam o horário livre', () => {
+    expect(busyStatusFilter()).toEqual({ notIn: ['CANCELLED', 'MISSED'] });
+    expect(busyStatusFilter()).not.toBe(busyStatusFilter());
+    for (const s of ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED', 'ATTENDED']) expect(isFreeStatus(s)).toBe(false);
+    expect(isFreeStatus('CANCELLED')).toBe(true);
+    expect(isFreeStatus('MISSED')).toBe(true);
+  });
+
+  it('reabrir cancelado ou falta volta a ocupar o horário', () => {
+    expect(reoccupiesSlot('CANCELLED', 'SCHEDULED')).toBe(true);
+    expect(reoccupiesSlot('MISSED', 'CONFIRMED')).toBe(true);
+    expect(reoccupiesSlot('CANCELLED', 'MISSED')).toBe(false);
+    expect(reoccupiesSlot('SCHEDULED', 'CONFIRMED')).toBe(false);
+    expect(reoccupiesSlot('CANCELLED', undefined)).toBe(false);
   });
 });

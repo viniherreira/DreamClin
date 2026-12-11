@@ -78,6 +78,7 @@ describe.skipIf(!process.env.DATABASE_URL)('avisos da agenda pela API oficial (b
     await prisma.pipelineStage.deleteMany({ where: t });
     await prisma.pipeline.deleteMany({ where: t });
     await prisma.whatsAppMessage.deleteMany({ where: t });
+    await prisma.appointmentReschedule.deleteMany({ where: t });
     await prisma.appointment.deleteMany({ where: t });
     await prisma.patient.deleteMany({ where: t });
     await prisma.professional.deleteMany({ where: t });
@@ -315,7 +316,31 @@ describe.skipIf(!process.env.DATABASE_URL)('avisos da agenda pela API oficial (b
 
     // No dia seguinte (ou se o cron rodar de novo), não repete.
     expect((await sendDueReminders({ tenantId: tenant.id })).map((r) => r.sent)).toEqual([0, 0]);
-  });
+
+    // Remarcada depois do lembrete: o de antes falava do horário velho, sai de novo.
+    await prisma.whatsAppMessage.updateMany({ where: { appointmentId: amanha.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+    await prisma.appointment.update({ where: { id: amanha.id }, data: { startTime: new Date(`${dia(1)}T16:00:00.000Z`), endTime: new Date(`${dia(1)}T16:30:00.000Z`) } });
+    await prisma.appointmentReschedule.create({
+      data: {
+        tenantId: tenant.id,
+        appointmentId: amanha.id,
+        patientId: paciente.id,
+        fromStart: amanha.startTime,
+        fromEnd: amanha.endTime,
+        toStart: new Date(`${dia(1)}T16:00:00.000Z`),
+        toEnd: new Date(`${dia(1)}T16:30:00.000Z`),
+      },
+    });
+    expect((await sendDueReminders({ tenantId: tenant.id })).map((r) => [r.days, r.sent])).toEqual([[7, 0], [1, 1]]);
+    expect((await sendDueReminders({ tenantId: tenant.id })).map((r) => r.sent)).toEqual([0, 0]);
+
+    // Envio que ficou "enviando" parado (a função caiu no meio) é tentado de novo.
+    await prisma.whatsAppMessage.updateMany({
+      where: { appointmentId: semana.id },
+      data: { status: 'PENDING', createdAt: new Date(Date.now() - 11 * 60_000) },
+    });
+    expect((await sendDueReminders({ tenantId: tenant.id })).map((r) => [r.days, r.sent])).toEqual([[7, 1], [1, 0]]);
+  }, 30_000);
 
   it('o paciente toca em Cancelar: a consulta é desmarcada', async () => {
     const alvo = await resolveAppointmentByPhone(`55${telefone}`, tenant.id);

@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { prisma, type Prisma } from '@clinicaiq/db';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
-import { anamnesisItemsFrom, cleanQuestionnaireAnswers, readQuestions } from '@/lib/questionnaire';
+import { anamnesisItemsFrom, cleanQuestionnaireAnswers, fillEmptyAnamnesisItems, readQuestions } from '@/lib/questionnaire';
 import { recordPatientEvent } from '@/lib/patient-timeline';
 import { ANAMNESIS_QUESTIONS } from '@/app/(app)/pacientes/[id]/_components/anamnesis-questions';
 
@@ -67,9 +67,14 @@ export async function submitQuestionnaire(token: string, answers: unknown): Prom
     if (Object.keys(itens).length) {
       const atual = await prisma.anamnesis.findFirst({ where: { tenantId: r.tenantId, patientId: r.patientId }, select: { id: true, answers: true } });
       const antes = (atual?.answers ?? {}) as { items?: Record<string, unknown>; obs?: string };
-      const novo = { ...antes, items: { ...(antes.items ?? {}), ...itens }, byPatientAt: agora.toISOString() } as Prisma.InputJsonValue;
-      if (atual) await prisma.anamnesis.update({ where: { id: atual.id }, data: { answers: novo } });
-      else await prisma.anamnesis.create({ data: { tenantId: r.tenantId, patientId: r.patientId, answers: novo } });
+      // Só preenche o que ainda está em branco: a resposta do dentista nunca é trocada pela do link.
+      // As respostas completas continuam guardadas no próprio questionário.
+      const { items, added } = fillEmptyAnamnesisItems(antes.items, itens);
+      if (added) {
+        const novo = { ...antes, items, byPatientAt: agora.toISOString() } as Prisma.InputJsonValue;
+        if (atual) await prisma.anamnesis.update({ where: { id: atual.id }, data: { answers: novo } });
+        else await prisma.anamnesis.create({ data: { tenantId: r.tenantId, patientId: r.patientId, answers: novo } });
+      }
     }
   }
   after(() => recordPatientEvent(r.tenantId, r.patientId, 'questionnaire.answered', r.questionnaire.name, { actorLabel: 'Paciente pelo link' }));

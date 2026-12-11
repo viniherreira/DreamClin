@@ -129,6 +129,9 @@ describe.skipIf(!process.env.DATABASE_URL)('agenda com o financeiro completo: it
     // Recebido pela agenda também aparece para as telas antigas (espelho).
     expect(await prisma.payment.count({ where: { tenantId: t.id, patientId: paciente.id } })).toBe(1);
 
+    // A recepção não exclui (cancela); o dono exclui, mas não com pagamento.
+    expect(await agenda.deleteAppointment(r.appointmentId)).toMatchObject({ success: false, error: 'forbidden' });
+    como(dono);
     const del = await agenda.deleteAppointment(r.appointmentId);
     expect(del).toMatchObject({ success: false, error: 'has-payment' });
     expect(await prisma.appointment.findFirst({ where: { id: r.appointmentId } })).not.toBeNull();

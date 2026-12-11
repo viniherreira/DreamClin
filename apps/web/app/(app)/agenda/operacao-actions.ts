@@ -7,7 +7,7 @@ import { capabilityBlocked, hasCapability, writeBlocked } from '@/lib/access';
 import { currentAccess } from '@/lib/guard';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { displayName } from '@/lib/patient-name';
-import { statusLabel } from '@/lib/appointment-status';
+import { busyStatusFilter, statusLabel } from '@/lib/appointment-status';
 import { suggestForSlot } from '@/lib/waitlist';
 import { bulkPlan, type BulkChange } from '@/lib/bulk-change';
 import { freeSlots } from '@/lib/availability';
@@ -238,7 +238,7 @@ export async function findFreeSlots(f: { from: string; professionalId?: string; 
   const feriados = new Set(holidaysBetween(f.from, ate, custom.map((h) => ({ date: h.date.toISOString().slice(0, 10), name: h.name }))).map((h) => h.date));
   const horarios = await buildWorkingDaysMap(c.tenantId, profs.map((p) => p.id), f.from, ate, undefined, f.careTypeId || null);
   const [ags, bloqs] = await Promise.all([
-    db.appointment.findMany({ where: { professionalId: { in: profs.map((p) => p.id) }, status: { notIn: ['CANCELLED', 'MISSED'] }, startTime: { gte: dia(f.from), lte: fimDoDia(ate) } }, select: { professionalId: true, startTime: true, endTime: true } }),
+    db.appointment.findMany({ where: { professionalId: { in: profs.map((p) => p.id) }, status: busyStatusFilter(), startTime: { gte: dia(f.from), lte: fimDoDia(ate) } }, select: { professionalId: true, startTime: true, endTime: true } }),
     db.blockedSlot.findMany({ where: { startTime: { lte: fimDoDia(ate) }, endTime: { gte: dia(f.from) } }, select: { professionalId: true, startTime: true, endTime: true } }),
   ]);
   const hoje = clinicToday();
@@ -316,7 +316,7 @@ export async function bulkApply(ids: string[], change: BulkChange, opts: { dryRu
     const end = p.data.endTime ?? a.endTime;
     const prof = p.data.professionalId ?? a.professionalId;
     const outro = await prisma.appointment.findFirst({
-      where: { tenantId: c.tenantId, professionalId: prof, id: { notIn: [...idsPlano] }, status: { notIn: ['CANCELLED', 'MISSED'] }, AND: [{ startTime: { lt: end } }, { endTime: { gt: start } }] },
+      where: { tenantId: c.tenantId, professionalId: prof, id: { notIn: [...idsPlano] }, status: busyStatusFilter(), AND: [{ startTime: { lt: end } }, { endTime: { gt: start } }] },
       select: { patient: { select: { name: true } } },
     });
     if (outro) conflicts.push({ id: p.id, reason: `conflito com ${outro.patient.name}` });

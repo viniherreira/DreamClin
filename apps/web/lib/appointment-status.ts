@@ -6,6 +6,28 @@ import type { AppointmentStatusValue, FlowChange } from './appointment-flow';
  * cancelou e motivo, e o que conta como remarcação. Testado.
  */
 
+/**
+ * Situações que deixam o horário livre: cancelado e faltou. Todo o resto ocupa
+ * a agenda (a confirmar, confirmado, pediu para remarcar, atendido). Usado pela
+ * agenda, pelo agendamento online e pela busca de horários livres.
+ */
+export const FREE_STATUSES = ['CANCELLED', 'MISSED'] as const;
+export type FreeStatus = (typeof FREE_STATUSES)[number];
+
+/** Filtro do Prisma para "ocupa o horário". Sempre um objeto novo (o Prisma pode mexer nele). */
+export function busyStatusFilter(): { notIn: FreeStatus[] } {
+  return { notIn: [...FREE_STATUSES] };
+}
+
+export function isFreeStatus(status: string | null | undefined): boolean {
+  return (FREE_STATUSES as readonly string[]).includes(status ?? '');
+}
+
+/** Saiu de cancelado ou faltou para uma situação que ocupa: o horário precisa estar livre de novo. */
+export function reoccupiesSlot(from: string, to: string | null | undefined): boolean {
+  return !!to && isFreeStatus(from) && !isFreeStatus(to);
+}
+
 /** Motivos que toda clínica ganha na primeira vez (dá para editar). */
 export const DEFAULT_CANCEL_REASONS = ['Paciente desmarcou', 'Paciente doente', 'Imprevisto do paciente', 'Profissional indisponível', 'Remarcado pela clínica', 'Outro'] as const;
 

@@ -33,6 +33,7 @@ function formatPhone(phone: string) {
 function DropdownMenu({ patient }: { patient: Patient }) {
   const [open, setOpen] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [erro, setErro] = useState('');
   const [isPending, startTransition] = useTransition();
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -45,7 +46,8 @@ function DropdownMenu({ patient }: { patient: Patient }) {
 
   function handleDelete() {
     startTransition(async () => {
-      await deletePatient(patient.id);
+      const r = await deletePatient(patient.id);
+      if (!r.ok) return setErro(r.message);
       setShowConfirm(false);
       setOpen(false);
     });
@@ -102,7 +104,10 @@ function DropdownMenu({ patient }: { patient: Patient }) {
             <button
               role="menuitem"
               type="button"
-              onClick={() => setShowConfirm(true)}
+              onClick={() => {
+                setErro('');
+                setShowConfirm(true);
+              }}
               className="flex w-full items-center gap-2 px-3 py-2 text-destructive hover:bg-destructive/10 transition-colors"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
@@ -118,6 +123,11 @@ function DropdownMenu({ patient }: { patient: Patient }) {
           <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="fixed left-1/2 top-1/2 z-40 w-80 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 shadow-xl">
             <h3 id="confirm-title" className="text-sm font-semibold">Excluir paciente?</h3>
             <p className="mt-1 text-sm text-muted-foreground">Esta ação remove o paciente da lista. Os dados são mantidos no sistema.</p>
+            {erro && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                {erro}
+              </p>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setShowConfirm(false)} className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-surface-alt transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 Cancelar

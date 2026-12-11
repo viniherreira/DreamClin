@@ -17,8 +17,8 @@ export function AppointmentQuick({ id, status, day }: { id: string; status: stri
           disabled={pending}
           onClick={() =>
             start(async () => {
-              await updateAppointmentStatus(id, 'CONFIRMED');
-              setFeito('Confirmado');
+              const r = await updateAppointmentStatus(id, 'CONFIRMED');
+              setFeito(r.ok ? 'Confirmado' : r.message);
             })
           }
           className="btn-ghost btn-sm"
@@ -36,8 +36,8 @@ export function AppointmentQuick({ id, status, day }: { id: string; status: stri
           const motivo = prompt('Motivo do cancelamento (opcional):');
           if (motivo === null) return;
           start(async () => {
-            await updateAppointmentStatus(id, 'CANCELLED', motivo || undefined);
-            setFeito('Cancelado');
+            const r = await updateAppointmentStatus(id, 'CANCELLED', motivo || undefined);
+            setFeito(r.ok ? 'Cancelado' : r.message);
           });
         }}
         className="btn-ghost btn-sm text-destructive"
