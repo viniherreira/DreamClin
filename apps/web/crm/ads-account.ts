@@ -1,8 +1,8 @@
 import 'server-only';
 
-import { decrypt, prisma, type Prisma } from '@clinicaiq/db';
+import { decrypt, prisma } from '@clinicaiq/db';
 import { graphVersion, sealToken } from '@/lib/cloud-account';
-import { accountNumber, MAX_AD_ACCOUNTS, readAdsSettings, type AdAccountRef, type AdsSettings } from './ads-rules';
+import { accountNumber, isNonBrl, MAX_AD_ACCOUNTS, NON_BRL_MESSAGE, readAdsSettings, type AdAccountRef, type AdsSettings } from './ads-rules';
 import { listAdAccounts, MetaAdsError, readAdAccount, type AdAccountOption } from './ads-meta';
 
 /**
@@ -63,19 +63,35 @@ function masterKey(): string {
   return key;
 }
 
-async function readSettings(tenantId: string): Promise<{ all: Record<string, unknown>; ads: AdsSettings | null }> {
+async function readSettings(tenantId: string): Promise<{ ads: AdsSettings | null }> {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
   const all = t?.settings && typeof t.settings === 'object' && !Array.isArray(t.settings) ? (t.settings as Record<string, unknown>) : {};
-  return { all, ads: readAdsSettings(all) };
+  return { ads: readAdsSettings(all) };
+}
+
+/**
+ * Grava (ou apaga, com nulo) uma chave de `Tenant.settings` num comando só no
+ * banco. Ler, mudar e gravar o JSON inteiro perdia o que outra tela gravou no
+ * meio; assim o resto do JSON fica como está no banco.
+ */
+export async function writeTenantSettingsKey(tenantId: string, key: string, value: object | null): Promise<void> {
+  if (value) {
+    await prisma.$executeRaw`
+      UPDATE "tenants"
+      SET "settings" = jsonb_set(CASE WHEN jsonb_typeof("settings") = 'object' THEN "settings" ELSE '{}'::jsonb END, ARRAY[${key}]::text[], ${JSON.stringify(value)}::jsonb, true),
+        "updatedAt" = now()
+      WHERE "id" = ${tenantId}`;
+  } else {
+    await prisma.$executeRaw`
+      UPDATE "tenants"
+      SET "settings" = "settings" - ${key}::text, "updatedAt" = now()
+      WHERE "id" = ${tenantId} AND jsonb_typeof("settings") = 'object'`;
+  }
 }
 
 /** Grava só a parte `ads` das configurações; o resto do JSON fica como está. */
 async function writeAds(tenantId: string, ads: AdsSettings | null): Promise<void> {
-  const { all } = await readSettings(tenantId);
-  const novo: Record<string, unknown> = { ...all };
-  if (ads) novo.ads = { ...ads };
-  else delete novo.ads;
-  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: novo as Prisma.InputJsonValue } });
+  await writeTenantSettingsKey(tenantId, 'ads', ads);
 }
 
 async function audit(tenantId: string, userId: string | null, action: string, metadata: object = {}) {
@@ -126,8 +142,12 @@ async function exchangeCode(code: string, appId: string, appSecret: string, page
   throw new MetaAdsError('other', 'A Meta não aceitou a autorização. Clique em Conectar de novo; se repetir, avise o suporte.');
 }
 
-/** Troca um token de pessoa pelo de longa duração (60 dias). Nulo se a Meta não trocar. */
-async function longLivedToken(token: string, appId: string, appSecret: string): Promise<string | null> {
+/**
+ * Troca um token de pessoa pelo de longa duração (60 dias). Nulo se a Meta não
+ * trocar. Com token de pessoa, a falha vai para o registro (sem o token): a
+ * conexão vai cair em 1 ou 2 horas.
+ */
+async function longLivedToken(token: string, appId: string, appSecret: string, pessoa: boolean): Promise<string | null> {
   try {
     const res = await fetch(`https://graph.facebook.com/${graphVersion()}/oauth/access_token`, {
       method: 'POST',
@@ -136,8 +156,11 @@ async function longLivedToken(token: string, appId: string, appSecret: string): 
       signal: AbortSignal.timeout(15_000),
     });
     const body = (await res.json().catch(() => ({}))) as { access_token?: string };
-    return res.ok && body.access_token ? body.access_token : null;
-  } catch {
+    if (res.ok && body.access_token) return body.access_token;
+    if (pessoa) console.error('[crm] token de 60 dias dos anúncios não veio', { falha: oauthFailure(res.status, body) });
+    return null;
+  } catch (e) {
+    if (pessoa) console.error('[crm] token de 60 dias dos anúncios não veio', { falha: e instanceof Error ? e.name : 'rede' });
     return null;
   }
 }
@@ -208,7 +231,7 @@ export async function startAdsConnection(
       token = await exchangeCode(code, appId, appSecret, pageUrl ?? null);
     }
     // Token de pessoa dura 1 a 2 horas: troca pelo de 60 dias. Token de sistema não troca (e não precisa).
-    token = (await longLivedToken(token, appId, appSecret)) ?? token;
+    token = (await longLivedToken(token, appId, appSecret, Boolean(direto))) ?? token;
     accounts = await listAdAccounts(token, { id: appId, secret: appSecret });
   } catch (e) {
     if (!(e instanceof MetaAdsError)) console.error('[crm] conexão dos anúncios falhou', { tenantId, erro: e instanceof Error ? e.name : 'desconhecido' });
@@ -222,9 +245,10 @@ export async function startAdsConnection(
   }
 
   // Conectar de novo (a cada 60 dias) não perde a escolha: ficam as contas que o token novo ainda alcança.
+  // Conta em outra moeda nunca é escolhida sozinha (o CRM guarda valores em real).
   const antes = new Set((await readSettings(tenantId)).ads?.accounts.map((a) => a.id) ?? []);
-  const mantidas = accounts.filter((a) => antes.has(a.id)).slice(0, MAX_AD_ACCOUNTS);
-  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 ? accounts : [];
+  const mantidas = accounts.filter((a) => antes.has(a.id) && !isNonBrl(a)).slice(0, MAX_AD_ACCOUNTS);
+  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 && !isNonBrl(accounts[0]) ? accounts : [];
   await writeAds(tenantId, {
     tokenEncrypted: sealToken(token, tenantId),
     accounts: escolhidas.map(ref),
@@ -271,6 +295,7 @@ export async function chooseAdAccounts(tenantId: string, userId: string | null, 
   if (new Set(ok.map((c) => c.currency ?? '')).size > 1) {
     return { ok: false, message: 'As contas marcadas usam moedas diferentes. Escolha contas na mesma moeda, porque os números são somados.' };
   }
+  if (ok.some(isNonBrl)) return { ok: false, message: NON_BRL_MESSAGE };
   await writeAds(tenantId, { ...ads, accounts: ok.map(ref) });
   await audit(tenantId, userId, 'ADS_ACCOUNT_CHOSEN', { accountIds: ok.map((c) => c.id) });
   return { ok: true };

@@ -74,6 +74,15 @@ export function namesList(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
 }
 
+/**
+ * Conta de anúncios em outra moeda (dólar, euro)? O CRM guarda os valores em
+ * real: somar ou dividir um pelo outro daria um retorno errado. Moeda
+ * desconhecida conta como real (conexões antigas não guardavam a moeda).
+ */
+export const isNonBrl = (a: { currency: string | null }) => a.currency !== null && a.currency.trim().toUpperCase() !== 'BRL';
+
+export const NON_BRL_MESSAGE = 'Por enquanto só dá para acompanhar contas de anúncios em real (BRL), porque os valores do CRM estão em real. Escolha uma conta em real.';
+
 /** As moedas das contas marcadas são diferentes? (os números são somados, então não pode). */
 export const mixedCurrencies = (accounts: readonly { currency: string | null }[]) => new Set(accounts.map((a) => a.currency ?? '')).size > 1;
 
@@ -101,6 +110,30 @@ export function crmOfAccount(
     return camp ? owner.campaigns.get(camp) ?? null : null;
   };
   return rows.filter((r) => contaDe(r) === accountId);
+}
+
+/**
+ * Cada conta é buscada à parte: se uma falhar, a tela mostra as outras e avisa
+ * quais faltaram. Se todas falharem, devolve o erro (o de conexão vencida
+ * primeiro, para a tela pedir para conectar de novo).
+ */
+export function splitAccountResults<T>(
+  ids: readonly string[],
+  results: readonly PromiseSettledResult<T>[],
+  isAuth: (e: unknown) => boolean,
+): { ok: T[]; failed: string[]; error: unknown } {
+  const ok: T[] = [];
+  const failed: string[] = [];
+  const erros: unknown[] = [];
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') ok.push(r.value);
+    else {
+      failed.push(ids[i]);
+      erros.push(r.reason);
+    }
+  });
+  const error = ok.length === 0 && erros.length > 0 ? (erros.find(isAuth) ?? erros[0]) : null;
+  return { ok, failed, error };
 }
 
 /** O id da conta como a Meta devolve ("act_123" ou "123") → só os números. */

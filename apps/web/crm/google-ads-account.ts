@@ -1,10 +1,11 @@
 import 'server-only';
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { decrypt, prisma, type Prisma } from '@clinicaiq/db';
+import { decrypt, prisma } from '@clinicaiq/db';
 import { sealToken } from '@/lib/cloud-account';
 import { siteUrl } from '@/lib/company';
-import { MAX_AD_ACCOUNTS } from './ads-rules';
+import { writeTenantSettingsKey } from './ads-account';
+import { isNonBrl, MAX_AD_ACCOUNTS, NON_BRL_MESSAGE } from './ads-rules';
 import { readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
 import {
   exchangeGoogleCode,
@@ -63,19 +64,15 @@ export function verifyGoogleState(state: string, tenantId: string, userId: strin
 
 // ─── Configurações da clínica ────────────────────────────────────────────────
 
-async function readSettings(tenantId: string): Promise<{ all: Record<string, unknown>; google: GoogleAdsSettings | null }> {
+async function readSettings(tenantId: string): Promise<{ google: GoogleAdsSettings | null }> {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
   const all = t?.settings && typeof t.settings === 'object' && !Array.isArray(t.settings) ? (t.settings as Record<string, unknown>) : {};
-  return { all, google: readGoogleAdsSettings(all) };
+  return { google: readGoogleAdsSettings(all) };
 }
 
-/** Grava só a parte `googleAds`; o resto do JSON fica como está. */
+/** Grava só a parte `googleAds`, num comando só no banco; o resto do JSON fica como está. */
 async function writeGoogle(tenantId: string, google: GoogleAdsSettings | null): Promise<void> {
-  const { all } = await readSettings(tenantId);
-  const novo: Record<string, unknown> = { ...all };
-  if (google) novo.googleAds = { ...google };
-  else delete novo.googleAds;
-  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: novo as Prisma.InputJsonValue } });
+  await writeTenantSettingsKey(tenantId, 'googleAds', google);
 }
 
 async function audit(tenantId: string, userId: string | null, action: string, metadata: object = {}) {
@@ -156,9 +153,10 @@ export async function finishGoogleConnection(
   }
 
   // Conectar de novo não perde a escolha: ficam as contas que o e-mail novo ainda alcança.
+  // Conta em outra moeda nunca é escolhida sozinha (o CRM guarda valores em real).
   const antes = new Set((await readSettings(tenantId)).google?.accounts.map((a) => a.id) ?? []);
-  const mantidas = accounts.filter((a) => antes.has(a.id)).slice(0, MAX_AD_ACCOUNTS);
-  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 ? accounts : [];
+  const mantidas = accounts.filter((a) => antes.has(a.id) && !isNonBrl(a)).slice(0, MAX_AD_ACCOUNTS);
+  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 && !isNonBrl(accounts[0]) ? accounts : [];
   await writeGoogle(tenantId, {
     refreshTokenEncrypted: sealToken(refresh, tenantId),
     accounts: escolhidas.map(ref),
@@ -197,6 +195,7 @@ export async function chooseGoogleAdsAccounts(tenantId: string, userId: string |
   if (new Set(ok.map((c) => c.currency ?? '')).size > 1) {
     return { ok: false, message: 'As contas marcadas usam moedas diferentes. Escolha contas na mesma moeda, porque os números são somados.' };
   }
+  if (ok.some(isNonBrl)) return { ok: false, message: NON_BRL_MESSAGE };
   const { google } = await readSettings(tenantId);
   if (!google) return { ok: false, message: 'Conecte o Google Ads primeiro.' };
   await writeGoogle(tenantId, { ...google, accounts: ok.map(ref) });

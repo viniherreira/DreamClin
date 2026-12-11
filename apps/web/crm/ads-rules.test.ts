@@ -24,6 +24,8 @@ import {
   accountsLabel,
   mixedCurrencies,
   crmOfAccount,
+  isNonBrl,
+  splitAccountResults,
   roasOf,
   roasStatus,
   type AdInfo,
@@ -109,6 +111,28 @@ describe('várias contas de anúncios', () => {
     expect(accountsLabel([{ name: 'A' }, { name: 'B' }, { name: null }])).toBe('3 contas de anúncios');
     expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'BRL' }])).toBe(false);
     expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'USD' }])).toBe(true);
+    // O CRM guarda valores em real: só conta em real (ou sem moeda guardada, conexão antiga).
+    expect(isNonBrl({ currency: 'BRL' })).toBe(false);
+    expect(isNonBrl({ currency: 'brl' })).toBe(false);
+    expect(isNonBrl({ currency: null })).toBe(false);
+    expect(isNonBrl({ currency: 'USD' })).toBe(true);
+  });
+
+  it('uma conta com problema não derruba as outras; todas com problema, vale o erro de conexão', () => {
+    const auth = new Error('auth');
+    const isAuth = (e: unknown) => e === auth;
+    const algumas = splitAccountResults(['A', 'B', 'C'], [
+      { status: 'fulfilled', value: 1 },
+      { status: 'rejected', reason: new Error('rede') },
+      { status: 'fulfilled', value: 3 },
+    ], isAuth);
+    expect(algumas).toEqual({ ok: [1, 3], failed: ['B'], error: null });
+    const todas = splitAccountResults(['A', 'B'], [
+      { status: 'rejected', reason: new Error('rede') },
+      { status: 'rejected', reason: auth },
+    ], isAuth);
+    expect(todas.ok).toEqual([]);
+    expect(todas.error).toBe(auth);
   });
 
   it('o filtro por conta: pela campanha, pelo anúncio ou pela campanha do anúncio', () => {
