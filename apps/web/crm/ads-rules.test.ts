@@ -287,6 +287,9 @@ describe('o relatório (Meta + CRM)', () => {
     expect(f[0].ofPrevious).toBeNull();
     expect(f[3].ofPrevious).toBeCloseTo(0.08);
     expect(f[5].ofPrevious).toBeCloseTo(0.75);
+    // Mais agendamentos que conversas (clicou antes do período): para em 100%.
+    const g = buildAdsReport({ ...base, crmCurrent: [crm('a1', 'scheduled', '2026-11-03', 150)] }).funnel;
+    expect(g.find((e) => e.key === 'scheduled')!.ofPrevious).toBe(1);
   });
 
   it('a tabela: campanha com os anúncios dentro, o anúncio antigo incluído', () => {

@@ -96,6 +96,10 @@ export function AdsConnect({
             setEscolhidas([]);
           }
           router.refresh();
+        }).catch(() => {
+          // Rede caiu no meio: o botão não fica preso em "Conectando…".
+          setEstado('parado');
+          setErro('Não foi possível concluir a conexão. Confira a internet e tente de novo.');
         });
       },
       login.flow === 'code'

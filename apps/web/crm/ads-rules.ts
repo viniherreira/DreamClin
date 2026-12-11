@@ -654,7 +654,11 @@ export function buildAdsReport(input: ReportInput): AdsReport {
     { key: 'attended', label: 'Compareceram', value: c.attended, source: 'crm' },
     { key: 'won', label: 'Fecharam', value: c.won, source: 'crm' },
   ];
-  const funnel = etapas.map((e, i): FunnelStep => ({ ...e, ofPrevious: i === 0 ? null : rate(e.value, etapas[i - 1].value) }));
+  // A etapa do CRM pode passar da anterior (clicou no mês passado, agendou agora): a taxa para em 100%.
+  const funnel = etapas.map((e, i): FunnelStep => {
+    const taxa = i === 0 ? null : rate(e.value, etapas[i - 1].value);
+    return { ...e, ofPrevious: taxa == null ? null : Math.min(1, taxa) };
+  });
 
   const barras = bucketDays(days, input.maxBars ?? 31);
   const d = serie(barras);

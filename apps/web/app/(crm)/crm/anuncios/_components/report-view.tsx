@@ -364,7 +364,7 @@ function Funil({ report, source }: { report: AdsReport; source: AdSource }) {
   const cor = (p: FunnelStep) => (p.source === 'meta' ? META : CRM);
   // "De cada 100": número inteiro; abaixo de 10, uma casa só quando faz diferença.
   const de100 = (v: number) => {
-    const p = (v / conversas.value) * 100;
+    const p = Math.min(100, (v / conversas.value) * 100);
     return (p >= 10 ? Math.round(p) : Math.round(p * 10) / 10).toLocaleString('pt-BR');
   };
 
