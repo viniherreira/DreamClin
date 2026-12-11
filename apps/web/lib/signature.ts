@@ -25,6 +25,14 @@ export function canSign(r: { status: string; expiresAt: Date | string }, now: Da
   return s === 'PENDING' || s === 'VIEWED';
 }
 
+/** Depois de assinado, o PDF fica no link por 30 dias. Depois disso, a cópia é com a clínica. */
+export const SIGNED_PDF_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function signedPdfAvailable(signedAt: Date | string | null | undefined, now: Date = new Date()): boolean {
+  if (!signedAt) return false;
+  return now.getTime() - new Date(signedAt).getTime() < SIGNED_PDF_TTL_MS;
+}
+
 /** Validade padrão dos links: assinatura 7 dias, questionário 14 dias, envio pelo celular 15 minutos. */
 export const LINK_TTL_MS = {
   signature: 7 * 24 * 60 * 60 * 1000,

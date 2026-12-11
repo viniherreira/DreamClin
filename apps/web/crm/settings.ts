@@ -1,4 +1,4 @@
-import type { TenantPrismaClient } from '@clinicaiq/db';
+import { Prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { AGENDA_ROLE_LABEL, CRM_COLORS, NEW_PIPELINE_STAGES, type AgendaRole } from './defaults';
 import { boardStages, canDeleteStage, isAgendaRole, isClosedStage, mainPipeline } from './pipeline';
 import { MAX_QUICK_REPLY, normalizeShortcut } from './quick-replies';
@@ -52,6 +52,35 @@ export async function renamePipeline(db: TenantPrismaClient, pipelineId: string,
   return ok;
 }
 
+type Tx = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
+
+/**
+ * Leva todos os leads de uma coluna para o fim de outra, na ordem em que
+ * estavam, num UPDATE só (um por lead estourava o tempo da transação em coluna
+ * cheia). Devolve os ids movidos, para o histórico.
+ */
+export async function moveLeadsToEndTx(tx: Tx, tenantId: string, fromStageId: string, toStageId: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    UPDATE "leads" AS l
+    SET "stageId" = ${toStageId},
+        "position" = b.base + m.rn,
+        "stageEnteredAt" = now(),
+        "updatedAt" = now()
+    FROM (
+      SELECT "id", (row_number() OVER (ORDER BY "position" ASC, "createdAt" ASC, "id" ASC) - 1)::int AS rn
+      FROM "leads"
+      WHERE "tenantId" = ${tenantId} AND "stageId" = ${fromStageId}
+    ) AS m,
+    (
+      SELECT COALESCE(MAX("position"), -1) + 1 AS base
+      FROM "leads"
+      WHERE "tenantId" = ${tenantId} AND "stageId" = ${toStageId}
+    ) AS b
+    WHERE l."id" = m."id" AND l."tenantId" = ${tenantId}
+    RETURNING l."id"`);
+  return rows.map((r) => r.id);
+}
+
 /**
  * Apaga um funil levando todos os leads para outro: os ganhos para o "Fechou"
  * de lá, os perdidos para o "Perdeu" e os abertos para a entrada (ou, num funil
@@ -89,13 +118,13 @@ export async function deletePipeline(
 
     for (const s of daqui) {
       const para = s.role === 'WON' ? papel('WON')! : s.role === 'LOST' ? papel('LOST')! : entrada;
-      const leads = await tx.lead.findMany({ where: { tenantId, stageId: s.id }, select: { id: true } });
-      if (!leads.length) continue;
-      await tx.lead.updateMany({ where: { tenantId, stageId: s.id }, data: { stageId: para.id, stageEnteredAt: new Date() } });
+      // No fim da coluna de destino, na ordem em que estavam.
+      const movidos = await moveLeadsToEndTx(tx, tenantId, s.id, para.id);
+      if (!movidos.length) continue;
       await tx.leadActivity.createMany({
-        data: leads.map((l) => ({
+        data: movidos.map((leadId) => ({
           tenantId,
-          leadId: l.id,
+          leadId,
           type: 'STAGE_CHANGED' as const,
           actorId: null,
           data: { from: s.id, to: para.id, reason: 'pipeline_deleted' },
@@ -230,16 +259,11 @@ export async function deleteStage(
 
     if (leads > 0 && target) {
       // No fim da coluna de destino, na ordem em que estavam.
-      const ultimo = await tx.lead.findFirst({ where: { tenantId, stageId: target.id }, orderBy: { position: 'desc' }, select: { position: true } });
-      const movidos = await tx.lead.findMany({ where: { tenantId, stageId }, orderBy: { position: 'asc' }, select: { id: true } });
-      let pos = (ultimo?.position ?? -1) + 1;
-      for (const l of movidos) {
-        await tx.lead.updateMany({ where: { id: l.id, tenantId }, data: { stageId: target.id, position: pos++, stageEnteredAt: new Date() } });
-      }
+      const movidos = await moveLeadsToEndTx(tx, tenantId, stageId, target.id);
       await tx.leadActivity.createMany({
-        data: movidos.map((l) => ({
+        data: movidos.map((leadId) => ({
           tenantId,
-          leadId: l.id,
+          leadId,
           type: 'STAGE_CHANGED' as const,
           actorId: null,
           data: { from: stageId, to: target.id, reason: 'stage_deleted' },

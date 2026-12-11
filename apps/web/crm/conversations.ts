@@ -789,13 +789,15 @@ export async function linkConversation(
   db: TenantPrismaClient,
   conversationId: string,
   target: { leadId: string } | { patientId: string },
+  /** O `leadScope` de quem liga: "só os dele" não liga a negócio alheio. */
+  scope: Prisma.LeadWhereInput | null = null,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const conv = await db.conversation.findFirst({ where: { id: conversationId }, select: { id: true, tenantId: true } });
   if (!conv) return { ok: false, message: 'Conversa não encontrada.' };
 
   if ('leadId' in target) {
     const lead = await db.lead.findFirst({
-      where: { id: target.leadId, deletedAt: null },
+      where: { id: target.leadId, deletedAt: null, AND: [scope ?? {}] },
       select: { id: true, patientId: true, assignedToId: true },
     });
     if (!lead) return { ok: false, message: 'Lead não encontrado.' };

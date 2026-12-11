@@ -30,7 +30,7 @@ describe.skipIf(!process.env.DATABASE_URL)('escopo "só os dele" (banco)', async
   const { ensureDefaultPipeline } = await import('./pipeline');
   const { createLead } = await import('./leads');
   const { GET: abrirMidia } = await import('@/app/api/crm/media/[id]/route');
-  const { retryChatAction, searchLinkTargetsAction } = await import('@/app/(crm)/crm/conversas/actions');
+  const { linkConversationAction, retryChatAction, searchLinkTargetsAction } = await import('@/app/(crm)/crm/conversas/actions');
 
   const key = process.env.ENCRYPTION_MASTER_KEY!;
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -108,5 +108,21 @@ describe.skipIf(!process.env.DATABASE_URL)('escopo "só os dele" (banco)', async
     const r = await searchLinkTargetsAction('Zuleica');
     expect(r.ok).toBe(true);
     expect(r.ok && r.targets.some((t) => t.kind === 'lead')).toBe(false);
+  });
+
+  it('não liga a própria conversa a negócio de outra pessoa', async () => {
+    const minha = await prisma.conversation.create({
+      data: {
+        tenantId: tenant.id,
+        phoneHash: conversationHash('5511987650005', tenant.id),
+        phoneEncrypted: encrypt('5511987650005', key, tenant.id),
+        contactName: 'Contato meu',
+        assignedToId: eu.id,
+      },
+    });
+    const r = await linkConversationAction(minha.id, { leadId: lead.leadId });
+    expect(r.ok).toBe(false);
+    const depois = await prisma.conversation.findUnique({ where: { id: minha.id }, select: { leadId: true, assignedToId: true } });
+    expect(depois).toEqual({ leadId: null, assignedToId: eu.id });
   });
 });

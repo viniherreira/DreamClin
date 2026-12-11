@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { docHtmlToBlocks, isClinicalKind, renderTemplate, sanitizeDocHtml } from './doc-template';
-import { canSign, cpfMatches, signatureState, validDrawing } from './signature';
+import { canSign, cpfMatches, signatureState, signedPdfAvailable, validDrawing } from './signature';
 import { anamnesisItemsFrom, cleanQuestionnaireAnswers, readQuestions } from './questionnaire';
 
 describe('modelo de documento', () => {
@@ -56,6 +56,15 @@ describe('assinatura por link', () => {
     expect(cpfMatches('', null)).toBe(true);
     expect(validDrawing('data:image/png;base64,AAAA')).toBe(true);
     expect(validDrawing('data:image/svg+xml;base64,AAAA')).toBe(false);
+  });
+
+  it('PDF assinado fica no link por 30 dias', () => {
+    const agora = new Date('2026-12-10T12:00:00Z');
+    const dia = 24 * 60 * 60 * 1000;
+    expect(signedPdfAvailable(new Date(agora.getTime() - 29 * dia), agora)).toBe(true);
+    expect(signedPdfAvailable(new Date(agora.getTime() - 30 * dia), agora)).toBe(false);
+    expect(signedPdfAvailable(new Date(agora.getTime() - 31 * dia).toISOString(), agora)).toBe(false);
+    expect(signedPdfAvailable(null, agora)).toBe(false);
   });
 });
 

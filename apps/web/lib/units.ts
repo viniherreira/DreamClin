@@ -44,9 +44,14 @@ export interface UnitContext {
   multi: boolean;
 }
 
-export const getUnitContext = cache(async (tenantId: string, userId: string | null): Promise<UnitContext> => {
+/**
+ * `unitIds`: as unidades da pessoa, quando quem chama já leu a linha dela (a
+ * moldura). Sem isso, lê aqui.
+ */
+export const getUnitContext = cache(async (tenantId: string, userId: string | null, unitIds?: string[]): Promise<UnitContext> => {
   const all = await listUnits(tenantId);
-  const user = userId ? await prisma.user.findFirst({ where: { id: userId, tenantId }, select: { unitIds: true } }) : null;
+  const user =
+    unitIds !== undefined ? { unitIds } : userId ? await prisma.user.findFirst({ where: { id: userId, tenantId }, select: { unitIds: true } }) : null;
   const allowed = allowedUnits(all, user?.unitIds ?? []);
   const chosen = (await cookies()).get(UNIT_COOKIE)?.value;
   const main = mainUnit(all)!;

@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { prisma } from '@clinicaiq/db';
 import { z } from 'zod';
 import { BILLING_LABEL, billingFromProcedure, type BillingStatus } from '@/lib/financeiro/billing';
 import { dateToDay, type Day } from '@/lib/financeiro/dates';
@@ -47,8 +48,8 @@ export interface AgendaFinance {
   startBlock: (appointmentId: string) => Promise<string | null>;
   /** Atendimento concluído: fatura sozinho se a clínica ligou; devolve o que ficou em aberto. */
   attended: (appointmentId: string) => Promise<number>;
-  /** Pode excluir? Devolve a mensagem da recusa, ou nulo (e cancela as contas em aberto). */
-  deleting: (appointmentId: string) => Promise<string | null>;
+  /** Pode excluir? Devolve a mensagem da recusa, ou nulo (e cancela as contas em aberto). Roda na transação da exclusão. */
+  deleting: (tx: Tx, appointmentId: string) => Promise<string | null>;
   /** A situação de cada agendamento, para o cifrão da agenda. */
   /**
    * A situação de cada agendamento, para o cifrão da agenda. Agendamento de
@@ -111,7 +112,7 @@ export async function agendaFinance(tenantId: string): Promise<AgendaFinance | n
       const r = await ctx.db.$transaction((tx) => onAttendedTx(tx, env, appointmentId));
       return r.openCents;
     },
-    deleting: (appointmentId) => ctx.db.$transaction((tx) => onDeletingTx(tx, env, appointmentId)),
+    deleting: (tx, appointmentId) => onDeletingTx(tx, env, appointmentId),
     statuses(rows, priceOf) {
       const out: Record<string, BillingStatus> = {};
       for (const a of rows) {
@@ -173,7 +174,8 @@ export async function appointmentBillingDetail(ctx: FinContext, appointmentId: s
     see ? db.financialTitle.findMany({ where: { appointmentId }, orderBy: [{ dueDate: 'asc' }, { code: 'asc' }], select: { id: true, code: true, dueDate: true, amount: true, paidAmount: true, status: true, installmentNumber: true, installmentTotal: true } }) : [],
     a.insuranceContactId ? db.finContact.findFirst({ where: { id: a.insuranceContactId }, select: { id: true, name: true } }) : null,
     a.noChargeById ? db.user.findFirst({ where: { id: a.noChargeById }, select: { name: true } }) : null,
-    quoteItemIds.length ? db.quoteItem.findMany({ where: { id: { in: quoteItemIds }, quote: { tenantId } }, select: { id: true, quote: { select: { number: true } } } }) : [],
+    // QuoteItem não tem tenantId: vai pelo cliente cru, filtrado pela clínica do orçamento.
+    quoteItemIds.length ? prisma.quoteItem.findMany({ where: { id: { in: quoteItemIds }, quote: { tenantId } }, select: { id: true, quote: { select: { number: true } } } }) : [],
   ]);
   const numero = new Map(doOrcamento.map((q) => [q.id, q.quote.number]));
   const movimentos = titulos.length

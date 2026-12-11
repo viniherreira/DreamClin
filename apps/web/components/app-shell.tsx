@@ -49,24 +49,34 @@ export async function AppShell({
   const { userId } = await auth();
   if (!userId) redirect('/sign-in');
 
-  const tenant = await prisma.tenant.findFirst({
-    where: { users: { some: { clerkUserId: userId, active: true } } },
-    select: { id: true, name: true },
+  // Quem está logado agora e a clínica dele, numa consulta só (clerkUserId é
+  // único). Vem da mesma linha que decide as permissões, não do Clerk: assim o
+  // nome no topo e o que a pessoa consegue fazer nunca divergem.
+  const linha = await prisma.user.findUnique({
+    where: { clerkUserId: userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      crmSeat: true,
+      crmRole: true,
+      crmRights: true,
+      crmAvailable: true,
+      unitIds: true,
+      active: true,
+      tenant: { select: { id: true, name: true } },
+    },
   });
-  if (!tenant) redirect('/onboarding');
-
-  // Quem está logado agora. Vem da mesma linha que decide as permissões, não do
-  // Clerk: assim o nome no topo e o que a pessoa consegue fazer nunca divergem.
-  const me = await prisma.user.findFirst({
-    where: { clerkUserId: userId, tenantId: tenant.id, active: true },
-    select: { id: true, name: true, email: true, role: true, crmSeat: true, crmRole: true, crmRights: true, crmAvailable: true },
-  });
+  if (!linha?.active) redirect('/onboarding');
+  const { tenant, ...me } = linha;
 
   // Admin do DreamClin que também está numa clínica: escolhe, ao entrar, entre
   // o painel e a clínica. Uma vez por sessão do navegador.
   const platformAdmin = await isPlatformAdminEmail(me?.email);
   if (platformAdmin && !(await cookies()).get(ESPACO_COOKIE)) redirect('/escolher');
 
+  // Acesso, módulos e bandeiras leem a mesma linha da assinatura (uma consulta, em cache).
   const [access, modules] = await Promise.all([
     getTenantAccess(tenant.id),
     getTenantModules(tenant.id),
@@ -103,7 +113,7 @@ export async function AppShell({
       : 0;
 
   // Várias unidades: o seletor no topo (só no espaço da clínica; o CRM é da clínica toda).
-  const unidades = space === 'clinic' && me ? await getUnitContext(tenant.id, me.id) : null;
+  const unidades = space === 'clinic' ? await getUnitContext(tenant.id, me.id, me.unitIds) : null;
   const units =
     unidades?.multi && unidades.allowed.length > 1
       ? { current: unidades.current.id, options: unidades.allowed.map((u) => ({ id: u.id, name: u.name, address: u.address })) }
