@@ -1,6 +1,7 @@
 import type { LeadSource, TenantPrismaClient } from '@clinicaiq/db';
 import { cleanCaptureKeywords, matchCapture } from './capture-rules';
 import { createLead, OPEN_LEAD } from './leads';
+import { tagLead } from './auto-tags';
 import { decryptPhone } from './phone';
 
 /**
@@ -19,7 +20,9 @@ export async function applyCapture(
   tenantId: string,
   conversationId: string,
   text: string,
-): Promise<{ leadId: string; tagIds: string[] } | null> {
+  /** `automations: false`: quem chama agenda as automações da etapa depois (com tags e origem já no lead). */
+  opts: { automations?: boolean } = {},
+): Promise<{ leadId: string; tagIds: string[]; created: boolean } | null> {
   if (!text.trim()) return null;
   const rules = await db.captureRule.findMany({ where: { active: true }, orderBy: [{ order: 'asc' }, { createdAt: 'asc' }] });
   const m = matchCapture(text, rules);
@@ -33,6 +36,7 @@ export async function applyCapture(
 
   // Já há negócio aberto com esse número: só põe as tags. Senão, cria.
   let leadId = conv.leadId ? (await db.lead.findFirst({ where: { id: conv.leadId, ...OPEN_LEAD }, select: { id: true } }))?.id ?? null : null;
+  const created = !leadId;
   if (!leadId) {
     const patient = conv.patientId ? await db.patient.findFirst({ where: { id: conv.patientId }, select: { name: true } }) : null;
     const r = await createLead(db, { tenantId, userId: null }, {
@@ -41,21 +45,20 @@ export async function applyCapture(
       source: m.source ?? 'WHATSAPP',
       patientId: conv.patientId,
       pipelineId: m.pipelineId,
+      automations: opts.automations,
     });
     if (!r.ok) return null;
     leadId = r.leadId;
   }
 
   const tags = m.tagIds.length ? await db.leadTag.findMany({ where: { id: { in: m.tagIds } }, select: { id: true } }) : [];
-  for (const t of tags) {
-    const { count } = await db.leadTagOnLead.createMany({ data: [{ tenantId, leadId, tagId: t.id }], skipDuplicates: true });
-    if (count) await db.leadActivity.create({ data: { tenantId, leadId, type: 'TAG_ADDED', actorId: null, data: { tagId: t.id } } });
-  }
+  // Pelo mesmo caminho das outras tags: histórico e robô com gatilho de tag.
+  for (const t of tags) await tagLead(db, tenantId, leadId, t.id);
   const achou = m.hits.map((h) => `“${h.keyword}” (${h.name})`).join(', ');
   await db.leadActivity.create({
     data: { tenantId, leadId, type: 'NOTE', actorId: null, data: { text: `Captação: a primeira mensagem tinha ${achou}.` } },
   });
-  return { leadId, tagIds: tags.map((t) => t.id) };
+  return { leadId, tagIds: tags.map((t) => t.id), created };
 }
 
 // ─── Cadastro (quem chama já passou por guardCrmAction('crm_config')) ────────

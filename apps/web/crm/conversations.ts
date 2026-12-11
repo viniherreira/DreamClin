@@ -684,7 +684,15 @@ export async function acceptConversation(
   /** `userId: null`: número novo aceito sozinho ao chegar (`crm/inbound.ts`). */
   actor: Actor,
   conversationId: string,
-  opts: { name?: string; stageId?: string | null; pipelineId?: string | null; tagIds?: string[]; source?: LeadSource } = {},
+  opts: {
+    name?: string;
+    stageId?: string | null;
+    pipelineId?: string | null;
+    tagIds?: string[];
+    source?: LeadSource;
+    /** `false`: quem chama agenda as automações da etapa depois (`crm/inbound.ts`). */
+    automations?: boolean;
+  } = {},
 ): Promise<{ ok: true; leadId: string } | { ok: false; message: string }> {
   const conv = await db.conversation.findFirst({
     where: { id: conversationId },
@@ -712,10 +720,11 @@ export async function acceptConversation(
     patientId: conv.patientId,
     stageId: opts.stageId || null,
     pipelineId: opts.pipelineId || null,
+    automations: opts.automations,
   });
   if (!r.ok) return r;
   if (opts.tagIds?.length) {
-    // Soma às que o lead já ganhou ao nascer (a tag do canal), sem tirar.
+    // Soma às que o lead já tem, sem tirar.
     const ja = (await db.leadTagOnLead.findMany({ where: { leadId: r.leadId }, select: { tagId: true } })).map((t) => t.tagId);
     await setTags(db, actor, r.leadId, [...new Set([...ja, ...opts.tagIds])]);
   }

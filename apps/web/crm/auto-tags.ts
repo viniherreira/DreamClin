@@ -1,15 +1,12 @@
-import { prisma, type LeadSource, type TenantPrismaClient } from '@clinicaiq/db';
+import { prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { readCrmPrefs } from './crm-prefs';
-import { CHANNEL_TAG, CHANNEL_TAG_NAMES, matchProcedures, procedureForTag, sameTag } from './auto-tags-rules';
+import { matchProcedures, procedureForTag, sameTag } from './auto-tags-rules';
+import { queueTriggeredBot } from './bot-queue';
 import type { CrmColor } from './defaults';
 
 /**
  * Tags automáticas no lead (Configurações › Geral › "Tags automáticas"):
  *
- * - **Canal de entrada**: todo lead novo ganha a tag de onde veio (whatsapp,
- *   instagram, facebook, site, indicação). Quando a origem fica mais precisa
- *   (chegou pelo WhatsApp, mas a Meta disse que era de anúncio do Instagram),
- *   a tag genérica sai e entra a certa.
  * - **Procedimento**: o que a pessoa escreve na conversa (e o texto do anúncio)
  *   vira tag: implante, clareamento, aparelho… O primeiro procedimento achado
  *   que a clínica tem cadastrado vira o interesse do lead, se ainda não tiver.
@@ -38,37 +35,17 @@ export async function ensureTag(db: TenantPrismaClient, tenantId: string, name: 
   }
 }
 
-/** Põe a tag no lead e registra no histórico (só se ela ainda não estava). */
-async function tagLead(db: TenantPrismaClient, tenantId: string, leadId: string, tagId: string): Promise<boolean> {
-  const { count } = await db.leadTagOnLead.createMany({ data: [{ tenantId, leadId, tagId }], skipDuplicates: true });
-  if (count) await db.leadActivity.create({ data: { tenantId, leadId, type: 'TAG_ADDED', actorId: null, data: { tagId } } });
-  return count > 0;
-}
-
 /**
- * A tag do canal de entrada. As outras tags de canal que o lead tiver saem
- * (o lead tem um canal só): "whatsapp" dá lugar a "instagram" quando o
- * anúncio aparece.
+ * Põe a tag no lead e registra no histórico (só se ela ainda não estava). Como
+ * no `setTags`, o robô com gatilho "tag posta no lead" vale também aqui.
  */
-export async function applyChannelTag(db: TenantPrismaClient, tenantId: string, leadId: string, source: LeadSource): Promise<void> {
-  const canal = CHANNEL_TAG[source];
-  if (!canal) return;
-  const tagId = await ensureTag(db, tenantId, canal.name, canal.color);
-  const outras = await db.leadTag.findMany({
-    where: { id: { not: tagId }, OR: CHANNEL_TAG_NAMES.map((n) => ({ name: { equals: n, mode: 'insensitive' as const } })) },
-    select: { id: true },
-  });
-  if (outras.length) await db.leadTagOnLead.deleteMany({ where: { leadId, tagId: { in: outras.map((t) => t.id) } } });
-  await tagLead(db, tenantId, leadId, tagId);
-}
-
-/** A tag de canal do lead recém-criado, se a clínica deixou ligado. Nunca derruba a criação. */
-export async function channelTagForNewLead(db: TenantPrismaClient, tenantId: string, leadId: string, source: LeadSource): Promise<void> {
-  try {
-    if (CHANNEL_TAG[source] && (await autoTagsOn(tenantId))) await applyChannelTag(db, tenantId, leadId, source);
-  } catch (e) {
-    console.error('[crm] tag de canal falhou', e instanceof Error ? e.message : e);
+export async function tagLead(db: TenantPrismaClient, tenantId: string, leadId: string, tagId: string): Promise<boolean> {
+  const { count } = await db.leadTagOnLead.createMany({ data: [{ tenantId, leadId, tagId }], skipDuplicates: true });
+  if (count) {
+    await db.leadActivity.create({ data: { tenantId, leadId, type: 'TAG_ADDED', actorId: null, data: { tagId } } });
+    await queueTriggeredBot(db, tenantId, leadId, { tagIds: [tagId] });
   }
+  return count > 0;
 }
 
 /**
