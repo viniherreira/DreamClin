@@ -85,9 +85,23 @@ export function downloadXlsx(filename: string, sheets: Sheet[]): void {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * O texto do CSV (sem o BOM): cada célula entre aspas, separada por ponto e
+ * vírgula. Texto que começa com =, +, -, @ ou tabulação ganha um apóstrofo na
+ * frente, para o Excel não rodar como fórmula (mesma regra do `lib/csv.ts`).
+ */
+export function csvText(rows: Cell[][]): string {
+  const cell = (c: Cell) => {
+    let t = String(c ?? '');
+    if (typeof c === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+    return `"${t.replace(/"/g, '""')}"`;
+  };
+  return rows.map((l) => l.map(cell).join(';')).join('\r\n');
+}
+
 /** No navegador: baixa um CSV (separado por ponto e vírgula, como o Excel em português abre). */
 export function downloadCsv(filename: string, rows: Cell[][]): void {
-  const csv = rows.map((l) => l.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const csv = csvText(rows);
   const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;

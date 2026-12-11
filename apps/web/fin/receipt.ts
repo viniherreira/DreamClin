@@ -62,10 +62,13 @@ export async function receiptBundle(idOrGroup: string): Promise<ReceiptBundle | 
   ]);
   const nomeForma = new Map(formas.map((f) => [f.id, f.name]));
 
-  const pagamentos = movimentos.map((m) => ({
-    method: `${m.methodId ? (nomeForma.get(m.methodId) ?? 'Outros') : 'Outros'}${m.installments > 1 ? ` ${m.installments}x` : ''}`,
-    cents: toCents(m.amount),
-  }));
+  // Um pagamento que quitou várias parcelas tem um movimento por parcela: junta os da mesma forma.
+  const porForma = new Map<string, number>();
+  for (const m of movimentos) {
+    const method = `${m.methodId ? (nomeForma.get(m.methodId) ?? 'Outros') : 'Outros'}${m.installments > 1 ? ` ${m.installments}x` : ''}`;
+    porForma.set(method, (porForma.get(method) ?? 0) + toCents(m.amount));
+  }
+  const pagamentos = [...porForma].map(([method, cents]) => ({ method, cents }));
   const totalCents = pagamentos.reduce((s, p) => s + p.cents, 0);
   const amount = centsToNumber(totalCents);
   const dia = dateToDay(primeiro.paidOn);

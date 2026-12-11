@@ -23,14 +23,18 @@ export function QuoteDetailActions({ quoteId, status }: Props) {
 
   function approve() {
     startTransition(async () => {
-      await acceptQuote(quoteId);
+      setErro('');
+      const r = await acceptQuote(quoteId);
+      if (!r.ok && r.message) setErro(r.message);
       router.refresh();
     });
   }
 
   function reopen() {
     startTransition(async () => {
-      await reopenQuote(quoteId);
+      setErro('');
+      const r = await reopenQuote(quoteId);
+      if (!r.ok && r.message) setErro(r.message);
       router.refresh();
     });
   }
@@ -41,7 +45,7 @@ export function QuoteDetailActions({ quoteId, status }: Props) {
       setErro('');
       const r = await deleteQuote(quoteId);
       if (!r.ok) {
-        setErro(r.message);
+        setErro(`Não foi possível excluir: ${r.message}`);
         setConfirmDelete(false);
         return;
       }
@@ -110,7 +114,7 @@ export function QuoteDetailActions({ quoteId, status }: Props) {
 
       {erro && (
         <p role="alert" className="w-full text-right text-sm text-destructive">
-          Não foi possível excluir: {erro}
+          {erro}
         </p>
       )}
     </div>

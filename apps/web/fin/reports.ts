@@ -4,7 +4,7 @@ import { decrypt } from '@clinicaiq/db';
 import { addDays, addMonths, dateToDay, dayToDate, daysBetween, type Day } from '@/lib/financeiro/dates';
 import { buildDre, isDreLine, variation, type DreLine, type DreRow } from '@/lib/financeiro/dre';
 import { toCents } from '@/lib/financeiro/money';
-import { bucketIndex, buckets, competencesBetween, defaultRate, granularityFor, previousRange, type Bucket } from '@/lib/financeiro/reports';
+import { bucketIndex, buckets, competencesBetween, defaultRate, granularityFor, monthBounds, previousRange, type Bucket } from '@/lib/financeiro/reports';
 import { agingBucket } from '@/lib/financeiro/title-status';
 import { normalizeBrazilPhone } from '@/lib/phone';
 import type { FinContext } from './guard';
@@ -283,7 +283,9 @@ export interface DreReport {
   rows: (DreRow & { previous: number; variation: number | null })[];
 }
 
-export async function dre(ctx: FinContext, from: Day, to: Day): Promise<DreReport> {
+export async function dre(ctx: FinContext, fromIn: Day, toIn: Day): Promise<DreReport> {
+  // Competência é por mês: o período vira meses cheios, e o anterior também (o texto da tela mostra isso).
+  const { from, to } = monthBounds(fromIn, toIn);
   const prev = previousRange(from, to);
   const [atual, antes] = await Promise.all([dreSources(ctx, competencesBetween(from, to)), dreSources(ctx, competencesBetween(prev.from, prev.to))]);
   const totais = (lista: DreSource[]) => {

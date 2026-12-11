@@ -12,6 +12,7 @@ import { parseTeeth, teethLabel } from '@/lib/teeth';
 import { ProcedurePicker, type ProcedureOption } from './procedure-picker';
 import { ToothPicker } from './tooth-picker';
 import { clinicToday } from '@/lib/tz';
+import { computeQuoteTotals, quoteDiscountError } from '@/lib/quote-totals';
 
 import { DateField } from '@/components/ui/date-field';
 /** O Select do Radix não aceita valor vazio; isto faz o papel de "nenhum". */
@@ -65,7 +66,6 @@ interface Props {
   initialItems?: QuoteItemDraft[];
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 let keySeq = 0;
 const newKey = () => `it-${Date.now()}-${keySeq++}`;
 
@@ -122,13 +122,9 @@ export function QuoteBuilder({
     }, 300);
   }, [query, patient]);
 
-  const totals = useMemo(() => {
-    const lines = items.map((it) => round2(it.unitPrice * it.quantity * (1 - (it.discountPercent || 0) / 100)));
-    const subtotal = round2(lines.reduce((s, n) => s + n, 0));
-    const discountAmount = discountType === 'PERCENT' ? round2((subtotal * (discountValue || 0)) / 100) : round2(discountValue || 0);
-    const total = round2(Math.max(0, subtotal - discountAmount));
-    return { subtotal, discountAmount, total };
-  }, [items, discountType, discountValue]);
+  // Mesma conta do servidor, em centavos.
+  const totals = useMemo(() => computeQuoteTotals(items, discountType, discountValue), [items, discountType, discountValue]);
+  const discountErr = discountValue > 0 ? quoteDiscountError(discountType, discountValue, totals.subtotal) : null;
 
   function addProcedure(proc: ProcedureOption) {
     setItems((prev) => [
@@ -275,7 +271,7 @@ export function QuoteBuilder({
           ) : (
             <ol className="mt-3 divide-y divide-border rounded-lg border border-border">
               {items.map((it, i) => {
-                const linha = round2(it.unitPrice * it.quantity * (1 - (it.discountPercent || 0) / 100));
+                const linha = totals.lines[i] ?? 0;
                 const dentes = parseTeeth(it.description);
                 return (
                   <li key={it.key} className="p-3">
@@ -427,6 +423,8 @@ export function QuoteBuilder({
               )}
             </div>
           </div>
+
+          {(discountErr || fieldErr('discountValue')) && <p role="alert" className="text-xs text-destructive">{discountErr ?? fieldErr('discountValue')}</p>}
 
           <dl className="space-y-2 border-t border-border pt-3 text-sm">
             <div className="flex justify-between"><dt className="text-muted-foreground">Subtotal</dt><dd className="tabular-nums">{formatBRL(totals.subtotal)}</dd></div>

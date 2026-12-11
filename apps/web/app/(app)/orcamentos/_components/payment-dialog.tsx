@@ -123,6 +123,8 @@ export function PaymentDialog({
                 fd.set('method', method);
                 fd.set('paidOn', paidOn);
                 fd.set('notes', notes);
+                // O que falta, como a tela mostrou: o servidor recusa se já mudou (clique duplo).
+                fd.set('expectedOpen', String(Math.round(remaining * 100)));
                 formAction(fd);
               }}
               className="space-y-5 px-5 py-5"
