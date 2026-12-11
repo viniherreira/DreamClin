@@ -14,6 +14,8 @@ export default defineConfig({
     environment: 'node',
     include: ['**/*.test.{ts,tsx}'],
     exclude: ['**/e2e/**', '**/node_modules/**', ...(hasDb ? [] : ['**/*.db.test.ts'])],
+    // Trava: banco que não é local (produção, por engano) para a suíte antes de gravar.
+    setupFiles: ['./vitest.setup.ts'],
   },
   resolve: {
     alias: {

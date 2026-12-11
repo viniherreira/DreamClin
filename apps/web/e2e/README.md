@@ -23,6 +23,9 @@ O jeito mais simples no Windows, sem instalar nada, é um projeto gratuito no Su
    - **Transaction pooler** (porta 6543) → vai em `DATABASE_URL`, com
      `?pgbouncer=true` no final;
    - **Session pooler** (porta 5432) → vai em `DIRECT_URL`.
+4. Os testes travam em banco que não é local (`localhost`, `127.0.0.1`). Com
+   um projeto do Supabase só de teste, rode com `ALLOW_REMOTE_TEST_DB=1` — e
+   confira duas vezes que não é o de produção.
 
 ### 2. Clerk de desenvolvimento
 

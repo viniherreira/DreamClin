@@ -1,4 +1,5 @@
 import { prisma, encrypt } from '@clinicaiq/db';
+import { assertLocalTestDatabase } from '@clinicaiq/db/src/test-db-guard';
 import { required } from './env';
 
 /**
@@ -27,6 +28,8 @@ export const E2E_BANK_ACCOUNT = 'Banco E2E';
  * seria um estrago.
  */
 function assertTestEnvironment(email: string) {
+  // Banco local só (ou ALLOW_REMOTE_TEST_DB=1 para um projeto do Supabase só de teste).
+  assertLocalTestDatabase({ DATABASE_URL: process.env.DATABASE_URL, DIRECT_URL: process.env.DIRECT_URL });
   if (process.env.CLERK_SECRET_KEY?.startsWith('sk_live_')) {
     throw new Error('CLERK_SECRET_KEY é de produção (sk_live_). Os testes só rodam no Clerk de desenvolvimento.');
   }
