@@ -38,6 +38,15 @@ export default clerkMiddleware(async (auth, request) => {
   return NextResponse.next({ request: { headers } });
 });
 
+/**
+ * Atenção ao primeiro padrão: fora de /api, todo caminho que termina numa das
+ * extensões da lista (html, css, js, imagens, fontes, csv, doc/docx, xls/xlsx,
+ * zip, webmanifest) NÃO passa pelo middleware — nem pelo `auth.protect()`.
+ * Então nunca crie rota privada (página ou route.ts fora de /api) cujo
+ * endereço termine assim, como `/pacientes/exportar.csv`: ela ficaria aberta.
+ * Rotas em /api sempre passam (segundo padrão). Para baixar arquivo, use um
+ * caminho sem extensão e mande o nome no `Content-Disposition`.
+ */
 export const config = {
   matcher: [
     '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
