@@ -90,6 +90,8 @@ export async function runBotOnInbound(
     const flow = await db.chatbotFlow.findFirst({ where: { id: conv.botFlowId, active: true } });
     const doc = flow ? readFlow(flow.steps) : null;
     if (flow && doc) {
+      // Duas mensagens juntas: só uma anda o robô (compara e troca no passo atual).
+      if (!(await claimStep(db, conv, now))) return 'none';
       // Gatilho de etapa/tag esperando o relógio e a pessoa escreveu antes: começa agora, com a mensagem dela.
       if (conv.botStepId === START_PENDING) {
         await step(db, tenantId, conv, flow, doc, null, { kind: 'start', text }, now);
@@ -117,8 +119,29 @@ export async function runBotOnInbound(
     : [];
   const escolhido = pickBot(flows, { text, newContact: primeira, tagIds, now });
   if (!escolhido) return 'none';
-  await step(db, tenantId, conv, escolhido.flow, escolhido.steps, null, { kind: 'start', text }, now);
+  // Rajada de mensagens do número novo: só a primeira começa o robô.
+  const { count } = await db.conversation.updateMany({
+    where: { id: conv.id, botFlowId: null },
+    data: { botFlowId: escolhido.id, botStepId: START_PENDING, botStartedAt: now, botMisses: 0, botWakeAt: null },
+  });
+  if (count === 0) return 'none';
+  await step(db, tenantId, { ...conv, botFlowId: escolhido.id, botStepId: START_PENDING }, escolhido.flow, escolhido.steps, null, { kind: 'start', text }, now);
   return 'started';
+}
+
+/**
+ * Reserva o passo em que o robô está: só passa quem ainda vê o mesmo passo, as
+ * mesmas tentativas e a mesma hora do último passo. A hora anda um pouco, e a
+ * outra mensagem que leu junto não passa.
+ */
+export async function claimStep(db: TenantPrismaClient, conv: Conv, now: Date): Promise<boolean> {
+  const antes = conv.botStartedAt;
+  const marca = new Date(Math.max(now.getTime(), Date.now(), (antes?.getTime() ?? 0) + 1));
+  const { count } = await db.conversation.updateMany({
+    where: { id: conv.id, botFlowId: conv.botFlowId, botStepId: conv.botStepId, botMisses: conv.botMisses, botStartedAt: antes },
+    data: { botStartedAt: marca },
+  });
+  return count === 1;
 }
 
 /** Começa um robô numa conversa (gatilhos de etapa, tag, sem resposta e "iniciar outro robô"). */

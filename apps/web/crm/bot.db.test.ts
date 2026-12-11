@@ -374,6 +374,36 @@ describe.skipIf(!process.env.DATABASE_URL)('robô (banco)', async () => {
     await db.chatbotFlow.deleteMany({ where: { name: { in: ['Etapa', 'Tag', 'Sumiu'] } } });
   });
 
+  it('rajada de mensagens de um número novo: um lead só e um cumprimento só', async () => {
+    const k = chatKey('11 96666-0777');
+    const conv = await db.conversation.create({
+      data: { tenantId: tenant.id, phoneHash: conversationHash(k, tenant.id), phoneEncrypted: encrypt(k, key, tenant.id), contactName: 'Ana Souza' },
+    });
+    const agora = Date.now();
+    const msgs = [];
+    for (const [i, t] of ['Oi', 'tudo bem?', 'quero saber o preço'].entries()) {
+      msgs.push(
+        await db.chatMessage.create({
+          data: {
+            tenantId: tenant.id,
+            conversationId: conv.id,
+            direction: 'INBOUND',
+            origin: 'CONTACT',
+            textEncrypted: encrypt(t, key, tenant.id),
+            externalId: `R${suffix}${seq++}`,
+            at: new Date(agora + i * 10),
+          },
+        }),
+      );
+    }
+    // Os três webhooks ao mesmo tempo, como a Meta manda.
+    await Promise.all(msgs.map((m) => afterInbound(tenant.id, conv.id, m.id)));
+    const c = await db.conversation.findFirst({ where: { id: conv.id } });
+    expect(await db.lead.count({ where: { phoneHash: (await db.lead.findFirst({ where: { id: c!.leadId! } }))!.phoneHash, deletedAt: null } })).toBe(1);
+    expect(c?.status).toBe('ACTIVE');
+    expect(await db.chatMessage.count({ where: { conversationId: conv.id, origin: 'BOT' } })).toBeLessThanOrEqual(1);
+  });
+
   it('robô desligado não responde', async () => {
     for (const f of await db.chatbotFlow.findMany()) await toggleBot(db, f.id, false);
     const id = await escreve('11 96666-0004', 'Oi');
