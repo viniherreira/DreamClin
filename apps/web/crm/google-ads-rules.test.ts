@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageKey, buildGoogleAudience, classifyGoogleError, customerLabel, googleErrorCodes, customerNumber, genderKey, microsToCents, parseGoogleBreakdown, parseGoogleRow, readGoogleAdsSettings, streamResults } from './google-ads-rules';
+import { ageKey, buildGoogleAudience, classifyGoogleError, googleReasonCode, googleReasonText, customerLabel, googleErrorCodes, customerNumber, genderKey, microsToCents, parseGoogleBreakdown, parseGoogleRow, readGoogleAdsSettings, streamResults } from './google-ads-rules';
 import { buildAdHours, buildPlatforms } from './ads-rules';
 
 describe('Google Ads: regras', () => {
@@ -130,6 +130,28 @@ describe('Google Ads: recortes no formato dos gráficos', () => {
     const h = buildAdHours([parseGoogleBreakdown(linha({ segments: { hour: 14 } }, 7), 'hour'), parseGoogleBreakdown(linha({ segments: { hour: 9 } }, 2), 'hour')]);
     expect(h.peak).toBe(14);
     expect(h.hours[9]).toBe(2);
+  });
+
+  it('a volta do Google leva só o código do motivo; a tela mostra o texto fixo', () => {
+    const casos: [number, unknown][] = [
+      [400, { error: { details: [{ errors: [{ errorCode: { authenticationError: 'NOT_ADS_USER' } }] }] } }],
+      [400, { error: { status: 'DEVELOPER_TOKEN_INVALID' } }],
+      [429, {}],
+      [401, {}],
+      [400, { error: { status: 'DEVELOPER_TOKEN_NOT_APPROVED' } }],
+      [403, {}],
+      [500, {}],
+    ];
+    for (const [status, body] of casos) {
+      const code = googleReasonCode(classifyGoogleError(status, body).message);
+      expect(code).not.toBeNull();
+      expect(googleReasonText(code)).toBe(classifyGoogleError(status, body).message);
+    }
+    // Texto livre no endereço não aparece na tela.
+    expect(googleReasonCode('Clique aqui: site-falso.com')).toBeNull();
+    expect(googleReasonText('Ligue para 0800 e informe sua senha')).toBeUndefined();
+    expect(googleReasonText('toString')).toBeUndefined();
+    expect(googleReasonText(undefined)).toBeUndefined();
   });
 });
 

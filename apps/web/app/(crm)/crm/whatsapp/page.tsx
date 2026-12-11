@@ -14,6 +14,7 @@ import { serviceUsage } from '@/crm/service-usage';
 import { serviceMonth } from '@/crm/service-quota';
 import { GoogleWhatsAppLink } from '@/components/google-whatsapp-link';
 import { GOOGLE_URL_SUFFIX } from '@/crm/google-link-rules';
+import { googleReasonText } from '@/crm/google-ads-rules';
 import { siteUrl } from '@/lib/company';
 
 export const metadata = { title: 'Canais do CRM' };
@@ -27,7 +28,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
   const sp = await searchParams;
   const google = await googleAdsEnabled(ctx.tenantId);
   const googleConexao = google ? await googleAdsConnection(ctx.tenantId) : null;
-  const voltaGoogle = typeof sp.google === 'string' ? { code: sp.google.slice(0, 40), reason: typeof sp.motivo === 'string' ? sp.motivo.slice(0, 200) : undefined } : null;
+  const voltaGoogle = typeof sp.google === 'string' ? { code: sp.google.slice(0, 40), reason: googleReasonText(sp.motivo) } : null;
   const [account, templates, modules, anuncios, tenant, uso] = await Promise.all([
     ctx.db.whatsAppCloudAccount.findFirst({
       select: {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { guardCrmAction } from '@/crm/guard';
 import { finishGoogleConnection, googleAdsTag, verifyGoogleState } from '@/crm/google-ads-account';
+import { googleReasonCode } from '@/crm/google-ads-rules';
 import { siteUrl } from '@/lib/company';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,8 @@ export async function GET(req: Request) {
   if (url.searchParams.get('error')) return voltar('cancelado');
 
   const r = await finishGoogleConnection(g.tenantId, g.userId, url.searchParams.get('code') ?? '');
-  if (!r.ok) return NextResponse.redirect(`${siteUrl()}/crm/whatsapp?google=erro&motivo=${encodeURIComponent(r.message.slice(0, 200))}#google-ads`);
+  // Só o código do motivo vai no endereço; a tela mostra o texto fixo dele.
+  if (!r.ok) return NextResponse.redirect(`${siteUrl()}/crm/whatsapp?google=erro&motivo=${googleReasonCode(r.message) ?? 'outro'}#google-ads`);
   revalidateTag(googleAdsTag(g.tenantId));
   revalidatePath('/crm/whatsapp');
   revalidatePath('/crm/anuncios/google');

@@ -6,7 +6,7 @@ import { sealToken } from '@/lib/cloud-account';
 import { siteUrl } from '@/lib/company';
 import { writeTenantSettingsKey } from './ads-account';
 import { isNonBrl, MAX_AD_ACCOUNTS, NON_BRL_MESSAGE } from './ads-rules';
-import { readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
+import { GOOGLE_CONNECT_REASONS as MOTIVO, readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
 import {
   exchangeGoogleCode,
   forgetGoogleAccess,
@@ -89,7 +89,7 @@ function refreshOf(tenantId: string, g: GoogleAdsSettings): string | null {
   }
 }
 
-const why = (e: unknown) => (e instanceof GoogleAdsError ? e.message : 'Não foi possível falar com o Google agora. Tente de novo.');
+const why = (e: unknown) => (e instanceof GoogleAdsError ? e.message : MOTIVO['sem-conexao']);
 
 export interface GoogleAdsConnection {
   state: 'none' | 'choosing' | 'connected';
@@ -132,15 +132,15 @@ export async function finishGoogleConnection(
   userId: string,
   code: string,
 ): Promise<Result<{ accounts: GoogleAdsAccountOption[]; chosen: GoogleAdsAccountOption[] }>> {
-  if (!googleAdsConfigured()) return { ok: false, message: 'A conexão com o Google Ads ainda não está configurada no servidor.' };
-  if (!code || code.length > 2000) return { ok: false, message: 'O Google não devolveu a autorização. Tente de novo.' };
+  if (!googleAdsConfigured()) return { ok: false, message: MOTIVO['nao-configurado'] };
+  if (!code || code.length > 2000) return { ok: false, message: MOTIVO['sem-codigo'] };
 
   let refresh: string;
   let accounts: GoogleAdsAccountOption[];
   try {
     const r = await exchangeGoogleCode(code, googleRedirectUri());
     if (!r.scopes.includes('https://www.googleapis.com/auth/adwords')) {
-      return { ok: false, message: 'Na janela do Google, deixe marcada a permissão de ver as campanhas do Google Ads e conecte de novo.' };
+      return { ok: false, message: MOTIVO.permissao };
     }
     refresh = r.refreshToken;
     accounts = await listGoogleAdsAccounts(await googleAccessToken(refresh));
@@ -149,7 +149,7 @@ export async function finishGoogleConnection(
     return { ok: false, message: why(e) };
   }
   if (accounts.length === 0) {
-    return { ok: false, message: 'Este e-mail do Google não tem nenhuma conta de anúncios. Conecte com o e-mail que acessa o Google Ads da clínica.' };
+    return { ok: false, message: MOTIVO['sem-contas'] };
   }
 
   // Conectar de novo não perde a escolha: ficam as contas que o e-mail novo ainda alcança.

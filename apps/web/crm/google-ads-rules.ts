@@ -156,6 +156,45 @@ export function classifyGoogleError(status: number, body: unknown): { kind: Meta
   return { kind: 'other', message: 'Não foi possível buscar os números do Google Ads agora. Tente de novo.' };
 }
 
+// ─── A volta da janela do Google ─────────────────────────────────────────────
+
+/**
+ * Por que a conexão com o Google não deu certo, por código. O endereço da volta
+ * (`?google=erro&motivo=<código>`) leva só o código, e a tela mostra o texto
+ * daqui: ninguém consegue pôr uma frase qualquer na tela por um link.
+ */
+export const GOOGLE_CONNECT_REASONS = {
+  'nao-configurado': 'A conexão com o Google Ads ainda não está configurada no servidor.',
+  'sem-codigo': 'O Google não devolveu a autorização. Tente de novo.',
+  permissao: 'Na janela do Google, deixe marcada a permissão de ver as campanhas do Google Ads e conecte de novo.',
+  'sem-contas': 'Este e-mail do Google não tem nenhuma conta de anúncios. Conecte com o e-mail que acessa o Google Ads da clínica.',
+  'sem-google-ads': 'Este e-mail não tem conta no Google Ads. Conecte de novo com o e-mail que entra na conta de anúncios da clínica.',
+  chave: 'O Google recusou a chave do DreamClin para a API do Google Ads. Fale com o suporte do DreamClin.',
+  pausa: 'O Google pediu uma pausa nas consultas. Tente de novo em alguns minutos.',
+  expirou: 'A conexão com o Google Ads expirou ou foi retirada. Conecte de novo em Canais.',
+  'em-aprovacao': 'O acesso do DreamClin à API do Google Ads ainda está em aprovação. Por enquanto só contas de teste funcionam.',
+  'sem-permissao': 'O Google não deixou ler esta conta. Confira se o e-mail conectado tem acesso a ela e conecte de novo.',
+  'sem-numeros': 'Não foi possível buscar os números do Google Ads agora. Tente de novo.',
+  demorou: 'O Google demorou para responder. Tente de novo em instantes.',
+  'sem-autorizacao': 'O Google não entregou a autorização para ler os números. Clique em Conectar de novo.',
+  'token-expirou': 'A conexão com o Google Ads expirou. Conecte de novo em Canais.',
+  'ads-demorou': 'O Google Ads demorou para responder. Tente de novo em instantes.',
+  'sem-conexao': 'Não foi possível falar com o Google agora. Tente de novo.',
+} as const;
+
+export type GoogleConnectReason = keyof typeof GOOGLE_CONNECT_REASONS;
+
+/** O código da frase de erro (nulo se a frase não está na lista). */
+export function googleReasonCode(message: string): GoogleConnectReason | null {
+  const achado = Object.entries(GOOGLE_CONNECT_REASONS).find(([, texto]) => texto === message);
+  return achado ? (achado[0] as GoogleConnectReason) : null;
+}
+
+/** O texto do código que veio no endereço; código desconhecido não mostra nada. */
+export function googleReasonText(code: unknown): string | undefined {
+  return typeof code === 'string' && Object.hasOwn(GOOGLE_CONNECT_REASONS, code) ? GOOGLE_CONNECT_REASONS[code as GoogleConnectReason] : undefined;
+}
+
 // ─── Recortes: rede, aparelho, idade, gênero e hora ─────────────────────────
 
 export type GoogleBreakdownKind = 'network' | 'device' | 'age' | 'gender' | 'hour';
