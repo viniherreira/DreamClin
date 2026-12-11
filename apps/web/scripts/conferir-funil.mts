@@ -5,12 +5,19 @@
  * anterior a ela: com os dados que a clínica tem hoje, esta fila mostra algo
  * útil ou mostra ruído? Sem responder isso, entregar a tela é chutar.
  *
- *   pnpm --filter @clinicaiq/web exec tsx scripts/conferir-funil.ts
+ *   pnpm --filter @clinicaiq/web exec tsx scripts/conferir-funil.mts <tenantId>
+ *
+ * O id da clínica vem da linha de comando (nada de id de cliente no código), e
+ * a fila sai sem o nome dos pacientes: só as primeiras letras do id.
  */
 import { PrismaClient } from '@prisma/client';
 import { ESTAGIO_LABEL, montarFunil, type EntradaPaciente } from '../lib/recall';
 
-const TENANT = process.argv[2] ?? 'cmqts4z4u0000kv043m23w9ui';
+const TENANT = process.argv[2];
+if (!TENANT) {
+  console.error('Uso: tsx scripts/conferir-funil.mts <tenantId>');
+  process.exit(1);
+}
 const prisma = new PrismaClient();
 const agora = new Date();
 
@@ -129,7 +136,7 @@ for (const [e, n] of Object.entries(porEstagio)) {
 console.log('');
 console.log('--- fila acionável:', fila.length, '| nunca agendou:', semHistorico.length, '---');
 for (const p of fila.slice(0, 12)) {
-  console.log(String(p.score).padStart(3), ESTAGIO_LABEL[p.estagio].padEnd(10), p.nome.slice(0, 28).padEnd(30), p.resumo);
+  console.log(String(p.score).padStart(3), ESTAGIO_LABEL[p.estagio].padEnd(10), `paciente ${p.pacienteId.slice(0, 8)}…`.padEnd(22), p.resumo);
 }
 
 await prisma.$disconnect();

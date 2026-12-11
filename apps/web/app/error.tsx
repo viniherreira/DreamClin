@@ -22,7 +22,7 @@ export default function Error({
     });
 
   useEffect(() => {
-    reportError(error, { digest: error.digest });
+    void reportError(error, { digest: error.digest });
   }, [error]);
 
   return (

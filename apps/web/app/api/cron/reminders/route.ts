@@ -1,10 +1,11 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { runFinanceRoutine } from '@/fin/routine';
 import { prisma } from '@clinicaiq/db';
 import { bearerMatches } from '@/lib/bearer';
 import { reconcileSubscriptions } from '@/lib/subscription-sync';
 import { refreshAgendaTemplates } from '@/lib/agenda-templates-sync';
 import { sendDueReminders } from '@/lib/reminder-sweep';
+import { reportError } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -46,37 +47,77 @@ export async function GET(req: Request) {
   try {
     const { checked, changed } = await reconcileSubscriptions();
     subscriptions = { checked, changed };
-  } catch {
+  } catch (err) {
     subscriptions = { error: 'falhou' };
+    after(reportError(err, { cron: 'reminders', etapa: 'assinaturas' }));
   }
 
   // Textos da agenda em análise na Meta: pergunta antes de mandar, para o que
   // foi aprovado desde ontem já sair hoje (o webhook também avisa, mas pode falhar).
-  const emAnalise = await prisma.messageTemplate.findMany({
-    where: { purpose: { not: null }, status: 'PENDING' },
-    select: { tenantId: true },
-    distinct: ['tenantId'],
-  });
-  for (const t of emAnalise) await refreshAgendaTemplates(t.tenantId).catch(() => undefined);
+  // Num try próprio também: a consulta ou a Meta fora do ar não seguram o resto.
+  let templates: { checked: number; failed: number } | { error: string };
+  try {
+    const emAnalise = await prisma.messageTemplate.findMany({
+      where: { purpose: { not: null }, status: 'PENDING' },
+      select: { tenantId: true },
+      distinct: ['tenantId'],
+    });
+    let falhas = 0;
+    let primeiroErro: unknown = null;
+    for (const t of emAnalise) {
+      try {
+        await refreshAgendaTemplates(t.tenantId);
+      } catch (err) {
+        falhas++;
+        primeiroErro ??= err;
+      }
+    }
+    templates = { checked: emAnalise.length, failed: falhas };
+    if (falhas > 0) after(reportError(primeiroErro, { cron: 'reminders', etapa: 'textos-da-agenda', falhas }));
+  } catch (err) {
+    templates = { error: 'falhou' };
+    after(reportError(err, { cron: 'reminders', etapa: 'textos-da-agenda' }));
+  }
 
   // Rotina do financeiro (lançamentos recorrentes). Num try próprio: não pode segurar os lembretes.
   let finance: Awaited<ReturnType<typeof runFinanceRoutine>> | { error: string };
   try {
     finance = await runFinanceRoutine();
-  } catch {
+  } catch (err) {
     finance = { error: 'falhou' };
+    after(reportError(err, { cron: 'reminders', etapa: 'financeiro' }));
   }
 
-  const porDia = await sendDueReminders({ deadline: inicio + 50_000 });
+  let porDia: Awaited<ReturnType<typeof sendDueReminders>>;
+  try {
+    porDia = await sendDueReminders({ deadline: inicio + 50_000 });
+  } catch (err) {
+    // Os lembretes são o trabalho principal deste cron: a falha vira 500 (a
+    // Vercel marca a execução como falha), mas só depois de avisar.
+    await reportError(err, { cron: 'reminders', etapa: 'lembretes' });
+    return NextResponse.json({ ok: false, error: 'lembretes falharam', subscriptions, templates, finance }, { status: 500 });
+  }
+  const failed = porDia.reduce((n, d) => n + d.failed, 0);
+  if (failed > 0) {
+    after(
+      reportError(new Error(`${failed} lembrete(s) não enviado(s)`), {
+        cron: 'reminders',
+        etapa: 'lembretes',
+        falhas: failed,
+        porDia: porDia.map((d) => ({ candidatos: d.candidates, enviados: d.sent, falhas: d.failed })),
+      }),
+    );
+  }
 
   return NextResponse.json({
     ok: true,
     reminders: porDia,
     candidates: porDia.reduce((n, d) => n + d.candidates, 0),
     sent: porDia.reduce((n, d) => n + d.sent, 0),
-    failed: porDia.reduce((n, d) => n + d.failed, 0),
+    failed,
     deferred: porDia.reduce((n, d) => n + d.deferred, 0),
     subscriptions,
+    templates,
     finance,
   });
 }

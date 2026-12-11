@@ -1,6 +1,11 @@
-# Confere todo PR e todo push na develop e na main: tipos, lint e testes
-# unitários. Os *.db.test.ts ficam de fora sozinhos, porque aqui não há
-# DATABASE_URL — nunca aponte este workflow para o banco de produção.
+# Confere todo PR e todo push na develop e na main: tipos, lint, testes (os de
+# banco inclusive) e o build do app.
+#
+# Os *.db.test.ts rodam contra um Postgres descartável, criado pelo próprio
+# job (serviço "postgres" abaixo) e apagado no fim. Nenhum segredo de verdade
+# entra aqui: todas as variáveis são valores de mentira. Nunca aponte este
+# workflow para o banco de produção — a trava dos testes (vitest.setup.ts)
+# também recusa qualquer banco que não seja local.
 name: CI
 
 on:
@@ -18,11 +23,33 @@ permissions:
 
 jobs:
   check:
-    name: Typecheck, lint e testes
+    name: Typecheck, lint, testes e build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: clinicaiq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
       NEXT_TELEMETRY_DISABLED: 1
+      # Banco do CI (serviço acima, no próprio runner).
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/clinicaiq_test?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/clinicaiq_test?schema=public
+      # Chave só de teste: a mesma que os testes usam quando não há nenhuma.
+      ENCRYPTION_MASTER_KEY: unit-test-master-key-not-a-real-secret
+
     steps:
       - uses: actions/checkout@v4
 
@@ -37,11 +64,28 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
+      # Cria as tabelas no Postgres descartável do CI (não é o da produção).
+      - name: Tabelas no banco do CI
+        run: pnpm --filter @clinicaiq/db exec prisma db push --skip-generate
+
+      # Os planos à venda: alguns testes de banco (troca de plano) leem da tabela.
+      - name: Planos no banco do CI
+        run: pnpm --filter @clinicaiq/db exec tsx prisma/seed-plans.ts
+
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Lint
         run: pnpm lint
 
-      - name: Testes unitários
+      - name: Testes (unitários e de banco)
         run: pnpm test
+
+      # Build com chaves de mentira: só confere que o app compila.
+      - name: Build do app
+        run: pnpm --filter @clinicaiq/web build
+        env:
+          # "pk_test_" + base64 de "ci.clerk.accounts.dev$": formato válido, chave inexistente.
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2kuY2xlcmsuYWNjb3VudHMuZGV2JA
+          CLERK_SECRET_KEY: sk_test_ci_chave_de_mentira
+          NEXT_PUBLIC_APP_URL: http://localhost:3000

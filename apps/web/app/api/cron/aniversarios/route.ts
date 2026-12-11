@@ -1,10 +1,11 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { prisma } from '@clinicaiq/db';
-import { WHATSAPP_TEMPLATES } from '@clinicaiq/whatsapp';
 import { dispatchBirthdayMessage } from '@/lib/whatsapp';
 import { clinicToday } from '@/lib/tz';
 import { bearerMatches } from '@/lib/bearer';
 import { readonlyTenants } from '@/lib/tenant-standing';
+import { birthdayCandidates } from '@/lib/birthday-candidates';
+import { reportError } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -25,7 +26,6 @@ export async function GET(req: Request) {
   }
 
   const today = clinicToday(); // yyyy-MM-dd in the clinic timezone
-  const [, month, day] = today.split('-').map(Number);
 
   const conectadas = await prisma.whatsAppSession.findMany({
     where: { status: 'CONNECTED', notifyBirthday: true },
@@ -38,43 +38,30 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, date: today, tenants: 0, candidates: 0, sent: 0, failed: 0 });
   }
 
-  const startOfDay = new Date(`${today}T00:00:00.000Z`);
-
-  const candidates = await prisma.patient.findMany({
-    where: {
-      tenantId: { in: tenants.map((t) => t.tenantId) },
-      active: true,
-      deletedAt: null,
-      birthDate: { not: null },
-      // Don't greet the same person twice if the cron runs more than once.
-      messages: {
-        none: {
-          direction: 'OUTBOUND',
-          templateName: WHATSAPP_TEMPLATES.birthday,
-          createdAt: { gte: startOfDay },
-        },
-      },
-    },
-    select: { id: true, birthDate: true },
-    take: 2000,
-  });
-
-  const birthdayToday = candidates.filter((p) => {
-    if (!p.birthDate) return false;
-    // birthDate is stored as a plain calendar date (wall clock as UTC).
-    return p.birthDate.getUTCMonth() + 1 === month && p.birthDate.getUTCDate() === day;
-  });
+  const birthdayToday = await birthdayCandidates(
+    tenants.map((t) => t.tenantId),
+    today,
+  );
 
   let sent = 0;
   let failed = 0;
+  let primeiroErro: unknown = null;
   for (const patient of birthdayToday) {
     try {
       const res = await dispatchBirthdayMessage(patient.id);
       if (res.success) sent++;
-      else failed++;
-    } catch {
+      else {
+        failed++;
+        primeiroErro ??= new Error(`parabéns não enviado: ${res.error ?? 'sem motivo'}`);
+      }
+    } catch (err) {
       failed++;
+      primeiroErro ??= err;
     }
+  }
+  // Um aviso só por rodada (não um por paciente), com o primeiro erro e as contas.
+  if (failed > 0) {
+    after(reportError(primeiroErro, { cron: 'aniversarios', etapa: 'envio', falhas: failed, enviados: sent }));
   }
 
   return NextResponse.json({

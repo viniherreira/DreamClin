@@ -5,6 +5,7 @@ import { settleWithoutChannel } from './no-channel';
 import { runDueAutomations } from './stage-automations';
 import { fillMissingCpfHashes } from '@/lib/cpf-hash';
 import { reencryptWithCurrentKey } from '@/lib/key-rotation';
+import { reportError } from '@/lib/observability';
 
 /**
  * O relógio do CRM: o que precisa acontecer sem ninguém na tela. O pg_cron do
@@ -14,19 +15,47 @@ import { reencryptWithCurrentKey } from '@/lib/key-rotation';
  * Cada parte tem limite por rodada, para caber no tempo de uma função.
  */
 export async function runTick(now: Date = new Date()) {
-  const automations = await runDueAutomations(now, { budgetMs: 10_000 });
+  const failed: string[] = [];
+  /**
+   * Cada parte num try próprio: uma que quebra (a Meta fora do ar, um dado
+   * estranho) não pode deixar as outras sem rodar o minuto inteiro. A falha vai
+   * para o Sentry com o nome da parte, e a parte aparece em `failed`.
+   */
+  async function step<T>(name: string, run: () => Promise<T>): Promise<T | { error: string }> {
+    try {
+      return await run();
+    } catch (err) {
+      failed.push(name);
+      await reportError(err, { cron: 'crm-tick', etapa: name });
+      return { error: 'falhou' };
+    }
+  }
+
+  const automations = await step('automations', () => runDueAutomations(now, { budgetMs: 10_000 }));
   // Tempo de cada parte: a função tem 60 segundos no total.
-  const broadcastsStarted = await startDueBroadcasts(now, 10_000);
-  const cloudSent = await processCloudQueue(now, { budgetMs: 30_000 });
-  const withoutChannel = await settleWithoutChannel(now);
-  const broadcastsDone = await finishBroadcasts(now);
+  const broadcastsStarted = await step('broadcastsStarted', () => startDueBroadcasts(now, 10_000));
+  const cloudSent = await step('cloudSent', () => processCloudQueue(now, { budgetMs: 30_000 }));
+  const withoutChannel = await step('withoutChannel', () => settleWithoutChannel(now));
+  const broadcastsDone = await step('broadcastsDone', () => finishBroadcasts(now));
   // Robôs com hora marcada ("sem resposta", pausa) antes de expirar os parados.
-  const botsWoken = await wakeBots(now);
-  const botsNoReply = await startNoReplyBots(now);
-  const botsExpired = await expireBots(now);
+  const botsWoken = await step('botsWoken', () => wakeBots(now));
+  const botsNoReply = await step('botsNoReply', () => startNoReplyBots(now));
+  const botsExpired = await step('botsExpired', () => expireBots(now));
   // Manutenção: índice cego do CPF dos pacientes antigos (F-15). Zera sozinho.
-  const cpfHashes = await fillMissingCpfHashes();
+  const cpfHashes = await step('cpfHashes', () => fillMissingCpfHashes());
   // Troca da chave mestra (F-16): parada enquanto a chave atual é a 1.
-  const keyRotation = await reencryptWithCurrentKey();
-  return { automations, broadcastsStarted, cloudSent, withoutChannel, broadcastsDone, botsWoken, botsNoReply, botsExpired, cpfHashes, keyRotation };
+  const keyRotation = await step('keyRotation', () => reencryptWithCurrentKey());
+  return {
+    automations,
+    broadcastsStarted,
+    cloudSent,
+    withoutChannel,
+    broadcastsDone,
+    botsWoken,
+    botsNoReply,
+    botsExpired,
+    cpfHashes,
+    keyRotation,
+    failed,
+  };
 }

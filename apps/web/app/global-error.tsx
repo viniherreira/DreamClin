@@ -25,7 +25,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    reportError(error, { digest: error.digest, boundary: 'global' });
+    void reportError(error, { digest: error.digest, boundary: 'global' });
   }, [error]);
 
   return (
