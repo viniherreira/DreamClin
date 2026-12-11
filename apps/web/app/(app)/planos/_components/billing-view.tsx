@@ -769,7 +769,7 @@ export function BillingView({
                           data.trialOpen ? 'No seu teste' : 'Plano atual'
                         ) : (
                           <>
-                            <Sparkles className="h-3 w-3" aria-hidden="true" /> Mais escolhido
+                            <Sparkles className="h-3 w-3" aria-hidden="true" /> Recomendado
                           </>
                         )}
                       </span>

@@ -87,7 +87,7 @@ export function PricingPlans({ plans }: { plans: PublicPlan[] }) {
               <article aria-labelledby={`plano-${plan.tier}`} className={`plan${featured ? ' top' : ''}`}>
                 {featured && (
                   <span className="flag">
-                    <Sparkles className="ic" aria-hidden="true" /> Mais escolhido
+                    <Sparkles className="ic" aria-hidden="true" /> Recomendado
                   </span>
                 )}
                 <h3 id={`plano-${plan.tier}`}>{nome}</h3>
