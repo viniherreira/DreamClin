@@ -52,11 +52,20 @@ describe.skipIf(!process.env.DATABASE_URL)('configurações do CRM (banco)', asy
   it('apagar com leads exige destino e leva os leads para lá', async () => {
     const retorno = (await db.pipelineStage.findFirst({ where: { name: 'Retorno' } }))!;
     const conversa = (await db.pipelineStage.findFirst({ where: { name: 'Em conversa' } }))!;
+    await createLead(db, { tenantId: tenant.id, userId: null }, { name: 'Ana', phone: '11987650776', stageId: conversa.id });
     await createLead(db, { tenantId: tenant.id, userId: null }, { name: 'Lia', phone: '11987650777', stageId: retorno.id });
+    await createLead(db, { tenantId: tenant.id, userId: null }, { name: 'Leo', phone: '11987650778', stageId: retorno.id });
 
     expect((await s.deleteStage(db, tenant.id, retorno.id, null)).ok).toBe(false);
     expect(await s.deleteStage(db, tenant.id, retorno.id, conversa.id)).toEqual({ ok: true });
     expect((await db.lead.findFirst({ where: { name: 'Lia' } }))?.stageId).toBe(conversa.id);
+    // Vão para o fim da coluna, na ordem em que estavam, sem repetir posição.
+    const naColuna = await db.lead.findMany({ where: { stageId: conversa.id }, orderBy: { position: 'asc' }, select: { name: true, position: true } });
+    expect(new Set(naColuna.map((l) => l.position)).size).toBe(naColuna.length);
+    const nomes = naColuna.map((l) => l.name);
+    expect(nomes.indexOf('Ana')).toBeLessThan(nomes.indexOf('Lia'));
+    expect(nomes.slice(-2).sort()).toEqual(['Leo', 'Lia']);
+    expect(await db.leadActivity.count({ where: { type: 'STAGE_CHANGED' } })).toBeGreaterThanOrEqual(2);
     expect(await colunas()).not.toContain('Retorno');
   });
 
@@ -101,7 +110,11 @@ describe.skipIf(!process.env.DATABASE_URL)('configurações do CRM (banco)', asy
     expect(await s.deletePipeline(db, tenant.id, funil.id, principal.id)).toEqual({ ok: true });
     const destino = await db.pipelineStage.findMany({ where: { pipelineId: principal.id } });
     const papel = (id: string) => destino.find((x) => x.id === id)?.role;
-    expect(papel((await db.lead.findFirst({ where: { id: aberto.leadId } }))!.stageId)).toBe('NEW');
+    const bia = (await db.lead.findFirst({ where: { id: aberto.leadId } }))!;
+    expect(papel(bia.stageId)).toBe('NEW');
+    // No fim da entrada do funil de destino.
+    const maior = await db.lead.findFirst({ where: { stageId: bia.stageId }, orderBy: { position: 'desc' }, select: { id: true } });
+    expect(maior?.id).toBe(bia.id);
     expect(papel((await db.lead.findFirst({ where: { id: ganho.leadId } }))!.stageId)).toBe('WON');
     // Sobram os funis padrão: o que foi apagado era o único criado no teste.
     expect(await db.pipeline.count()).toBe(DEFAULT_PIPELINES.length);
