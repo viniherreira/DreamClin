@@ -68,6 +68,8 @@ export type CloudEvent =
       status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
       recipient: string;
       error: string | null;
+      /** Código da Meta quando falhou (131050 = parou de receber marketing). */
+      errorCode?: number;
     }
   | {
       /** A Meta aprovou, recusou ou pausou um modelo. Vem pela conta (WABA), sem número. */
@@ -209,6 +211,7 @@ export function parseCloudWebhook(body: unknown): CloudEvent[] {
             status,
             recipient: String(s.recipient_id ?? ''),
             error: describeDeliveryError(s.errors?.[0]),
+            ...(typeof s.errors?.[0]?.code === 'number' ? { errorCode: s.errors[0].code } : {}),
           });
         }
       }

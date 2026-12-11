@@ -4,6 +4,7 @@ import { accountByPhoneNumberId, accountByWabaId } from '@/lib/cloud-account';
 import { AGENDA_PAYLOADS as PAYLOADS } from '@/lib/agenda-options';
 import { applyTemplateStatus } from '@/lib/agenda-templates-sync';
 import { applyChatStatus, ingestChat } from '@/crm/chat-ingest';
+import { META_OPT_OUT_CODE, markOptOutByMessage } from '@/crm/cloud-send';
 import { afterInbound } from '@/crm/inbound';
 import { crmKnowsPatient } from '@/crm/agenda-mirror';
 import { getTenantModules } from '@/lib/access';
@@ -86,6 +87,8 @@ export async function POST(req: Request) {
       if (ev.kind === 'status') {
         await applyMessageStatus(ev.id, ev.status.toLowerCase() as Lowercase<typeof ev.status>, ev.error, tenantId);
         if (t.crm) await applyChatStatus(tenantId, ev.id, ev.status, ev.error);
+        // Parou de receber marketing: as próximas transmissões pulam essa pessoa.
+        if (t.crm && ev.status === 'FAILED' && ev.errorCode === META_OPT_OUT_CODE) await markOptOutByMessage(tenantId, ev.id);
         continue;
       }
 

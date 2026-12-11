@@ -116,19 +116,40 @@ export async function createBroadcast(
   return { ok: true, broadcastId: b.id, startNow: !scheduledAt };
 }
 
+/** Quanto tempo uma rodada segura a transmissão (o relógio não pega junto). */
+export const BROADCAST_LEASE_MS = 2 * 60_000;
+/** Pessoas por lote. */
+const BATCH = 200;
+
+export interface StartOptions {
+  /** Tempo máximo desta rodada; o resto fica para o relógio seguinte. */
+  budgetMs?: number;
+  batch?: number;
+}
+
 /**
- * Põe na fila uma mensagem por pessoa do público. Pode ser chamada de novo sem
- * duplicar (a pessoa já na lista é pulada) — o relógio retoma uma que caiu no
- * meio.
+ * Põe na fila uma mensagem por pessoa do público, em lotes, até acabar o tempo
+ * da rodada. O andamento é a própria lista de quem já recebeu: quem já está na
+ * lista é pulado, e o relógio continua de onde parou (`startDueBroadcasts`).
+ *
+ * Reserva por prazo (`updatedAt` no futuro): se a rodada cair no meio, outra
+ * pega depois que o prazo vence. Acabou o público, a reserva fica até vencer,
+ * para quem chamar de novo logo em seguida não fazer nada.
  */
-export async function startBroadcast(tenantId: string, broadcastId: string, now: Date = new Date()): Promise<Result<{ queued: number; skipped: number }>> {
+export async function startBroadcast(
+  tenantId: string,
+  broadcastId: string,
+  now: Date = new Date(),
+  opts: StartOptions = {},
+): Promise<Result<{ queued: number; skipped: number }>> {
   const db = getTenantClient(tenantId);
-  // Reserva: só quem passa SCHEDULED → SENDING (ou pega SENDING ainda não iniciada) segue.
+  const leaseUntil = new Date(now.getTime() + BROADCAST_LEASE_MS);
   const claim = await db.broadcast.updateMany({
-    where: { id: broadcastId, OR: [{ status: 'SCHEDULED' }, { status: 'SENDING', startedAt: null }] },
-    data: { status: 'SENDING', startedAt: now },
+    where: { id: broadcastId, OR: [{ status: 'SCHEDULED' }, { status: 'SENDING', updatedAt: { lte: now } }] },
+    data: { status: 'SENDING', updatedAt: leaseUntil },
   });
   if (claim.count === 0) return { ok: false, message: 'Esta transmissão já começou ou foi cancelada.' };
+  await db.broadcast.updateMany({ where: { id: broadcastId, startedAt: null }, data: { startedAt: now, updatedAt: leaseUntil } });
 
   const b = await db.broadcast.findFirst({ where: { id: broadcastId }, include: { template: true } });
   if (!b) return { ok: false, message: 'Transmissão não encontrada.' };
@@ -148,55 +169,110 @@ export async function startBroadcast(tenantId: string, broadcastId: string, now:
   }
 
   const audience = parseAudience(b.audience);
-  const leads = await db.lead.findMany({
-    where: { ...audienceWhere(audience), broadcastRecipients: { none: { broadcastId: b.id } } },
-    select: { id: true, name: true, phoneEncrypted: true, whatsappOptOut: true, patient: { select: { whatsappOptOut: true } } },
-    orderBy: { createdAt: 'asc' },
-    take: 2000,
+  // Só quem já era do público quando ela começou: a lista não cresce sem fim.
+  const where: Prisma.LeadWhereInput = {
+    AND: [audienceWhere(audience), { createdAt: { lte: b.startedAt ?? now } }, { broadcastRecipients: { none: { broadcastId: b.id } } }],
+  };
+  // A próxima mensagem sai meio segundo depois da última já na fila.
+  const ultima = await db.chatMessage.findFirst({
+    where: { broadcastRecipient: { broadcastId: b.id } },
+    orderBy: { at: 'desc' },
+    select: { at: true },
   });
+  let nextAt = ultima && ultima.at.getTime() + 500 > now.getTime() ? new Date(ultima.at.getTime() + 500) : now;
 
-  const reachable: typeof leads = [];
-  let skipped = 0;
-  for (const l of leads) {
-    const reason = l.whatsappOptOut || l.patient?.whatsappOptOut
-      ? 'Pediu para não receber'
-      : !isValidPhone(decryptPhone(l.phoneEncrypted, tenantId))
-        ? 'Telefone inválido'
-        : null;
-    if (reason) {
-      skipped += 1;
-      await db.broadcastRecipient.create({ data: { tenantId, broadcastId: b.id, leadId: l.id, status: 'SKIPPED', skipReason: reason } });
-    } else reachable.push(l);
-  }
-
-  const times = sendTimes(reachable.length, now);
+  const deadline = Date.now() + (opts.budgetMs ?? 40_000);
+  const batchSize = opts.batch ?? BATCH;
   let queued = 0;
-  for (const [i, l] of reachable.entries()) {
-    const conv = await ensureConversationForLead(db, tenantId, l.id);
-    const params = ((b.templateParams as string[] | null) ?? []).map((p) => personalize(p, l.name));
-    const text = channel === 'cloud' ? renderTemplateBody(b.template!.body, params) : personalize(b.text!, l.name);
-    const msg = conv.ok
-      ? await writeChatMessage(db, { tenantId, userId: null }, conv.conversationId, text, now, {
-          origin: 'BROADCAST',
-          sendAt: times[i],
-          ...(channel === 'cloud' ? { template: { name: b.template!.name, lang: b.template!.language, params } } : {}),
-        })
-      : conv;
-    if (msg.ok && conv.ok) {
-      queued += 1;
-      await db.broadcastRecipient.create({
-        data: { tenantId, broadcastId: b.id, leadId: l.id, conversationId: conv.conversationId, chatMessageId: msg.messageId },
-      });
-    } else {
-      skipped += 1;
-      await db.broadcastRecipient.create({
-        data: { tenantId, broadcastId: b.id, leadId: l.id, status: 'SKIPPED', skipReason: msg.ok ? 'Sem conversa' : msg.message },
-      });
+  let skipped = 0;
+  let acabou = false;
+
+  while (Date.now() < deadline) {
+    const leads = await db.lead.findMany({
+      where,
+      select: { id: true, name: true, phoneEncrypted: true, phoneHash: true, whatsappOptOut: true, patient: { select: { whatsappOptOut: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: batchSize,
+    });
+    if (leads.length === 0) {
+      acabou = true;
+      break;
+    }
+    // Dois negócios da mesma pessoa: uma mensagem só.
+    const jaNaLista = await db.lead.findMany({
+      where: { phoneHash: { in: leads.map((l) => l.phoneHash) }, broadcastRecipients: { some: { broadcastId: b.id, status: 'QUEUED' } } },
+      select: { phoneHash: true },
+    });
+    const telefones = new Set(jaNaLista.map((l) => l.phoneHash));
+
+    let qLote = 0;
+    let sLote = 0;
+    for (const l of leads) {
+      const reason =
+        l.whatsappOptOut || l.patient?.whatsappOptOut
+          ? 'Pediu para não receber'
+          : !isValidPhone(decryptPhone(l.phoneEncrypted, tenantId))
+            ? 'Telefone inválido'
+            : telefones.has(l.phoneHash)
+              ? 'Mesmo telefone de outro lead'
+              : null;
+      if (reason) {
+        sLote += 1;
+        await db.broadcastRecipient.create({ data: { tenantId, broadcastId: b.id, leadId: l.id, status: 'SKIPPED', skipReason: reason } });
+        continue;
+      }
+      const conv = await ensureConversationForLead(db, tenantId, l.id);
+      const params = ((b.templateParams as string[] | null) ?? []).map((p) => personalize(p, l.name));
+      const text = channel === 'cloud' ? renderTemplateBody(b.template!.body, params) : personalize(b.text!, l.name);
+      const msg = conv.ok
+        ? await writeChatMessage(db, { tenantId, userId: null }, conv.conversationId, text, now, {
+            origin: 'BROADCAST',
+            sendAt: nextAt,
+            ...(channel === 'cloud' ? { template: { name: b.template!.name, lang: b.template!.language, params } } : {}),
+          })
+        : conv;
+      if (msg.ok && conv.ok) {
+        qLote += 1;
+        telefones.add(l.phoneHash);
+        nextAt = new Date(nextAt.getTime() + 500);
+        await db.broadcastRecipient.create({
+          data: { tenantId, broadcastId: b.id, leadId: l.id, conversationId: conv.conversationId, chatMessageId: msg.messageId },
+        });
+      } else {
+        sLote += 1;
+        await db.broadcastRecipient.create({
+          data: { tenantId, broadcastId: b.id, leadId: l.id, status: 'SKIPPED', skipReason: msg.ok ? 'Sem conversa' : msg.message },
+        });
+      }
+    }
+    queued += qLote;
+    skipped += sLote;
+    // Andamento gravado a cada lote; a reserva continua valendo.
+    await db.broadcast.updateMany({
+      where: { id: b.id },
+      data: { total: { increment: qLote + sLote }, skipped: { increment: sLote }, updatedAt: new Date(Date.now() + BROADCAST_LEASE_MS) },
+    });
+    if (leads.length < batchSize) {
+      acabou = true;
+      break;
     }
   }
 
-  await db.broadcast.updateMany({ where: { id: b.id }, data: { total: { increment: queued + skipped }, skipped: { increment: skipped } } });
+  // Falta gente: solta a reserva para o próximo relógio continuar já.
+  if (!acabou) await db.broadcast.updateMany({ where: { id: b.id, status: 'SENDING' }, data: { updatedAt: now } });
   return { ok: true, queued, skipped };
+}
+
+/** Ainda há gente do público fora da lista? */
+async function hasUnqueued(tenantId: string, b: { id: string; audience: Prisma.JsonValue; startedAt: Date | null }): Promise<boolean> {
+  const db = getTenantClient(tenantId);
+  const one = await db.lead.findFirst({
+    where: {
+      AND: [audienceWhere(parseAudience(b.audience)), { createdAt: { lte: b.startedAt ?? new Date() } }, { broadcastRecipients: { none: { broadcastId: b.id } } }],
+    },
+    select: { id: true },
+  });
+  return Boolean(one);
 }
 
 /** Cancela: a agendada não começa; da que está saindo, o que ainda não saiu fica. */
@@ -221,29 +297,42 @@ export async function cancelBroadcast(db: TenantPrismaClient, broadcastId: strin
 
 // ─── Relógio ─────────────────────────────────────────────────────────────────
 
-/** As agendadas que chegaram na hora. */
-export async function startDueBroadcasts(now: Date = new Date()): Promise<number> {
+/**
+ * As agendadas que chegaram na hora e as que estão saindo com a reserva livre
+ * (lote seguinte, ou rodada que caiu no meio).
+ */
+export async function startDueBroadcasts(now: Date = new Date(), budgetMs = 15_000): Promise<number> {
   const due = await prisma.broadcast.findMany({
-    where: { status: 'SCHEDULED', scheduledAt: { lte: now } },
-    select: { id: true, tenantId: true },
-    orderBy: { scheduledAt: 'asc' },
+    where: {
+      OR: [
+        { status: 'SCHEDULED', scheduledAt: { lte: now } },
+        { status: 'SENDING', updatedAt: { lte: now } },
+      ],
+    },
+    select: { id: true, tenantId: true, status: true },
+    orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
     take: 20,
   });
   // Clínica em só leitura: a transmissão fica agendada, sem gastar a lista em
   // mensagens que não sairiam. Pagou, ela começa no minuto seguinte.
   const semPlano = await readonlyTenants(due.map((b) => b.tenantId), now);
+  const deadline = Date.now() + budgetMs;
   let n = 0;
   for (const b of due.filter((x) => !semPlano.has(x.tenantId)).slice(0, 5)) {
-    if ((await startBroadcast(b.tenantId, b.id, now)).ok) n += 1;
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    const r = await startBroadcast(b.tenantId, b.id, now, { budgetMs: left });
+    if (r.ok && b.status === 'SCHEDULED') n += 1;
   }
   return n;
 }
 
-/** As que já não têm nada na fila terminam. */
+/** As que já puseram todo o público na fila e não têm nada esperando terminam. */
 export async function finishBroadcasts(now: Date = new Date()): Promise<number> {
   const sending = await prisma.broadcast.findMany({
-    where: { status: 'SENDING', startedAt: { not: null, lt: new Date(now.getTime() - 30_000) } },
-    select: { id: true },
+    // Reserva vencida: ninguém está pondo gente na fila agora.
+    where: { status: 'SENDING', startedAt: { not: null, lt: new Date(now.getTime() - 30_000) }, updatedAt: { lte: now } },
+    select: { id: true, tenantId: true, audience: true, startedAt: true },
     take: 50,
   });
   let n = 0;
@@ -251,8 +340,8 @@ export async function finishBroadcasts(now: Date = new Date()): Promise<number> 
     const pendentes = await prisma.broadcastRecipient.count({
       where: { broadcastId: b.id, chatMessage: { status: 'PENDING', acceptedAt: null } },
     });
-    if (pendentes === 0) {
-      await prisma.broadcast.update({ where: { id: b.id }, data: { status: 'DONE', finishedAt: now } });
+    if (pendentes === 0 && !(await hasUnqueued(b.tenantId, b))) {
+      await prisma.broadcast.updateMany({ where: { id: b.id, status: 'SENDING' }, data: { status: 'DONE', finishedAt: now } });
       n += 1;
     }
   }

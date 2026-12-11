@@ -14,9 +14,10 @@ import { reencryptWithCurrentKey } from '@/lib/key-rotation';
  * Cada parte tem limite por rodada, para caber no tempo de uma função.
  */
 export async function runTick(now: Date = new Date()) {
-  const automations = await runDueAutomations(now);
-  const broadcastsStarted = await startDueBroadcasts(now);
-  const cloudSent = await processCloudQueue(now);
+  const automations = await runDueAutomations(now, { budgetMs: 10_000 });
+  // Tempo de cada parte: a função tem 60 segundos no total.
+  const broadcastsStarted = await startDueBroadcasts(now, 10_000);
+  const cloudSent = await processCloudQueue(now, { budgetMs: 30_000 });
   const withoutChannel = await settleWithoutChannel(now);
   const broadcastsDone = await finishBroadcasts(now);
   // Robôs com hora marcada ("sem resposta", pausa) antes de expirar os parados.

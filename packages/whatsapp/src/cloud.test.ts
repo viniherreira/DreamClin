@@ -245,6 +245,7 @@ describe('parseCloudWebhook', () => {
         status: 'FAILED',
         recipient: '55',
         error: 'Passaram 24 horas desde a última mensagem da pessoa. Use um modelo aprovado.',
+        errorCode: 131047,
       },
     ]);
   });
