@@ -245,6 +245,7 @@ describe('parseCloudWebhook', () => {
         status: 'FAILED',
         recipient: '55',
         error: 'Passaram 24 horas desde a última mensagem da pessoa. Use um modelo aprovado.',
+        errorCode: 131047,
       },
     ]);
   });
@@ -335,6 +336,8 @@ describe('cloudContent', () => {
     [{ type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'opt5', title: 'Endereço' } } }, { kind: 'TEXT', text: 'Endereço', buttonId: 'opt5' }],
     [{ type: 'button', button: { text: 'Confirmar', payload: 'confirm' } }, { kind: 'TEXT', text: 'Confirmar', buttonId: 'confirm' }],
     [{ type: 'unsupported' }, { kind: 'OTHER', text: null }],
+    [{ type: 'text', text: { body: '1' }, context: { from: '5511', id: 'wamid.LEMBRETE' } }, { kind: 'TEXT', text: '1', contextId: 'wamid.LEMBRETE' }],
+    [{ type: 'button', button: { text: 'Confirmar', payload: 'confirm' }, context: { id: 'wamid.X' } }, { kind: 'TEXT', text: 'Confirmar', buttonId: 'confirm', contextId: 'wamid.X' }],
   ])('%#', (m, esperado) => {
     expect(cloudContent(m)).toEqual(esperado);
   });

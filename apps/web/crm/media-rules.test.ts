@@ -41,10 +41,10 @@ const f = (type: string, size: number, name = 'x') => ({ type, size, name });
 describe('checkChatMedia', () => {
   it.each([
     ['image/jpeg', 1 * MB, 'IMAGE'],
-    ['image/png', 4.9 * MB, 'IMAGE'],
-    ['application/pdf', 9 * MB, 'DOCUMENT'],
+    ['image/png', 3.9 * MB, 'IMAGE'],
+    ['application/pdf', 4 * MB, 'DOCUMENT'],
     ['audio/ogg; codecs=opus', 1 * MB, 'AUDIO'],
-    ['video/mp4', 10 * MB, 'VIDEO'],
+    ['video/mp4', 4 * MB, 'VIDEO'],
     ['APPLICATION/PDF', 1000, 'DOCUMENT'],
   ])('%s de %d bytes → %s', (type, size, kind) => {
     expect(checkChatMedia(f(type, size))).toMatchObject({ ok: true, kind });
@@ -54,8 +54,8 @@ describe('checkChatMedia', () => {
     ['image/gif', 1000, 'Esse tipo'],
     ['application/zip', 1000, 'Esse tipo'],
     ['', 1000, 'Esse tipo'],
-    ['image/jpeg', 6 * MB, 'Foto de até 5 MB'],
-    ['video/mp4', 11 * MB, 'até 10 MB'],
+    ['image/jpeg', 4.1 * MB, 'até 4 MB'],
+    ['video/mp4', 5 * MB, 'até 4 MB'],
     ['application/pdf', 0, 'vazio'],
   ])('%s de %d bytes é recusado', (type, size, msg) => {
     const r = checkChatMedia(f(type, size));

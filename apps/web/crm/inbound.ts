@@ -8,6 +8,7 @@ import { captureGoogleOrigin } from './google-link';
 import { applyCapture } from './capture';
 import { applyProcedureTags } from './auto-tags';
 import { acceptConversation, classifyConversation } from './conversations';
+import { queueStageAutomations } from './stage-queue';
 
 /**
  * O que acontece no CRM depois de gravada uma mensagem do contato que chegou
@@ -60,33 +61,65 @@ export async function afterInbound(
     return;
   }
 
-  // Primeira mensagem deste número? A captação roda antes do robô e pode criar
-  // o lead (a conversa sai da Entrada) — o robô de contato novo continua valendo.
+  // Primeira mensagem deste número = a mais antiga do contato (numa rajada, o
+  // webhook de cada uma conta diferente; a mais antiga é uma só).
   const conv = await db.conversation.findFirst({ where: { id: conversationId }, select: { status: true } });
-  const first = (await db.chatMessage.count({ where: { conversationId, origin: 'CONTACT' } })) === 1;
+  const primeiraMsg = await db.chatMessage.findFirst({
+    where: { conversationId, origin: 'CONTACT' },
+    orderBy: [{ at: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, textEncrypted: true },
+  });
+  const first = primeiraMsg?.id === msg.id;
   const novo = first && conv?.status === 'INBOX';
-  if (first) {
-    try {
-      await applyCapture(db, tenantId, conversationId, text);
-    } catch (e) {
-      console.error('[crm] captação falhou', e instanceof Error ? e.message : e);
-    }
-  }
 
-  // Número novo cai sozinho no funil, em Novo, como no Kommo: ninguém precisa
-  // tocar em Aceitar. A captação pode já ter criado (com tags e funil); aí nada muda.
-  // Vale também para a conversa que ficou na antiga Entrada e voltou a escrever.
   const prefs = readCrmPrefs((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }))?.settings);
   // De onde veio: anúncio (a Meta manda junto), o link do Google ou a frase do site na 1ª mensagem.
   const ad = readAd(msg.ad);
   const origem = originOf(ad, first ? text : '');
-  if (conv?.status === 'INBOX' && prefs.autoLead) {
+  // Lead criado aqui: as automações da etapa ficam para o fim, com tags e origem já no lead.
+  let criado = null as string | null;
+
+  const captar = async (texto: string) => {
     try {
-      const ainda = await db.conversation.findFirst({ where: { id: conversationId }, select: { status: true } });
-      if (ainda?.status === 'INBOX') await acceptConversation(db, { tenantId, userId: null }, conversationId, origem ? { source: origem } : {});
+      const c = await applyCapture(db, tenantId, conversationId, texto, { automations: false });
+      if (c?.created) criado = c.leadId;
+      return c;
     } catch (e) {
-      console.error('[crm] lead automático falhou', e instanceof Error ? e.message : e);
+      console.error('[crm] captação falhou', e instanceof Error ? e.message : e);
+      return null;
     }
+  };
+
+  if (conv?.status === 'INBOX' && prefs.autoLead) {
+    // Número novo cai sozinho no funil, em Novo, como no Kommo. Numa rajada de
+    // mensagens, só quem tira a conversa da Entrada cria o negócio.
+    const { count } = await db.conversation.updateMany({ where: { id: conversationId, status: 'INBOX' }, data: { status: 'ACTIVE' } });
+    if (count === 1) {
+      // A captação lê a primeira mensagem do número, seja qual for a que chegou aqui.
+      let textoPrimeira = '';
+      try {
+        textoPrimeira = primeiraMsg?.textEncrypted ? decrypt(primeiraMsg.textEncrypted, masterKey(), tenantId) : '';
+      } catch {
+        textoPrimeira = '';
+      }
+      const capturou = await captar(textoPrimeira);
+      if (!capturou) {
+        const origemPrimeira = origem ?? originOf(ad, textoPrimeira);
+        const r = await acceptConversation(db, { tenantId, userId: null }, conversationId, {
+          ...(origemPrimeira ? { source: origemPrimeira } : {}),
+          automations: false,
+        }).catch((e) => {
+          console.error('[crm] lead automático falhou', e instanceof Error ? e.message : e);
+          return null;
+        });
+        if (r?.ok) criado = r.leadId;
+        // Não deu para criar: a conversa volta para a Entrada, para a equipe ver.
+        else await db.conversation.updateMany({ where: { id: conversationId, status: 'ACTIVE', leadId: null }, data: { status: 'INBOX' } });
+      }
+    }
+  } else if (first) {
+    // Sem lead automático (ou conversa já ligada a paciente): a captação roda só na primeira mensagem.
+    await captar(text);
   }
 
   // O negócio aberto (novo, da captação ou que já existia) ganha a origem e a tag.
@@ -123,6 +156,17 @@ export async function afterInbound(
       if (lead) await applyProcedureTags(db, tenantId, lead.id, text);
     } catch (e) {
       console.error('[crm] tags de procedimento falharam', e instanceof Error ? e.message : e);
+    }
+  }
+
+  // Agora sim as automações da etapa do lead novo: as condições de origem e tag já valem.
+  if (criado) {
+    const leadId: string = criado;
+    try {
+      const l = await db.lead.findFirst({ where: { id: leadId }, select: { stageId: true, stageEnteredAt: true } });
+      if (l) await db.$transaction((tx) => queueStageAutomations(tx, tenantId, leadId, l.stageId, l.stageEnteredAt, 'created'));
+    } catch (e) {
+      console.error('[crm] automações do lead novo falharam', e instanceof Error ? e.message : e);
     }
   }
 

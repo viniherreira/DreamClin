@@ -25,6 +25,7 @@ import { siteUrl } from './company';
 import { activeCloudAccount, cloudClient, type CloudAccount } from './cloud-account';
 import { agendaParams, fillMetaBody, withButtonPrompt, type AgendaPurpose } from './agenda-templates';
 import { approvedAgendaTemplate } from './agenda-templates-sync';
+import { statusesBefore } from './message-status';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -477,6 +478,9 @@ async function prepareCloudAppointment(
         }
         r ??= await api.sendTemplate(p.to, modelo.name, modelo.language, params, modelo.buttons.map((b) => b.payload));
         const externalId = r.id;
+        // O id do WhatsApp vai para o histórico já: o "entregue" e a resposta do
+        // paciente podem chegar antes de o espelho no CRM terminar.
+        await closeAttempt(rowId, { success: true, messageId: externalId });
         // Com o CRM, o aviso aparece na conversa do paciente que já é do CRM.
         // Falhar aqui não desfaz o envio.
         await crm
@@ -600,25 +604,30 @@ export async function dispatchBirthdayMessage(patientId: string): Promise<SendMe
 
 // ─── Inbound: patient responses (webhook) ────────────────────────────────────
 
-const BUTTON_TO_STATUS: Record<string, AppointmentStatus> = {
-  confirm: 'CONFIRMED',
-  reschedule: 'RESCHEDULED',
-  cancel: 'CANCELLED',
-};
+import { resolveResponseStatus } from './agenda-reply';
+export { resolveResponseStatus, isAgendaButton, shortAnswerStatus } from './agenda-reply';
 
-/** Maps a button id (preferred) or free text to an appointment status. The
- *  numbered replies are still understood from older messages that asked for them. */
-export function resolveResponseStatus(
-  buttonReplyId?: string,
-  text?: string,
-): AppointmentStatus | null {
-  if (buttonReplyId && BUTTON_TO_STATUS[buttonReplyId]) return BUTTON_TO_STATUS[buttonReplyId];
-  const t = (text ?? '').trim().toLowerCase();
-  if (/^1\b/.test(t) || /\bconfirm/.test(t)) return 'CONFIRMED';
-  if (/^2\b/.test(t) || /remarc|reagend/.test(t)) return 'RESCHEDULED';
-  // Cancel isn't offered as an option, but an explicit "cancelar" is respected.
-  if (/\bcancel/.test(t)) return 'CANCELLED';
-  return null;
+/** Avisos da agenda que pedem resposta. */
+const AGENDA_TEMPLATES = [WHATSAPP_TEMPLATES.appointmentConfirmation, WHATSAPP_TEMPLATES.appointmentCreated];
+const OPEN_STATUSES: AppointmentStatus[] = ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED'];
+
+/**
+ * A consulta do aviso que o paciente respondeu, pelo id da mensagem citada (o
+ * contexto que a Meta manda junto com a resposta e com o botão). Sem varrer
+ * avisos: o id do WhatsApp aponta direto para a linha do histórico.
+ */
+export async function resolveAppointmentByReply(tenantId: string, contextId: string): Promise<string | null> {
+  const row = await prisma.whatsAppMessage.findFirst({
+    where: {
+      tenantId,
+      externalId: contextId,
+      direction: 'OUTBOUND',
+      templateName: { in: AGENDA_TEMPLATES },
+      appointment: { status: { in: OPEN_STATUSES } },
+    },
+    select: { appointmentId: true },
+  });
+  return row?.appointmentId ?? null;
 }
 
 /**
@@ -641,11 +650,9 @@ export async function resolveAppointmentByPhone(
     where: {
       ...(tenantId ? { tenantId } : {}),
       direction: 'OUTBOUND',
-      templateName: {
-        in: [WHATSAPP_TEMPLATES.appointmentConfirmation, WHATSAPP_TEMPLATES.appointmentCreated],
-      },
+      templateName: { in: AGENDA_TEMPLATES },
       createdAt: { gte: since },
-      appointment: { status: { in: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED'] } },
+      appointment: { status: { in: OPEN_STATUSES } },
     },
     select: {
       tenantId: true,
@@ -670,9 +677,16 @@ export async function resolveAppointmentByPhone(
  */
 export async function applyAppointmentResponse(
   appointmentId: string,
-  opts: { buttonReplyId?: string; text?: string; externalId?: string; tenantId?: string },
+  opts: {
+    buttonReplyId?: string;
+    text?: string;
+    externalId?: string;
+    tenantId?: string;
+    /** A mensagem respondeu o próprio aviso (o contexto bate). Só assim texto conta. */
+    repliedToReminder?: boolean;
+  },
 ): Promise<boolean> {
-  const status = resolveResponseStatus(opts.buttonReplyId, opts.text);
+  const status = resolveResponseStatus(opts.buttonReplyId, opts.text, { repliedToReminder: opts.repliedToReminder });
   if (!status) return false;
 
   const appt = await prisma.appointment.findUnique({
@@ -764,6 +778,7 @@ export async function applyMessageStatus(
   status: 'sent' | 'delivered' | 'read' | 'failed',
   /** Motivo da Meta quando falhou, para a clínica ver por que não chegou. */
   error?: string | null,
+  tenantId?: string,
 ): Promise<void> {
   const map: Record<string, { status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED'; field?: 'deliveredAt' | 'readAt' }> = {
     sent: { status: 'SENT' },
@@ -774,8 +789,9 @@ export async function applyMessageStatus(
   const m = map[status];
   if (!m) return;
 
+  // Só para frente: o "entregue" atrasado não apaga o "lida".
   await prisma.whatsAppMessage.updateMany({
-    where: { externalId },
+    where: { externalId, status: { in: statusesBefore(m.status) }, ...(tenantId ? { tenantId } : {}) },
     data: {
       status: m.status,
       ...(m.field ? { [m.field]: new Date() } : {}),

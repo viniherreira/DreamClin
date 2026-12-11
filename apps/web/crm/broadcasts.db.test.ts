@@ -160,6 +160,26 @@ describe.skipIf(!process.env.DATABASE_URL)('transmissões (banco)', async () => 
     expect(await db.broadcastRecipient.count({ where: { broadcastId: r.broadcastId, chatMessageId: { not: null } } })).toBe(0);
   });
 
+  it('em lotes: rodada sem tempo solta a reserva, o relógio continua; mesmo telefone recebe uma vez só', async () => {
+    const dupla = await mk('Ana Segundo Negócio', '11 98888-0001');
+    const r = await b.createBroadcast(db, actor, { name: 'Lotes', audience: { ...b.EMPTY_AUDIENCE, stageIds: [novo.id] }, text: 'Oi {nome}' });
+    if (!r.ok) throw new Error(r.message);
+    // Sem tempo nenhum: nada entra na fila, e a reserva fica livre para o relógio.
+    expect(await b.startBroadcast(tenant.id, r.broadcastId, new Date(), { budgetMs: 0 })).toEqual({ ok: true, queued: 0, skipped: 0 });
+    expect(await db.broadcastRecipient.count({ where: { broadcastId: r.broadcastId } })).toBe(0);
+    // Com a reserva livre, o relógio continua de um em um até acabar o público.
+    const s = await b.startBroadcast(tenant.id, r.broadcastId, new Date(Date.now() + 1000), { batch: 1 });
+    expect(s).toEqual({ ok: true, queued: 2, skipped: 3 });
+    const recips = await db.broadcastRecipient.findMany({ where: { broadcastId: r.broadcastId }, include: { chatMessage: true } });
+    expect(recips.find((x) => x.leadId === dupla)?.skipReason).toBe('Mesmo telefone de outro lead');
+    const horas = recips.flatMap((x) => (x.chatMessage ? [x.chatMessage.at.getTime()] : [])).sort();
+    expect(horas[1] - horas[0]).toBe(500);
+    // Acabou o público: chamar de novo logo em seguida não faz nada.
+    expect((await b.startBroadcast(tenant.id, r.broadcastId, new Date(Date.now() + 2000))).ok).toBe(false);
+    await b.cancelBroadcast(db, r.broadcastId);
+    await db.lead.updateMany({ where: { id: dupla }, data: { deletedAt: new Date() } });
+  });
+
   it('na API oficial, transmissão sem modelo aprovado é recusada', async () => {
     await prisma.whatsAppCloudAccount.create({
       data: { tenantId: tenant.id, wabaId: 'W', phoneNumberId: `PNB_${suffix}`, accessTokenEncrypted: encrypt('t', key, tenant.id) },

@@ -43,6 +43,8 @@ export interface InboxSnapshot {
   list: ConversationSummary[];
   counts: Awaited<ReturnType<typeof inboxCounts>>;
   thread: ChatThread | null;
+  /** A conversa pedida não existe ou não é de quem está vendo: a tela fecha. */
+  threadMissing?: boolean;
 }
 
 /** O nome que assina a mensagem, se a clínica ligou "Mostrar nome do remetente". */
@@ -86,7 +88,7 @@ export async function refreshInboxAction(input: {
     const item = list.find((c) => c.id === thread.conversation.id);
     if (item) item.unread = 0;
   }
-  return { ok: true, snapshot: { list, counts, thread } };
+  return { ok: true, snapshot: { list, counts, thread, threadMissing: Boolean(input.selectedId) && !thread } };
 }
 
 /** Os dados do lead da conversa aberta, para o painel à direita (como no Kommo). */

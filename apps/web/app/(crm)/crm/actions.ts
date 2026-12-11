@@ -112,6 +112,9 @@ const moveSchema = z.object({
   leadId: z.string().min(1),
   stageId: z.string().min(1),
   index: z.number().int().min(0).max(10_000).optional(),
+  /** Vizinhos na coluna como a pessoa vê; valem mais que o índice. */
+  beforeLeadId: z.string().min(1).optional(),
+  afterLeadId: z.string().min(1).optional(),
   lostReasonId: z.string().optional().nullable(),
 });
 

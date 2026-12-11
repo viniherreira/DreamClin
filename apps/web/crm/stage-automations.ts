@@ -311,21 +311,45 @@ async function execute(
   }
 }
 
+/** Reservada e ainda pendente depois disso: a rodada caiu no meio; outra pega de novo. */
+export const RUN_RECLAIM_MS = 10 * 60_000;
+/** Caiu no meio e já passou um dia da hora: não tenta mais. */
+const RUN_GIVE_UP_MS = 24 * 60 * 60_000;
+
 /** As execuções que chegaram na hora. Pelo relógio, ou logo depois de mover (uma clínica só). */
-export async function runDueAutomations(now: Date = new Date(), opts: { tenantId?: string; limit?: number } = {}): Promise<number> {
+export async function runDueAutomations(
+  now: Date = new Date(),
+  opts: { tenantId?: string; limit?: number; budgetMs?: number } = {},
+): Promise<number> {
+  const deadline = Date.now() + (opts.budgetMs ?? 15_000);
   const due = await prisma.automationRun.findMany({
-    where: { status: 'PENDING', doneAt: null, dueAt: { lte: now }, ...(opts.tenantId ? { tenantId: opts.tenantId } : {}) },
-    select: { id: true, tenantId: true, leadId: true, stageEnteredAt: true, automation: { select: { stageId: true, action: true, config: true, conditions: true, active: true } } },
+    where: {
+      status: 'PENDING',
+      OR: [{ doneAt: null }, { doneAt: { lt: new Date(now.getTime() - RUN_RECLAIM_MS) } }],
+      dueAt: { lte: now },
+      ...(opts.tenantId ? { tenantId: opts.tenantId } : {}),
+    },
+    select: {
+      id: true,
+      tenantId: true,
+      leadId: true,
+      stageEnteredAt: true,
+      dueAt: true,
+      doneAt: true,
+      automation: { select: { stageId: true, action: true, config: true, conditions: true, active: true } },
+    },
     orderBy: { dueAt: 'asc' },
     take: opts.limit ?? 100,
   });
   let n = 0;
   for (const run of due) {
-    // Reserva (o relógio e o "logo depois de mover" podem pegar a mesma).
-    const claim = await prisma.automationRun.updateMany({ where: { id: run.id, status: 'PENDING', doneAt: null }, data: { doneAt: now } });
+    if (Date.now() >= deadline) break;
+    // Reserva (o relógio e o "logo depois de mover" podem pegar a mesma), comparando com a reserva lida.
+    const claim = await prisma.automationRun.updateMany({ where: { id: run.id, status: 'PENDING', doneAt: run.doneAt }, data: { doneAt: now } });
     if (claim.count === 0) continue;
     let result: { status: 'DONE' | 'SKIPPED' | 'FAILED'; error?: string };
-    if (!run.automation.active) result = { status: 'SKIPPED', error: 'Automação desligada.' };
+    if (run.doneAt && now.getTime() - run.dueAt.getTime() > RUN_GIVE_UP_MS) result = { status: 'FAILED', error: 'A execução caiu no meio e passou da hora.' };
+    else if (!run.automation.active) result = { status: 'SKIPPED', error: 'Automação desligada.' };
     else {
       try {
         result = await execute(getTenantClient(run.tenantId), run.tenantId, run, run.automation);

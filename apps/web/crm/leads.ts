@@ -102,22 +102,59 @@ export function reorderColumn(columnIds: readonly string[], leadId: string, inde
 /** O cliente dentro de `db.$transaction(...)`, já com a extensão da clínica. */
 type Tx = Parameters<Parameters<TenantPrismaClient['$transaction']>[0]>[0];
 
-async function renumberColumn(tx: Tx, tenantId: string, stageId: string, orderedIds: string[]) {
-  await Promise.all(
-    orderedIds.map((id, position) => tx.lead.updateMany({ where: { id, tenantId, stageId }, data: { position } })),
-  );
+/** Onde pôr o lead que se move: vizinhos na coluna (valem mais) ou o índice. */
+export interface ColumnSpot {
+  leadId: string;
+  index?: number | null;
+  beforeLeadId?: string | null;
+  afterLeadId?: string | null;
+}
+
+/**
+ * Renumera a coluna num UPDATE só, com a coluna travada para quem mexe nela ao
+ * mesmo tempo. Sem `spot`, mantém a ordem; com ele, o lead vai para o lugar
+ * pedido: depois de `afterLeadId`, antes de `beforeLeadId` ou no índice (contado
+ * sem ele). Só grava as linhas cuja posição muda.
+ */
+async function renumberColumn(tx: Tx, tenantId: string, stageId: string, spot?: ColumnSpot) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'crm-coluna:' + stageId}))`;
+  const moved = spot?.leadId ?? null;
+  const after = spot?.afterLeadId ?? null;
+  const before = spot?.beforeLeadId ?? null;
+  const index = spot?.index ?? null;
+  await tx.$executeRaw`
+    WITH base AS (
+      SELECT id, row_number() OVER (ORDER BY position ASC, "createdAt" DESC) - 1 AS r
+      FROM leads
+      WHERE "tenantId" = ${tenantId} AND "stageId" = ${stageId}
+        AND "wonAt" IS NULL AND "lostAt" IS NULL AND "deletedAt" IS NULL
+        AND id IS DISTINCT FROM ${moved}
+    ),
+    alvo AS (
+      SELECT COALESCE(
+        (SELECT r + 1 FROM base WHERE id = ${after}),
+        (SELECT r FROM base WHERE id = ${before}),
+        ${index}::int,
+        (SELECT count(*) FROM base)
+      ) AS i
+    ),
+    chaves AS (
+      SELECT id, r * 2 AS k FROM base
+      UNION ALL
+      SELECT l.id, (SELECT i FROM alvo) * 2 - 1
+      FROM leads l
+      WHERE l.id = ${moved} AND l."tenantId" = ${tenantId} AND l."stageId" = ${stageId}
+        AND l."wonAt" IS NULL AND l."lostAt" IS NULL AND l."deletedAt" IS NULL
+    ),
+    ordem AS (SELECT id, (row_number() OVER (ORDER BY k) - 1)::int AS pos FROM chaves)
+    UPDATE leads l SET position = ordem.pos
+    FROM ordem
+    WHERE l.id = ordem.id AND l."tenantId" = ${tenantId} AND l.position IS DISTINCT FROM ordem.pos`;
 }
 
 /** Renumera uma coluna inteira de uma vez (depois de mover muitos leads sem renumerar). */
 export async function renumberStage(db: TenantPrismaClient, tenantId: string, stageId: string) {
-  await db.$transaction(async (tx) => {
-    const coluna = await tx.lead.findMany({
-      where: { tenantId, stageId, ...OPEN_LEAD },
-      orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
-      select: { id: true },
-    });
-    await renumberColumn(tx, tenantId, stageId, coluna.map((l) => l.id));
-  });
+  await db.$transaction(async (tx) => renumberColumn(tx, tenantId, stageId));
 }
 
 export async function moveLead(
@@ -127,6 +164,9 @@ export async function moveLead(
   input: {
     stageId: string;
     index?: number;
+    /** Vizinhos na coluna como a pessoa vê (o quadro filtrado); valem mais que o índice. */
+    beforeLeadId?: string | null;
+    afterLeadId?: string | null;
     lostReasonId?: string | null;
     origin?: Record<string, unknown>;
     /** `false`: não agenda as automações da etapa (ações em massa, se a pessoa não pediu). */
@@ -144,7 +184,7 @@ export async function moveLead(
     if (!lead) return { ok: false as const, message: 'Lead não encontrado.' };
 
     if (input.lostReasonId) {
-      const motivo = await tx.lostReason.findFirst({ where: { id: input.lostReasonId, tenantId } });
+      const motivo = await tx.lostReason.findFirst({ where: { id: input.lostReasonId, tenantId, active: true } });
       if (!motivo) return { ok: false as const, message: 'Motivo de perda não encontrado.' };
     }
 
@@ -167,17 +207,18 @@ export async function moveLead(
     // Fechou e Perdeu não são colunas: não há ordem a manter lá.
     const target = stages.find((s) => s.id === plan.data.stageId)!;
     if (!isClosedStage(target) && input.renumber !== false) {
-      const coluna = await tx.lead.findMany({
-        where: { tenantId, stageId: target.id, ...OPEN_LEAD },
-        orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
-        select: { id: true },
-      });
-      const ordem = reorderColumn(
-        coluna.map((l) => l.id),
-        lead.id,
-        input.index ?? (mudouEtapa ? 0 : coluna.findIndex((l) => l.id === lead.id)),
+      const temLugar = input.index !== undefined || input.beforeLeadId || input.afterLeadId;
+      // Sem lugar pedido: entrou na coluna vai para o topo; ficou, mantém onde estava.
+      await renumberColumn(
+        tx,
+        tenantId,
+        target.id,
+        temLugar
+          ? { leadId: lead.id, index: input.index, beforeLeadId: input.beforeLeadId, afterLeadId: input.afterLeadId }
+          : mudouEtapa
+            ? { leadId: lead.id, index: 0 }
+            : undefined,
       );
-      await renumberColumn(tx, tenantId, target.id, ordem);
     }
 
     if (mudouEtapa) {
@@ -298,7 +339,6 @@ export async function createLead(
     });
     return { ok: true as const, leadId: lead.id };
   });
-  // A tag do canal de entrada (fora da transação: se falhar, o lead fica).
   return r;
 }
 
@@ -341,7 +381,6 @@ export async function updateLead(
     }
     return { ok: true as const };
   });
-  // Mudou a origem à mão: a tag do canal acompanha.
   return r;
 }
 

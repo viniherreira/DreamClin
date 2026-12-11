@@ -8,7 +8,17 @@ import {
 } from '@dnd-kit/core';
 import { Check, Trash2, X } from 'lucide-react';
 import type { BoardLead, BoardStage, LostReasonOption } from '@/crm/types';
-import { appendColumn, columnTotals, mergeRefresh, nextSkip, shiftTotals, type ColumnTotals } from '@/crm/board-columns';
+import {
+  appendColumn,
+  columnTotals,
+  dropAnchors,
+  mergeRefresh,
+  nextSkip,
+  restoreCard,
+  shiftTotals,
+  unshiftTotals,
+  type ColumnTotals,
+} from '@/crm/board-columns';
 import { deleteLeadAction, loadColumnAction, moveLeadAction } from '../actions';
 import { BoardNavigator } from './board-navigator';
 import { Column } from './column';
@@ -127,8 +137,10 @@ export function Board({
 
   function enviar(lead: BoardLead, stageId: string, index: number | undefined, lostReasonId?: string) {
     const antes = leads;
-    const ajustesAntes = ajustes;
     const sai = stageId === closedStages.won || stageId === closedStages.lost;
+    // O lugar vai pelos vizinhos que a pessoa vê: com filtro, o índice da tela
+    // não é o da coluna inteira no servidor.
+    const ancoras = index === undefined || sai ? {} : dropAnchors(leads.filter((l) => l.stageId === stageId && l.id !== lead.id), index);
     setAjustes((a) => shiftTotals(a, lead.stageId, sai ? null : stageId, lead.valueCents ?? 0));
     setLeads((ls) => {
       const sem = ls.filter((l) => l.id !== lead.id);
@@ -141,10 +153,11 @@ export function Board({
       return [...sem.slice(0, i), novo, ...sem.slice(i)];
     });
     start(async () => {
-      const r = await moveLeadAction({ leadId: lead.id, stageId, index, lostReasonId });
+      const r = await moveLeadAction({ leadId: lead.id, stageId, index, lostReasonId, ...ancoras });
       if (!r.ok) {
-        setLeads(antes);
-        setAjustes(ajustesAntes);
+        // Só este card volta; o que mudou nos outros enquanto isso fica.
+        setLeads((ls) => restoreCard(ls, antes, lead));
+        setAjustes((a) => unshiftTotals(a, lead.stageId, sai ? null : stageId, lead.valueCents ?? 0));
         anunciar(`Não foi possível mover ${lead.name}. ${r.message}`);
         return;
       }

@@ -187,11 +187,15 @@ export function countLeads(ctx: CrmContext, f: BoardFilters, situacao: Prisma.Le
 
 export { leadInclude };
 
-/** Quantos leads (não excluídos) cada tag tem, para o painel de filtros. */
+/**
+ * Quantos negócios abertos cada tag tem, para o painel de filtros. Quem vê só
+ * os seus conta só os que enxerga.
+ */
 export async function tagCounts(ctx: CrmContext): Promise<Map<string, number>> {
+  const escopo = leadScope(ctx);
   const rows = await ctx.db.leadTagOnLead.groupBy({
     by: ['tagId'],
-    where: { tenantId: ctx.tenantId, lead: { deletedAt: null } },
+    where: { tenantId: ctx.tenantId, lead: { ...OPEN_LEAD, ...(escopo ? { AND: [escopo] } : {}) } },
     _count: { _all: true },
   });
   return new Map(rows.map((r) => [r.tagId, r._count._all]));

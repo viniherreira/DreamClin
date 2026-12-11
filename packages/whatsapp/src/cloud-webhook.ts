@@ -18,6 +18,8 @@ export interface CloudContent {
   buttonId?: string;
   /** A pessoa chegou por um anúncio de clique para o WhatsApp (só na 1ª mensagem). */
   ad?: CloudAd;
+  /** Id da mensagem nossa que a pessoa respondeu (o "responder" do WhatsApp, ou o botão). */
+  contextId?: string;
 }
 
 /** O anúncio de onde veio a conversa (`referral` da Meta). */
@@ -66,6 +68,8 @@ export type CloudEvent =
       status: 'SENT' | 'DELIVERED' | 'READ' | 'FAILED';
       recipient: string;
       error: string | null;
+      /** Código da Meta quando falhou (131050 = parou de receber marketing). */
+      errorCode?: number;
     }
   | {
       /** A Meta aprovou, recusou ou pausou um modelo. Vem pela conta (WABA), sem número. */
@@ -114,8 +118,10 @@ export function cloudAd(r: Any): CloudAd | undefined {
 /** O conteúdo de uma mensagem da Meta. Null = não é conversa (reação, sistema…). */
 export function cloudContent(m: Any): CloudContent | null {
   const c = baseContent(m);
-  const ad = c ? cloudAd(m?.referral) : undefined;
-  return c && ad ? { ...c, ad } : c;
+  if (!c) return null;
+  const ad = cloudAd(m?.referral);
+  const contextId = clean(m?.context?.id) ?? undefined;
+  return { ...c, ...(ad ? { ad } : {}), ...(contextId ? { contextId } : {}) };
 }
 
 function baseContent(m: Any): CloudContent | null {
@@ -205,6 +211,7 @@ export function parseCloudWebhook(body: unknown): CloudEvent[] {
             status,
             recipient: String(s.recipient_id ?? ''),
             error: describeDeliveryError(s.errors?.[0]),
+            ...(typeof s.errors?.[0]?.code === 'number' ? { errorCode: s.errors[0].code } : {}),
           });
         }
       }
