@@ -2,6 +2,7 @@ import 'server-only';
 
 import { cache } from 'react';
 import { prisma } from '@clinicaiq/db';
+import { tenantSubscriptionRow } from '@/lib/subscription-row';
 
 /**
  * A bandeira do financeiro completo.
@@ -13,9 +14,7 @@ import { prisma } from '@clinicaiq/db';
  * Clínica só com CRM (sem a Agenda) não tem financeiro.
  */
 export const financeEnabled = cache(async (tenantId: string): Promise<boolean> => {
-  const sub = await prisma.subscription
-    .findUnique({ where: { tenantId }, select: { complimentary: true, clinicEnabled: true } })
-    .catch(() => null);
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   if (!sub) return false;
   if (sub.clinicEnabled === false && !sub.complimentary) return false;
   return sub.complimentary || process.env.FINANCEIRO_COMPLETO === 'todos';

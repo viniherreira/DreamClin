@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { auth } from '@clerk/nextjs/server';
 import { prisma } from '@clinicaiq/db';
 import { NO_SUBSCRIPTION, resolveAccess, type Access } from './subscription';
+import { tenantSubscriptionRow } from './subscription-row';
 import {
   can,
   capabilityDeniedMessage,
@@ -17,18 +18,7 @@ import { recordAllowed } from './privacy-settings';
  * it in the layout and again in an action pays for one query.
  */
 export const getTenantAccess = cache(async (tenantId: string): Promise<Access> => {
-  const subscription = await prisma.subscription.findUnique({
-    where: { tenantId },
-    select: {
-      status: true,
-      trialEndsAt: true,
-      currentPeriodEnd: true,
-      graceEndsAt: true,
-      cancelledAt: true,
-      complimentary: true,
-      asaasSubscriptionId: true,
-    },
-  });
+  const subscription = await tenantSubscriptionRow(tenantId);
   return subscription
     ? resolveAccess({ ...subscription, billingLinked: Boolean(subscription.asaasSubscriptionId) }, new Date())
     : NO_SUBSCRIPTION;
@@ -55,9 +45,7 @@ export interface TenantModules {
  * clínica pode estar em dia sem ter o CRM, ou ter o CRM e estar suspensa.
  */
 export const getTenantModules = cache(async (tenantId: string): Promise<TenantModules> => {
-  const subscription = await prisma.subscription
-    .findUnique({ where: { tenantId }, select: { clinicEnabled: true, crmEnabled: true, complimentary: true } })
-    .catch(() => null);
+  const subscription = await tenantSubscriptionRow(tenantId).catch(() => null);
   // Falha fechada para o CRM: sem resposta do banco, ele some. A agenda fica —
   // é ela que a clínica abre de manhã com paciente na porta.
   // Cortesia inclui tudo: ligado sempre, sem precisar ativar.

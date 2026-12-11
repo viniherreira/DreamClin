@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { cache } from 'react';
-import { prisma } from '@clinicaiq/db';
+import { tenantSubscriptionRow } from './subscription-row';
 
 /**
  * Bandeira do paciente e da agenda novos (spec 2026-11-18).
@@ -13,9 +13,7 @@ import { prisma } from '@clinicaiq/db';
  */
 export const pacienteAgendaEnabled = cache(async (tenantId: string): Promise<boolean> => {
   if (process.env.PACIENTE_AGENDA === 'todos') return true;
-  const sub = await prisma.subscription
-    .findUnique({ where: { tenantId }, select: { complimentary: true } })
-    .catch(() => null);
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
 
@@ -26,9 +24,7 @@ export const pacienteAgendaEnabled = cache(async (tenantId: string): Promise<boo
  */
 export const whatsappUsageEnabled = cache(async (tenantId: string): Promise<boolean> => {
   if (process.env.WHATSAPP_USO === 'todos') return true;
-  const sub = await prisma.subscription
-    .findUnique({ where: { tenantId }, select: { complimentary: true } })
-    .catch(() => null);
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
 
@@ -39,9 +35,7 @@ export const whatsappUsageEnabled = cache(async (tenantId: string): Promise<bool
  */
 export const googleAdsEnabled = cache(async (tenantId: string): Promise<boolean> => {
   if (process.env.GOOGLE_ADS === 'todos') return true;
-  const sub = await prisma.subscription
-    .findUnique({ where: { tenantId }, select: { complimentary: true } })
-    .catch(() => null);
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
 
