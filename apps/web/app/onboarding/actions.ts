@@ -299,49 +299,64 @@ export async function completeOnboarding(
   const clerk = await clerkClient();
   const clerkUser = await clerk.users.getUser(userId);
 
-  const tenant = await prisma.tenant.create({
-    data: {
-      clerkOrgId: `user_${userId}`,
-      name,
-      slug,
-      document: document ?? null,
-      phone: phone ?? null,
-      // Clínica nova começa com a recepção sem prontuário clínico; o dono abre
-      // em Configurações › Privacidade se precisar (lib/privacy-settings.ts).
-      settings: { privacy: { ...NEW_CLINIC_PRIVACY } },
-    },
-  });
-
-  await prisma.user.create({
-    data: {
-      tenantId: tenant.id,
-      clerkUserId: userId,
-      name:
-        `${clerkUser.firstName ?? ''} ${clerkUser.lastName ?? ''}`.trim() ||
-        'Proprietário',
-      email: clerkUser.emailAddresses[0]?.emailAddress ?? '',
-      role: 'OWNER',
-      // Com o CRM no plano, quem abriu a clínica já entra nele.
-      crmSeat: modulos.crmEnabled,
-    },
-  });
-
-  // Começa no teste grátis do plano escolhido: TRIAL_DAYS, sem cartão. Sem
-  // assinar até o fim, fica só leitura (os dados ficam) — tudo lido das datas
-  // por resolveAccess, mesmo que nenhuma rotina rode.
+  // Tudo junto: se uma parte falhar, nada fica pela metade. Uma tentativa
+  // anterior que caiu no meio (de antes desta versão) deixou a clínica sem a
+  // pessoa: ela é reaproveitada, senão o `clerkOrgId` único travaria toda nova
+  // tentativa com "erro inesperado".
+  const clerkOrgId = `user_${userId}`;
   const trialEndsAt = trialEndFrom(new Date());
-  await prisma.subscription.create({
-    data: {
-      tenantId: tenant.id,
-      tier,
-      // O prazo visto na vitrine, se veio de lá; a clínica confirma (ou troca)
-      // na hora de assinar. Ninguém é cobrado por isto.
-      termMonths: parseTerm(formData.get('term')) ?? MIN_TERM,
-      status: 'TRIALING',
-      trialEndsAt,
-      currentPeriodEnd: trialEndsAt,
-      ...modulos,
-    },
+  const tenant = await prisma.$transaction(async (tx) => {
+    const sobra = await tx.tenant.findUnique({ where: { clerkOrgId }, select: { id: true } });
+    const t =
+      sobra ??
+      (await tx.tenant.create({
+        data: {
+          clerkOrgId,
+          name,
+          slug,
+          document: document ?? null,
+          phone: phone ?? null,
+          // Clínica nova começa com a recepção sem prontuário clínico; o dono abre
+          // em Configurações › Privacidade se precisar (lib/privacy-settings.ts).
+          settings: { privacy: { ...NEW_CLINIC_PRIVACY } },
+        },
+        select: { id: true },
+      }));
+
+    const pessoa = await tx.user.findUnique({ where: { clerkUserId: userId }, select: { id: true } });
+    if (!pessoa) {
+      await tx.user.create({
+        data: {
+          tenantId: t.id,
+          clerkUserId: userId,
+          name: `${clerkUser.firstName ?? ''} ${clerkUser.lastName ?? ''}`.trim() || 'Proprietário',
+          email: clerkUser.emailAddresses[0]?.emailAddress ?? '',
+          role: 'OWNER',
+          // Com o CRM no plano, quem abriu a clínica já entra nele.
+          crmSeat: modulos.crmEnabled,
+        },
+      });
+    }
+
+    // Começa no teste grátis do plano escolhido: TRIAL_DAYS, sem cartão. Sem
+    // assinar até o fim, fica só leitura (os dados ficam) — tudo lido das datas
+    // por resolveAccess, mesmo que nenhuma rotina rode.
+    await tx.subscription.upsert({
+      where: { tenantId: t.id },
+      update: {},
+      create: {
+        tenantId: t.id,
+        tier,
+        // O prazo visto na vitrine, se veio de lá; a clínica confirma (ou troca)
+        // na hora de assinar. Ninguém é cobrado por isto.
+        termMonths: parseTerm(formData.get('term')) ?? MIN_TERM,
+        status: 'TRIALING',
+        trialEndsAt,
+        currentPeriodEnd: trialEndsAt,
+        ...modulos,
+      },
+    });
+    return t;
   });
 
   await clerk.users.updateUserMetadata(userId, {
