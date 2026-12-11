@@ -762,19 +762,29 @@ export async function deleteAppointment(id: string) {
   });
   if (!appt) return { success: false as const, error: 'not-found' };
 
-  // Financeiro completo: com pagamento não exclui; sem pagamento, as contas em aberto são canceladas.
-  const fin = await agendaFinance(tenantId);
-  const recusa = fin ? await fin.deleting(id) : null;
-  if (recusa) return { success: false as const, error: 'has-payment' as const, message: recusa };
-
   const antesExcluir = await appointmentSnapshot(tenantId, id);
-  await prisma.$transaction([
-    prisma.whatsAppMessage.updateMany({
-      where: { appointmentId: id, tenantId },
-      data: { appointmentId: null },
-    }),
-    prisma.appointment.delete({ where: { id, tenantId } }),
-  ]);
+
+  // Financeiro completo: com pagamento não exclui; sem pagamento, as contas em aberto são canceladas.
+  // Tudo numa transação só: cancelar as contas e excluir valem juntos ou nada vale.
+  const fin = await agendaFinance(tenantId);
+  if (fin) {
+    const recusa = await fin.ctx.db.$transaction(async (tx) => {
+      const r = await fin.deleting(tx, id);
+      if (r) return r;
+      await tx.whatsAppMessage.updateMany({ where: { appointmentId: id, tenantId }, data: { appointmentId: null } });
+      await tx.appointment.delete({ where: { id, tenantId } });
+      return null;
+    });
+    if (recusa) return { success: false as const, error: 'has-payment' as const, message: recusa };
+  } else {
+    await prisma.$transaction([
+      prisma.whatsAppMessage.updateMany({
+        where: { appointmentId: id, tenantId },
+        data: { appointmentId: null },
+      }),
+      prisma.appointment.delete({ where: { id, tenantId } }),
+    ]);
+  }
 
   // O agendamento some; a foto de antes fica no registro, com quem excluiu.
   await auditAppointmentDeleted(tenantId, userId, id, antesExcluir);

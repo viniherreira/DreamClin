@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { TenantPrismaClient } from '@clinicaiq/db';
+import { Prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { itemTotal, startBlocked, type Billing } from '@/lib/financeiro/billing';
 import { competenceOf, dateToDay, isDay, type Day } from '@/lib/financeiro/dates';
 import { SYSTEM_CATEGORY } from '@/lib/financeiro/defaults';
@@ -268,6 +268,8 @@ export async function onAttendedTx(tx: Tx, env: ApptEnv, appointmentId: string):
 
 /** Excluir o agendamento: com pagamento não pode; sem pagamento, as contas em aberto somem junto. */
 export async function onDeletingTx(tx: Tx, env: ApptEnv, appointmentId: string): Promise<string | null> {
+  // Trava as contas do agendamento: um recebimento ao mesmo tempo espera aqui e não escapa da conferência.
+  await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "financial_titles" WHERE "tenantId" = ${env.tenantId} AND "appointmentId" = ${appointmentId} FOR UPDATE`);
   const titulos = await tx.financialTitle.findMany({ where: { tenantId: env.tenantId, appointmentId }, select: { id: true, status: true, paidAmount: true } });
   if (titulos.some((t) => toCents(t.paidAmount) > 0 || t.status === 'RENEGOTIATED')) return 'Este agendamento tem pagamento lançado. Estorne o pagamento antes de excluir.';
   const abertos = titulos.filter((t) => t.status === 'OPEN').map((t) => t.id);

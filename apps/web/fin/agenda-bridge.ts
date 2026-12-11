@@ -48,8 +48,8 @@ export interface AgendaFinance {
   startBlock: (appointmentId: string) => Promise<string | null>;
   /** Atendimento concluído: fatura sozinho se a clínica ligou; devolve o que ficou em aberto. */
   attended: (appointmentId: string) => Promise<number>;
-  /** Pode excluir? Devolve a mensagem da recusa, ou nulo (e cancela as contas em aberto). */
-  deleting: (appointmentId: string) => Promise<string | null>;
+  /** Pode excluir? Devolve a mensagem da recusa, ou nulo (e cancela as contas em aberto). Roda na transação da exclusão. */
+  deleting: (tx: Tx, appointmentId: string) => Promise<string | null>;
   /** A situação de cada agendamento, para o cifrão da agenda. */
   /**
    * A situação de cada agendamento, para o cifrão da agenda. Agendamento de
@@ -112,7 +112,7 @@ export async function agendaFinance(tenantId: string): Promise<AgendaFinance | n
       const r = await ctx.db.$transaction((tx) => onAttendedTx(tx, env, appointmentId));
       return r.openCents;
     },
-    deleting: (appointmentId) => ctx.db.$transaction((tx) => onDeletingTx(tx, env, appointmentId)),
+    deleting: (tx, appointmentId) => onDeletingTx(tx, env, appointmentId),
     statuses(rows, priceOf) {
       const out: Record<string, BillingStatus> = {};
       for (const a of rows) {
