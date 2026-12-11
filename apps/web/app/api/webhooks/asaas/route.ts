@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@clinicaiq/db';
-import { chargeStatusFromEvent } from '@/lib/asaas-events';
+import { chargeStatusFromEvent, isRefundOrChargeback, nextChargeStatus } from '@/lib/asaas-events';
 import { getPayment, type AsaasPayment } from '@/lib/asaas';
 import { secretMatches } from '@/lib/bearer';
-import { addMonths, termOf } from '@/lib/terms';
 import { applyPaidDifference } from '@/lib/plan-change';
+import { applyPaidPeriod, periodChange } from '@/lib/period-charge';
 
 /**
  * Asaas payment webhook.
@@ -62,13 +62,22 @@ export async function POST(req: Request) {
 
   const charge = await prisma.charge.findUnique({
     where: { asaasChargeId: payment.id },
-    select: { id: true, tenantId: true, subscriptionId: true, amountCents: true, kind: true },
+    select: { id: true, tenantId: true, subscriptionId: true, amountCents: true, kind: true, status: true },
   });
 
-  const status = chargeStatusFromEvent(undefined, payment);
+  const status = nextChargeStatus(charge?.status, chargeStatusFromEvent(undefined, payment));
   const paidAt = payment.paymentDate ? new Date(payment.paymentDate) : status === 'PAID' ? new Date() : null;
-  // Pago a menos do que a cobrança vale não devolve o acesso.
-  const valorConfere = !charge || Math.round((payment.value ?? 0) * 100) >= charge.amountCents;
+  const temValor = typeof payment.value === 'number';
+  const valorCents = Math.round((payment.value ?? 0) * 100);
+  const diferenca = charge?.kind === 'DIFFERENCE';
+
+  if (isRefundOrChargeback(payment.status)) {
+    // Só registra: o acesso segue a política de sempre.
+    console.warn('[asaas webhook] estorno ou contestação', payment.id, payment.status);
+  }
+
+  let chargeId = charge?.id ?? null;
+  let subscriptionId = charge?.subscriptionId ?? null;
 
   if (charge) {
     await prisma.charge.update({
@@ -78,6 +87,10 @@ export async function POST(req: Request) {
         paidAt,
         invoiceUrl: payment.invoiceUrl ?? undefined,
         bankSlipUrl: payment.bankSlipUrl ?? undefined,
+        // A fatura do período vale o que o Asaas diz agora: trocar de plano
+        // reajusta a fatura aberta lá (updatePendingPayments). A diferença
+        // guarda o valor cobrado, para conferir o pago contra ele.
+        ...(!diferenca && temValor ? { amountCents: valorCents } : {}),
       },
     });
   } else if (payment.subscription) {
@@ -85,38 +98,44 @@ export async function POST(req: Request) {
     // invoice on its own schedule. Record it against the subscription we know.
     const sub = await prisma.subscription.findFirst({
       where: { asaasSubscriptionId: payment.subscription },
-      select: { id: true, tenantId: true },
+      select: { id: true, tenantId: true, termMonths: true },
     });
     if (sub) {
-      await prisma.charge.create({
+      const criada = await prisma.charge.create({
         data: {
           tenantId: sub.tenantId,
           subscriptionId: sub.id,
           asaasChargeId: payment.id,
-          amountCents: Math.round((payment.value ?? 0) * 100),
+          amountCents: valorCents,
           status,
           dueDate: payment.dueDate ? new Date(payment.dueDate) : new Date(),
           paidAt,
           invoiceUrl: payment.invoiceUrl ?? null,
           bankSlipUrl: payment.bankSlipUrl ?? null,
+          change: periodChange(sub.termMonths),
         },
       });
+      chargeId = criada.id;
+      subscriptionId = sub.id;
     }
   }
 
   // Cobrança avulsa da diferença (subir de plano, mais gente no CRM): paga,
   // libera a mudança. Não mexe no período nem no status da assinatura: atrasar
   // a diferença não deixa a clínica inadimplente, só não libera o que foi pedido.
-  if (charge?.kind === 'DIFFERENCE') {
-    if (status === 'PAID' && !valorConfere) {
+  if (charge && diferenca) {
+    // Pago a menos do que a diferença vale não libera a mudança.
+    if (status === 'PAID' && valorCents < charge.amountCents) {
       console.error('[asaas webhook] diferença paga abaixo do valor; mudança não liberada', payment.id, payment.value);
     } else if (status === 'PAID') {
       try {
         await applyPaidDifference(charge.id);
       } catch (e) {
-        // 500: o Asaas avisa de novo e a mudança é aplicada na próxima.
+        // 200 mesmo assim: um erro que se repete deixaria o Asaas tentando para
+        // sempre (e travando a fila). A cobrança fica paga e não aplicada, e a
+        // tela de Plano e a rotina diária tentam de novo.
         console.error('[asaas webhook] diferença paga, mudança não aplicada', charge.id, e instanceof Error ? e.message : e);
-        return NextResponse.json({ error: 'mudanca-nao-aplicada' }, { status: 500 });
+        return NextResponse.json({ ok: true, pendente: true });
       }
     }
     return NextResponse.json({ ok: true });
@@ -124,39 +143,25 @@ export async function POST(req: Request) {
 
   // Move the subscription itself. Paying is the only thing that should ever
   // restore access, and it must restore it immediately.
-  const subscriptionId = charge?.subscriptionId;
   const subscription = subscriptionId
     ? await prisma.subscription.findUnique({ where: { id: subscriptionId } })
-    : payment.subscription
-      ? await prisma.subscription.findFirst({ where: { asaasSubscriptionId: payment.subscription } })
-      : null;
+    : null;
 
   // Cortesia não tem status a mover: não vence, não atrasa, e um aviso tardio
   // de uma cobrança antiga não pode marcar como inadimplente quem não deve nada.
   if (subscription && !subscription.complimentary) {
-    if (status === 'PAID' && !valorConfere) {
-      console.error('[asaas webhook] pago abaixo do valor da cobrança; plano não liberado', payment.id, payment.value);
-    } else if (status === 'PAID') {
-      // O período pago é o prazo do plano (3, 6 ou 12 meses), contado do
-      // vencimento e não de hoje: pagar três dias depois não pode empurrar
-      // todas as próximas cobranças três dias para a frente.
-      const base = payment.dueDate ? new Date(payment.dueDate) : new Date();
-      const meses = termOf(subscription.termMonths).months;
-      const nextEnd = addMonths(base, meses);
-
-      await prisma.subscription.update({
-        where: { id: subscription.id },
-        data: {
-          status: 'ACTIVE',
-          currentPeriodStart: base,
-          currentPeriodEnd: nextEnd,
-          graceEndsAt: null,
-          trialEndsAt: null,
-          // O valor por mês que este período deixou pago: é contra ele que se
-          // mede a diferença de uma mudança no meio do período.
-          paidMonthlyCents: Math.round(Math.round((payment.value ?? 0) * 100) / meses),
-        },
-      });
+    if (status === 'PAID' && chargeId) {
+      try {
+        // Uma vez por fatura: CONFIRMED e depois RECEIVED não refazem o período.
+        await applyPaidPeriod(chargeId, {
+          valueCents: valorCents,
+          dueDate: payment.dueDate ? new Date(payment.dueDate) : new Date(),
+        });
+      } catch (e) {
+        // Erro de banco: o Asaas avisa de novo e o período é aplicado na próxima.
+        console.error('[asaas webhook] pagamento do período não aplicado', chargeId, e instanceof Error ? e.message : e);
+        return NextResponse.json({ error: 'periodo-nao-aplicado' }, { status: 500 });
+      }
     } else if (status === 'OVERDUE') {
       await prisma.subscription.update({
         where: { id: subscription.id },
