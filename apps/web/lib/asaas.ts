@@ -6,6 +6,7 @@
  */
 import 'server-only';
 import type { AsaasCycle } from './terms';
+import { billingDay } from './tz';
 
 const SANDBOX = 'https://api-sandbox.asaas.com/v3';
 const PRODUCTION = 'https://api.asaas.com/v3';
@@ -176,7 +177,8 @@ export async function createSubscription(input: {
       customer: input.customerId,
       billingType: input.billingType,
       value: input.priceCents / 100,
-      nextDueDate: due.toISOString().slice(0, 10),
+      // O dia da clínica, não o dia UTC.
+      nextDueDate: billingDay(due),
       cycle: input.cycle,
       description: input.description ?? `DreamClin: plano ${input.planName}`,
       externalReference: input.tenantId,
@@ -244,7 +246,7 @@ export async function createPayment(input: {
       customer: input.customerId,
       billingType: 'UNDEFINED',
       value: input.valueCents / 100,
-      dueDate: input.dueDate.toISOString().slice(0, 10),
+      dueDate: billingDay(input.dueDate),
       description: input.description,
       externalReference: input.tenantId,
     }),
