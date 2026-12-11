@@ -123,6 +123,7 @@ export default async function GoogleAdsPage({ searchParams }: { searchParams: Pr
       accountId={data.accountId}
       range={data.range}
       fetchedAt={data.fetchedAt}
+      failedAccounts={data.failedAccounts}
       tabs={frame.tabs}
       source={GOOGLE_SOURCE}
       refresh={refreshGoogleAdsAction}

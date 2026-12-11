@@ -11,7 +11,7 @@ import {
   listAdAccountsAction,
 } from '@/app/(crm)/crm/whatsapp/ads-actions';
 import { loadMetaSdk } from './whatsapp-official-connect';
-import { MAX_AD_ACCOUNTS, mixedCurrencies, namesList } from '@/crm/ads-rules';
+import { isNonBrl, MAX_AD_ACCOUNTS, mixedCurrencies, namesList, NON_BRL_MESSAGE } from '@/crm/ads-rules';
 
 /**
  * Conectar o Gerenciador de Anúncios da Meta: um botão que abre a janela da
@@ -96,6 +96,10 @@ export function AdsConnect({
             setEscolhidas([]);
           }
           router.refresh();
+        }).catch(() => {
+          // Rede caiu no meio: o botão não fica preso em "Conectando…".
+          setEstado('parado');
+          setErro('Não foi possível concluir a conexão. Confira a internet e tente de novo.');
         });
       },
       login.flow === 'code'
@@ -145,6 +149,8 @@ export function AdsConnect({
   const precisaEscolher = connection.state === 'choosing' && !lista;
   const marcadas = (lista ?? []).filter((c) => escolhidas.includes(c.id));
   const moedasMisturadas = mixedCurrencies(marcadas);
+  // O CRM guarda valores em real: conta em outra moeda daria um retorno errado.
+  const foraDoReal = marcadas.some(isNonBrl);
   const ligadas = connection.accounts;
 
   return (
@@ -252,13 +258,19 @@ export function AdsConnect({
               ))}
             </div>
           )}
-          {moedasMisturadas && (
+          {foraDoReal ? (
             <p role="alert" className="mt-2 text-sm text-destructive">
-              As contas marcadas usam moedas diferentes. Marque contas na mesma moeda, porque os números são somados.
+              {NON_BRL_MESSAGE}
             </p>
+          ) : (
+            moedasMisturadas && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                As contas marcadas usam moedas diferentes. Marque contas na mesma moeda, porque os números são somados.
+              </p>
+            )
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={ocupado || marcadas.length === 0 || moedasMisturadas} onClick={escolher} className="btn-primary btn-md">
+            <button type="button" disabled={ocupado || marcadas.length === 0 || moedasMisturadas || foraDoReal} onClick={escolher} className="btn-primary btn-md">
               {pending ? 'Salvando…' : marcadas.length > 1 ? `Acompanhar ${marcadas.length} contas` : 'Acompanhar esta conta'}
             </button>
             {connection.state === 'connected' && (

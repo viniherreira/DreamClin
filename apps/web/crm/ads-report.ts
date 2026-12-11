@@ -10,6 +10,9 @@ import {
   buildAudience,
   buildPlatforms,
   crmOfAccount,
+  isNonBrl,
+  NON_BRL_MESSAGE,
+  splitAccountResults,
   type AdInfo,
   type AdsReport,
   type BreakdownRow,
@@ -206,7 +209,13 @@ export type AdsPageData =
       breakdowns: AdsBreakdowns;
       range: DayRange;
       fetchedAt: string;
+      /** As contas que não responderam agora (os números são só das outras). */
+      failedAccounts: string[];
     };
+
+/** O nome de cada conta que falhou, para o aviso da tela. */
+export const failedNames = (accounts: readonly { id: string; name: string | null }[], ids: readonly string[]) =>
+  ids.map((id) => accounts.find((a) => a.id === id)?.name ?? `conta ${id}`);
 
 export async function loadAdsPage(
   tenantId: string,
@@ -224,25 +233,47 @@ export async function loadAdsPage(
   const filtroConta = opts.accountId && ligadas.includes(opts.accountId) ? opts.accountId : null;
   const contas = filtroConta ? [filtroConta] : ligadas;
   const { current, previous } = reportRange(period, opts.now);
+  // O CRM guarda valores em real: conta antiga ligada em outra moeda precisa ser trocada.
+  if (connection.accounts.some(isNonBrl)) return { state: 'error', connection, kind: 'permission', message: NON_BRL_MESSAGE };
 
   try {
     // Os recortes são um extra: se a Meta negar um deles, a tela segue sem aquele gráfico.
-    const recorte = (conta: string, kind: BreakdownKind) =>
-      meta.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId }).catch((e) => {
+    const recorte = (conta: string, kind: BreakdownKind, campanha: string | null) =>
+      meta.breakdown(tenantId, conta, { since: current.since, until: current.until, kind, campaignId: campanha }).catch((e) => {
         if (e instanceof MetaAdsError && e.kind === 'auth') throw e;
         return [] as BreakdownRow[];
       });
+    const recortes = (conta: string, campanha: string | null) =>
+      Promise.all([recorte(conta, 'platform', campanha), recorte(conta, 'audience', campanha), recorte(conta, 'hour', campanha)]).then(([lugar, publico, hora]) => ({
+        lugar,
+        publico,
+        hora,
+      }));
+    // Os recortes saem junto com os números, já com a campanha pedida. Se ela não existir
+    // no período, o relatório ignora o filtro e os recortes são buscados de novo sem ele.
+    const recortesCedo = new Map(
+      contas.map((conta) => {
+        const p = recortes(conta, campaignId);
+        p.catch(() => undefined); // o erro é tratado lá embaixo; aqui só não fica solto
+        return [conta, p] as const;
+      }),
+    );
     const daConta = (conta: string) =>
       Promise.all([
         meta.insights(tenantId, conta, { since: previous.since, until: current.until, level: 'campaign', daily: true }),
         meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'campaign', daily: false }),
         meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'account', daily: false }),
         meta.insights(tenantId, conta, { since: current.since, until: current.until, level: 'ad', daily: false }),
-        recorte(conta, 'platform'),
-        recorte(conta, 'audience'),
-        recorte(conta, 'hour'),
-      ]).then(([campanhaDia, campanha, total, anuncio, lugar, publico, hora]) => ({ conta, campanhaDia, campanha, total, anuncio, lugar, publico, hora }));
-    const [porConta, crmTodos, crmTodosAntes] = await Promise.all([Promise.all(contas.map(daConta)), adLeadEvents(tenantId, current), adLeadEvents(tenantId, previous)]);
+      ]).then(([campanhaDia, campanha, total, anuncio]) => ({ conta, campanhaDia, campanha, total, anuncio }));
+    const [tentativas, crmTodos, crmTodosAntes] = await Promise.all([
+      Promise.allSettled(contas.map(daConta)),
+      adLeadEvents(tenantId, current),
+      adLeadEvents(tenantId, previous),
+    ]);
+    // Uma conta com problema não derruba as outras; todas com problema, vale o erro.
+    const { ok: porConta, failed, error } = splitAccountResults(contas, tentativas, (e) => e instanceof MetaAdsError && e.kind === 'auth');
+    if (error) throw error;
+    if (failed.length) console.error('[crm] contas de anúncios sem resposta', { tenantId, falharam: failed.length, de: contas.length });
 
     // De qual conta é cada campanha e cada anúncio (para o filtro por conta).
     const donoCampanha = new Map<string, string>();
@@ -281,6 +312,7 @@ export async function loadAdsPage(
 
     const report = buildAdsReport({
       days: daysOf(current),
+      previous: { since: previous.since, until: previous.until },
       campaignDaily: porConta.flatMap((c) => c.campanhaDia.rows),
       adTotals: porAnuncio,
       // O alcance de cada conta somado (quem viu anúncio de duas contas conta duas vezes).
@@ -292,12 +324,23 @@ export async function loadAdsPage(
       campaignId,
     });
     const at = Math.min(...porConta.flatMap((c) => [c.campanhaDia.at, c.campanha.at, c.total.at, c.anuncio.at]));
+    // A campanha do filtro já foi conferida no relatório: os recortes seguem o mesmo filtro.
+    const porRecorte = await Promise.all(porConta.map((c) => (report.campaignId === campaignId ? recortesCedo.get(c.conta)! : recortes(c.conta, report.campaignId))));
     const breakdowns: AdsBreakdowns = {
-      platforms: buildPlatforms(porConta.flatMap((c) => c.lugar)),
-      audience: buildAudience(porConta.flatMap((c) => c.publico)),
-      hours: buildAdHours(porConta.flatMap((c) => c.hora)),
+      platforms: buildPlatforms(porRecorte.flatMap((c) => c.lugar)),
+      audience: buildAudience(porRecorte.flatMap((c) => c.publico)),
+      hours: buildAdHours(porRecorte.flatMap((c) => c.hora)),
     };
-    return { state: 'ok', connection, accountId: filtroConta, report, breakdowns, range: current, fetchedAt: new Date(at).toISOString() };
+    return {
+      state: 'ok',
+      connection,
+      accountId: filtroConta,
+      report,
+      breakdowns,
+      range: current,
+      fetchedAt: new Date(at).toISOString(),
+      failedAccounts: failedNames(connection.accounts, failed),
+    };
   } catch (e) {
     if (e instanceof MetaAdsError) return { state: 'error', connection, kind: e.kind, message: e.message };
     console.error('[crm] tela de anúncios falhou', { tenantId, message: e instanceof Error ? e.name : 'erro desconhecido' });

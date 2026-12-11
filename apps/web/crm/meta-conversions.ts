@@ -43,6 +43,8 @@ async function datasetOf(wabaId: string, token: string): Promise<string> {
   const res = await fetch(`https://graph.facebook.com/${graphVersion()}/${wabaId}/dataset`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
+    // Meta lenta não segura o resto: a falha cai no registro, como as outras.
+    signal: AbortSignal.timeout(15_000),
   });
   const body = (await res.json().catch(() => ({}))) as { id?: string; error?: { code?: number; message?: string } };
   if (!res.ok || !body.id) throw new Error(explainMetaError(body.error?.code, body.error?.message));
@@ -88,6 +90,7 @@ async function send(tenantId: string, leadId: string, kind: ConversionKind) {
     method: 'POST',
     headers: { Authorization: `Bearer ${conta.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(15_000),
   });
   const body = (await res.json().catch(() => ({}))) as { events_received?: number; error?: { code?: number; message?: string } };
   if (!res.ok || !body.events_received) throw new Error(explainMetaError(body.error?.code, body.error?.message));

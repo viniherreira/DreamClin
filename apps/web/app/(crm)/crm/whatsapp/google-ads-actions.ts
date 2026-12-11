@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { guardCrmAction } from '@/crm/guard';
 import * as google from '@/crm/google-ads-account';
 import type { GoogleAdsAccountOption } from '@/crm/google-ads-api';
+import { rateLimit } from '@/lib/rate-limit';
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
 
@@ -38,6 +39,9 @@ export async function refreshGoogleAdsAction(): Promise<Result> {
   const g = await guardCrmAction('crm', { write: false });
   if (!g.ok) return g;
   if (g.ownOnly) return { ok: false, message: 'Os números dos anúncios são da clínica inteira. Peça a um gestor.' };
+  // Uma vez por minuto por clínica (contado no banco): cada clique busca tudo de novo no gerenciador.
+  const vez = await rateLimit(`gads-refresh:${g.tenantId}`, 1, 60_000);
+  if (!vez.ok) return { ok: false, message: `Os números acabaram de ser atualizados. Espere ${vez.retryAfter} segundos e tente de novo.` };
   revalidateTag(google.googleAdsTag(g.tenantId));
   revalidatePath('/crm/anuncios/google');
   return { ok: true };

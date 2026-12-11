@@ -24,6 +24,8 @@ import {
   accountsLabel,
   mixedCurrencies,
   crmOfAccount,
+  isNonBrl,
+  splitAccountResults,
   roasOf,
   roasStatus,
   type AdInfo,
@@ -31,7 +33,7 @@ import {
   type CrmEventRow,
   type InsightRow,
 } from './ads-rules';
-import { daysOf } from './report-period';
+import { daysOf, reportRange } from './report-period';
 
 describe('ler o que a Meta devolve', () => {
   it('a resposta real da conta: gasto em texto, conversas dentro de actions', () => {
@@ -109,6 +111,28 @@ describe('várias contas de anúncios', () => {
     expect(accountsLabel([{ name: 'A' }, { name: 'B' }, { name: null }])).toBe('3 contas de anúncios');
     expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'BRL' }])).toBe(false);
     expect(mixedCurrencies([{ currency: 'BRL' }, { currency: 'USD' }])).toBe(true);
+    // O CRM guarda valores em real: só conta em real (ou sem moeda guardada, conexão antiga).
+    expect(isNonBrl({ currency: 'BRL' })).toBe(false);
+    expect(isNonBrl({ currency: 'brl' })).toBe(false);
+    expect(isNonBrl({ currency: null })).toBe(false);
+    expect(isNonBrl({ currency: 'USD' })).toBe(true);
+  });
+
+  it('uma conta com problema não derruba as outras; todas com problema, vale o erro de conexão', () => {
+    const auth = new Error('auth');
+    const isAuth = (e: unknown) => e === auth;
+    const algumas = splitAccountResults(['A', 'B', 'C'], [
+      { status: 'fulfilled', value: 1 },
+      { status: 'rejected', reason: new Error('rede') },
+      { status: 'fulfilled', value: 3 },
+    ], isAuth);
+    expect(algumas).toEqual({ ok: [1, 3], failed: ['B'], error: null });
+    const todas = splitAccountResults(['A', 'B'], [
+      { status: 'rejected', reason: new Error('rede') },
+      { status: 'rejected', reason: auth },
+    ], isAuth);
+    expect(todas.ok).toEqual([]);
+    expect(todas.error).toBe(auth);
   });
 
   it('o filtro por conta: pela campanha, pelo anúncio ou pela campanha do anúncio', () => {
@@ -256,6 +280,24 @@ describe('o relatório (Meta + CRM)', () => {
     expect(r.empty).toBe(false);
   });
 
+  it('"Este mês": compara só com os mesmos dias do mês passado, não com o mês inteiro', () => {
+    const { current, previous } = reportRange('mes', new Date('2026-11-10T15:00:00Z'));
+    const r = buildAdsReport({
+      ...base,
+      days: daysOf(current),
+      previous: { since: previous.since, until: previous.until },
+      campaignDaily: [
+        meta('2026-10-05', 'c1', 10000, 10),
+        // Depois do dia 10 do mês passado: fica fora da comparação.
+        meta('2026-10-25', 'c1', 40000, 20),
+        meta('2026-11-02', 'c1', 30000, 30),
+      ],
+    });
+    expect(previous).toMatchObject({ since: '2026-10-01', until: '2026-10-10' });
+    expect(r.kpis.spend).toMatchObject({ value: 30000, previous: 10000 });
+    expect(r.kpis.costPerConversation.previous).toBe(1000);
+  });
+
   it('o funil: três etapas da Meta, três do CRM, cada uma sobre a anterior', () => {
     const f = buildAdsReport(base).funnel;
     expect(f.map((e) => [e.key, e.value, e.source])).toEqual([
@@ -269,6 +311,9 @@ describe('o relatório (Meta + CRM)', () => {
     expect(f[0].ofPrevious).toBeNull();
     expect(f[3].ofPrevious).toBeCloseTo(0.08);
     expect(f[5].ofPrevious).toBeCloseTo(0.75);
+    // Mais agendamentos que conversas (clicou antes do período): para em 100%.
+    const g = buildAdsReport({ ...base, crmCurrent: [crm('a1', 'scheduled', '2026-11-03', 150)] }).funnel;
+    expect(g.find((e) => e.key === 'scheduled')!.ofPrevious).toBe(1);
   });
 
   it('a tabela: campanha com os anúncios dentro, o anúncio antigo incluído', () => {

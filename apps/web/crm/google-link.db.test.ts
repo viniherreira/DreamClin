@@ -84,6 +84,21 @@ describe.skipIf(!process.env.DATABASE_URL)('link de WhatsApp do Google (banco)',
     expect(clique?.leadId).toBe(lead?.id);
   });
 
+  it('recarregar a página com o mesmo gclid devolve o mesmo código; um endereço só não enche a lista', async () => {
+    const p = { gclid: `Cj0KCQiArecarrega${tenant.id}`, campaignId: '23456789012', adId: '700000000001' };
+    const primeiro = await recordGoogleClick(tenant.id, p);
+    expect(await recordGoogleClick(tenant.id, p)).toBe(primeiro);
+    expect(await db.googleAdClick.count({ where: { gclid: p.gclid } })).toBe(1);
+
+    const ip = `203.0.113.${Math.floor(Math.random() * 200)}-${tenant.id}`;
+    const codigos = [];
+    for (let i = 0; i < 31; i++) codigos.push(await recordGoogleClick(tenant.id, { ...p, gclid: `${p.gclid}-${i}` }, new Date(), ip));
+    expect(codigos.slice(0, 30).every((c) => c !== null)).toBe(true);
+    expect(codigos[30]).toBeNull();
+    await prisma.$executeRaw`DELETE FROM "rate_limits" WHERE "key" LIKE ${`gclick:${tenant.id}:%`}`;
+    await db.googleAdClick.deleteMany({ where: { gclid: { startsWith: p.gclid } } });
+  }, 30_000);
+
   it('sem o código, "vi o anúncio no Google" ainda marca a origem, sem campanha', async () => {
     const lead = await chega('5511955550102', googleMessage(null));
     expect(lead?.source).toBe('GOOGLE');

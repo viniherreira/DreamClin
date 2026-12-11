@@ -74,6 +74,15 @@ export function namesList(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
 }
 
+/**
+ * Conta de anúncios em outra moeda (dólar, euro)? O CRM guarda os valores em
+ * real: somar ou dividir um pelo outro daria um retorno errado. Moeda
+ * desconhecida conta como real (conexões antigas não guardavam a moeda).
+ */
+export const isNonBrl = (a: { currency: string | null }) => a.currency !== null && a.currency.trim().toUpperCase() !== 'BRL';
+
+export const NON_BRL_MESSAGE = 'Por enquanto só dá para acompanhar contas de anúncios em real (BRL), porque os valores do CRM estão em real. Escolha uma conta em real.';
+
 /** As moedas das contas marcadas são diferentes? (os números são somados, então não pode). */
 export const mixedCurrencies = (accounts: readonly { currency: string | null }[]) => new Set(accounts.map((a) => a.currency ?? '')).size > 1;
 
@@ -101,6 +110,30 @@ export function crmOfAccount(
     return camp ? owner.campaigns.get(camp) ?? null : null;
   };
   return rows.filter((r) => contaDe(r) === accountId);
+}
+
+/**
+ * Cada conta é buscada à parte: se uma falhar, a tela mostra as outras e avisa
+ * quais faltaram. Se todas falharem, devolve o erro (o de conexão vencida
+ * primeiro, para a tela pedir para conectar de novo).
+ */
+export function splitAccountResults<T>(
+  ids: readonly string[],
+  results: readonly PromiseSettledResult<T>[],
+  isAuth: (e: unknown) => boolean,
+): { ok: T[]; failed: string[]; error: unknown } {
+  const ok: T[] = [];
+  const failed: string[] = [];
+  const erros: unknown[] = [];
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') ok.push(r.value);
+    else {
+      failed.push(ids[i]);
+      erros.push(r.reason);
+    }
+  });
+  const error = ok.length === 0 && erros.length > 0 ? (erros.find(isAuth) ?? erros[0]) : null;
+  return { ok, failed, error };
 }
 
 /** O id da conta como a Meta devolve ("act_123" ou "123") → só os números. */
@@ -495,6 +528,11 @@ export interface AdsReport {
 export interface ReportInput {
   /** Dias do período escolhido, em ordem. */
   days: readonly string[];
+  /**
+   * O período anterior, para comparar. Em "Este mês" ele é só os mesmos dias do
+   * mês passado, não o mês inteiro. Sem ele, vale tudo o que veio antes do período.
+   */
+  previous?: { since: string; until: string };
   /** Por campanha e por dia, cobrindo o período anterior e o atual. */
   campaignDaily: readonly InsightRow[];
   /** Por anúncio, só o período atual. */
@@ -562,7 +600,8 @@ export function buildAdsReport(input: ReportInput): AdsReport {
   const daCampanha = (id: string | null) => !filtro || id === filtro;
   const meta = input.campaignDaily.filter((r) => daCampanha(r.campaignId));
   const metaAtual = meta.filter(noPeriodo);
-  const metaAntes = meta.filter((r) => r.day !== null && r.day < primeiro);
+  const anterior = input.previous;
+  const metaAntes = meta.filter((r) => r.day !== null && (anterior ? r.day >= anterior.since && r.day <= anterior.until : r.day < primeiro));
   const crmDe = (rows: readonly CrmEventRow[]) =>
     rows.filter((r) => {
       const camp = campanhaDe(r);
@@ -648,7 +687,11 @@ export function buildAdsReport(input: ReportInput): AdsReport {
     { key: 'attended', label: 'Compareceram', value: c.attended, source: 'crm' },
     { key: 'won', label: 'Fecharam', value: c.won, source: 'crm' },
   ];
-  const funnel = etapas.map((e, i): FunnelStep => ({ ...e, ofPrevious: i === 0 ? null : rate(e.value, etapas[i - 1].value) }));
+  // A etapa do CRM pode passar da anterior (clicou no mês passado, agendou agora): a taxa para em 100%.
+  const funnel = etapas.map((e, i): FunnelStep => {
+    const taxa = i === 0 ? null : rate(e.value, etapas[i - 1].value);
+    return { ...e, ofPrevious: taxa == null ? null : Math.min(1, taxa) };
+  });
 
   const barras = bucketDays(days, input.maxBars ?? 31);
   const d = serie(barras);

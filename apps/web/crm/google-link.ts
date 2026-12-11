@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { getTenantClient, prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { getTenantModules } from '@/lib/access';
 import { googleAdsEnabled } from '@/lib/feature-flags';
+import { rateLimit } from '@/lib/rate-limit';
 import { googleAdsCredentials } from './google-ads-account';
 import { googleSearch } from './google-ads-api';
 import { parseGoogleRow } from './google-ads-rules';
@@ -23,6 +24,10 @@ import { tagAdTopic } from './auto-tags';
 const CLICK_TTL_MS = 30 * 86_400_000;
 /** Teto de cliques guardados por clínica por dia (o link é público). */
 const MAX_PER_DAY = 3000;
+/** O mesmo clique do Google (mesmo gclid) aberto de novo nesse prazo reaproveita o código. */
+const SAME_CLICK_MS = 7 * 86_400_000;
+/** Teto de cliques novos por endereço de internet por hora, em cada clínica. */
+const MAX_PER_IP_HOUR = 30;
 
 export interface GoogleLinkInfo {
   tenantId: string;
@@ -45,12 +50,29 @@ export async function googleLinkInfo(slug: string): Promise<GoogleLinkInfo | nul
   return { tenantId: t.id, name: t.name, displayPhone: conta?.displayPhone ?? null, track: modules.crm && liberado };
 }
 
-/** Guarda o clique e devolve o código que vai na mensagem. Nunca derruba a página. */
-export async function recordGoogleClick(tenantId: string, p: ClickParams, now = new Date()): Promise<string | null> {
+/**
+ * Guarda o clique e devolve o código que vai na mensagem. Nunca derruba a página.
+ * Recarregar a página (mesmo gclid) devolve o mesmo código, sem gravar outro.
+ */
+export async function recordGoogleClick(tenantId: string, p: ClickParams, now = new Date(), ip: string | null = null): Promise<string | null> {
   try {
     const db = getTenantClient(tenantId);
+    if (p.gclid) {
+      const mesmo = await db.googleAdClick.findFirst({
+        where: { gclid: p.gclid, createdAt: { gte: new Date(now.getTime() - SAME_CLICK_MS) } },
+        orderBy: { createdAt: 'desc' },
+        select: { code: true },
+      });
+      if (mesmo) return mesmo.code;
+    }
+    // O link é público: um mesmo endereço de internet não enche a lista da clínica.
+    if (ip && ip !== 'unknown' && !(await rateLimit(`gclick:${tenantId}:${ip}`, MAX_PER_IP_HOUR, 3_600_000)).ok) return null;
     const hoje = await db.googleAdClick.count({ where: { createdAt: { gte: new Date(now.getTime() - 86_400_000) } } });
-    if (hoje >= MAX_PER_DAY) return null;
+    if (hoje >= MAX_PER_DAY) {
+      // Uma linha no registro por hora, no máximo (sem nada da pessoa).
+      if ((await rateLimit(`gclick-teto:${tenantId}`, 1, 3_600_000)).ok) console.error('[crm] teto diário de cliques do google atingido', { tenantId, teto: MAX_PER_DAY });
+      return null;
+    }
     // De vez em quando, apaga os cliques velhos que nunca viraram mensagem.
     if (Math.random() < 0.02) {
       await db.googleAdClick.deleteMany({ where: { usedAt: null, createdAt: { lt: new Date(now.getTime() - 4 * CLICK_TTL_MS) } } });

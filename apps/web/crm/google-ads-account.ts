@@ -1,11 +1,12 @@
 import 'server-only';
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { decrypt, prisma, type Prisma } from '@clinicaiq/db';
+import { decrypt, prisma } from '@clinicaiq/db';
 import { sealToken } from '@/lib/cloud-account';
 import { siteUrl } from '@/lib/company';
-import { MAX_AD_ACCOUNTS } from './ads-rules';
-import { readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
+import { writeTenantSettingsKey } from './ads-account';
+import { isNonBrl, MAX_AD_ACCOUNTS, NON_BRL_MESSAGE } from './ads-rules';
+import { GOOGLE_CONNECT_REASONS as MOTIVO, readGoogleAdsSettings, type GoogleAccountRef, type GoogleAdsSettings } from './google-ads-rules';
 import {
   exchangeGoogleCode,
   forgetGoogleAccess,
@@ -63,19 +64,15 @@ export function verifyGoogleState(state: string, tenantId: string, userId: strin
 
 // ─── Configurações da clínica ────────────────────────────────────────────────
 
-async function readSettings(tenantId: string): Promise<{ all: Record<string, unknown>; google: GoogleAdsSettings | null }> {
+async function readSettings(tenantId: string): Promise<{ google: GoogleAdsSettings | null }> {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } });
   const all = t?.settings && typeof t.settings === 'object' && !Array.isArray(t.settings) ? (t.settings as Record<string, unknown>) : {};
-  return { all, google: readGoogleAdsSettings(all) };
+  return { google: readGoogleAdsSettings(all) };
 }
 
-/** Grava só a parte `googleAds`; o resto do JSON fica como está. */
+/** Grava só a parte `googleAds`, num comando só no banco; o resto do JSON fica como está. */
 async function writeGoogle(tenantId: string, google: GoogleAdsSettings | null): Promise<void> {
-  const { all } = await readSettings(tenantId);
-  const novo: Record<string, unknown> = { ...all };
-  if (google) novo.googleAds = { ...google };
-  else delete novo.googleAds;
-  await prisma.tenant.update({ where: { id: tenantId }, data: { settings: novo as Prisma.InputJsonValue } });
+  await writeTenantSettingsKey(tenantId, 'googleAds', google);
 }
 
 async function audit(tenantId: string, userId: string | null, action: string, metadata: object = {}) {
@@ -92,7 +89,7 @@ function refreshOf(tenantId: string, g: GoogleAdsSettings): string | null {
   }
 }
 
-const why = (e: unknown) => (e instanceof GoogleAdsError ? e.message : 'Não foi possível falar com o Google agora. Tente de novo.');
+const why = (e: unknown) => (e instanceof GoogleAdsError ? e.message : MOTIVO['sem-conexao']);
 
 export interface GoogleAdsConnection {
   state: 'none' | 'choosing' | 'connected';
@@ -135,15 +132,15 @@ export async function finishGoogleConnection(
   userId: string,
   code: string,
 ): Promise<Result<{ accounts: GoogleAdsAccountOption[]; chosen: GoogleAdsAccountOption[] }>> {
-  if (!googleAdsConfigured()) return { ok: false, message: 'A conexão com o Google Ads ainda não está configurada no servidor.' };
-  if (!code || code.length > 2000) return { ok: false, message: 'O Google não devolveu a autorização. Tente de novo.' };
+  if (!googleAdsConfigured()) return { ok: false, message: MOTIVO['nao-configurado'] };
+  if (!code || code.length > 2000) return { ok: false, message: MOTIVO['sem-codigo'] };
 
   let refresh: string;
   let accounts: GoogleAdsAccountOption[];
   try {
     const r = await exchangeGoogleCode(code, googleRedirectUri());
     if (!r.scopes.includes('https://www.googleapis.com/auth/adwords')) {
-      return { ok: false, message: 'Na janela do Google, deixe marcada a permissão de ver as campanhas do Google Ads e conecte de novo.' };
+      return { ok: false, message: MOTIVO.permissao };
     }
     refresh = r.refreshToken;
     accounts = await listGoogleAdsAccounts(await googleAccessToken(refresh));
@@ -152,13 +149,14 @@ export async function finishGoogleConnection(
     return { ok: false, message: why(e) };
   }
   if (accounts.length === 0) {
-    return { ok: false, message: 'Este e-mail do Google não tem nenhuma conta de anúncios. Conecte com o e-mail que acessa o Google Ads da clínica.' };
+    return { ok: false, message: MOTIVO['sem-contas'] };
   }
 
   // Conectar de novo não perde a escolha: ficam as contas que o e-mail novo ainda alcança.
+  // Conta em outra moeda nunca é escolhida sozinha (o CRM guarda valores em real).
   const antes = new Set((await readSettings(tenantId)).google?.accounts.map((a) => a.id) ?? []);
-  const mantidas = accounts.filter((a) => antes.has(a.id)).slice(0, MAX_AD_ACCOUNTS);
-  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 ? accounts : [];
+  const mantidas = accounts.filter((a) => antes.has(a.id) && !isNonBrl(a)).slice(0, MAX_AD_ACCOUNTS);
+  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 && !isNonBrl(accounts[0]) ? accounts : [];
   await writeGoogle(tenantId, {
     refreshTokenEncrypted: sealToken(refresh, tenantId),
     accounts: escolhidas.map(ref),
@@ -197,6 +195,7 @@ export async function chooseGoogleAdsAccounts(tenantId: string, userId: string |
   if (new Set(ok.map((c) => c.currency ?? '')).size > 1) {
     return { ok: false, message: 'As contas marcadas usam moedas diferentes. Escolha contas na mesma moeda, porque os números são somados.' };
   }
+  if (ok.some(isNonBrl)) return { ok: false, message: NON_BRL_MESSAGE };
   const { google } = await readSettings(tenantId);
   if (!google) return { ok: false, message: 'Conecte o Google Ads primeiro.' };
   await writeGoogle(tenantId, { ...google, accounts: ok.map(ref) });
