@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { MessageCircle } from 'lucide-react';
 import { LogoMark } from '@/components/logo';
 import { firstLetters } from '@/lib/initials';
+import { clientIp } from '@/lib/rate-limit';
 import { googleLinkInfo, recordGoogleClick } from '@/crm/google-link';
 import { googleMessage, isAdClick, readClickParams, whatsappUrl } from '@/crm/google-link-rules';
 
@@ -32,7 +34,7 @@ export default async function WhatsAppLinkPage({
   if (!info) notFound();
 
   const clique = readClickParams(sp);
-  const code = info.track && info.displayPhone && isAdClick(clique) ? await recordGoogleClick(info.tenantId, clique) : null;
+  const code = info.track && info.displayPhone && isAdClick(clique) ? await recordGoogleClick(info.tenantId, clique, new Date(), clientIp(await headers())) : null;
   const wa = whatsappUrl(info.displayPhone, googleMessage(code));
 
   return (
