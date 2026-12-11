@@ -1,6 +1,7 @@
 import { encrypt, getTenantClient, type Prisma } from '@clinicaiq/db';
 import type { CloudAd } from '@clinicaiq/whatsapp';
 import { chatKey } from '@/lib/phone';
+import { statusAdvances } from '@/lib/message-status';
 import { conversationHash, conversationHashes } from './phone';
 
 /**
@@ -112,11 +113,9 @@ export async function ingestChat(tenantId: string, input: IngestInput): Promise<
     data.lastPreviewEncrypted = seal(previewText(input.kind, input.text));
   }
   if (input.origin === 'CONTACT') {
-    data.lastInboundAt = input.at;
-    if (newest) {
-      data.unreadCount = { increment: 1 };
-      data.awaitingReply = true;
-    }
+    // Toda mensagem do contato conta como não lida, mesmo chegando fora de ordem.
+    data.unreadCount = { increment: 1 };
+    if (newest) data.awaitingReply = true;
     if (name && name !== conv.contactName) data.contactName = name;
     // Arquivada ("Não é lead") e escreveu de novo: volta para a lista, sem lead —
     // a equipe vê e abre o negócio se for o caso. Virar lead sozinha de novo
@@ -130,18 +129,18 @@ export async function ingestChat(tenantId: string, input: IngestInput): Promise<
     Object.assign(data, { botFlowId: null, botStepId: null, botStartedAt: null, botMisses: 0, botWakeAt: null });
   }
   await db.conversation.update({ where: { id: conv.id, tenantId }, data });
+  if (input.origin === 'CONTACT') {
+    // A janela de 24 horas é a da mensagem mais nova: nunca volta para trás.
+    await db.conversation.updateMany({
+      where: { id: conv.id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: input.at } }] },
+      data: { lastInboundAt: input.at },
+    });
+  }
 
   return { recorded: true, conversationId: conv.id, messageId: msg!.id, isNew: conv.classifiedAt === null };
 }
 
-const PROGRESS: Record<string, number> = { PENDING: 0, SENT: 1, DELIVERED: 2, READ: 3 };
-
-/** Status do WhatsApp para uma mensagem nossa: só para frente (os eventos chegam fora de ordem). */
-export function statusAdvances(current: string, next: string): boolean {
-  const delivered = (PROGRESS[current] ?? 0) >= PROGRESS.DELIVERED;
-  if (next === 'FAILED') return !delivered;
-  return (PROGRESS[next] ?? 0) > (PROGRESS[current] ?? 0);
-}
+export { statusAdvances };
 
 export async function applyChatStatus(
   tenantId: string,

@@ -188,10 +188,60 @@ describe.skipIf(!process.env.DATABASE_URL)('avisos da agenda pela API oficial (b
       entry: [{ id: waba, changes: [{ field: 'messages', value: { metadata: { phone_number_id: pn }, statuses: [{ id: linha.externalId, status: 'read', recipient_id: `55${telefone}` }] } }] }],
     });
     expect((await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: linha.id } })).status).toBe('READ');
+    // O "entregue" atrasado não apaga o "lida".
+    await webhook({
+      object: 'whatsapp_business_account',
+      entry: [{ id: waba, changes: [{ field: 'messages', value: { metadata: { phone_number_id: pn }, statuses: [{ id: linha.externalId, status: 'delivered', recipient_id: `55${telefone}` }] } }] }],
+    });
+    expect((await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: linha.id } })).status).toBe('READ');
+  });
+
+  it('texto só muda a consulta quando é resposta curta ao próprio aviso, e nunca cancela', async () => {
+    const aviso = await prisma.whatsAppMessage.findFirstOrThrow({ where: { tenantId: tenant.id, direction: 'OUTBOUND', externalId: { not: null } } });
+    const texto = (id: string, body: string, contexto?: string) =>
+      webhook({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: waba,
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: pn },
+                  messages: [
+                    {
+                      from: `55${telefone}`,
+                      id: `wamid.${id}.${suffix}`,
+                      timestamp: String(Math.floor(Date.now() / 1000)),
+                      type: 'text',
+                      text: { body },
+                      ...(contexto ? { context: { from: pn, id: contexto } } : {}),
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      });
+    const situacao = async () => (await prisma.appointment.findUniqueOrThrow({ where: { id: consulta.id } })).status;
+    expect(await situacao()).toBe('CONFIRMED');
+    await texto('t1', 'não quero cancelar', aviso.externalId!);
+    await texto('t2', 'cancelar', aviso.externalId!);
+    await texto('t3', '2');
+    await texto('t4', '2', 'wamid.outra-mensagem');
+    expect(await situacao()).toBe('CONFIRMED');
+    await texto('t5', '2', aviso.externalId!);
+    expect(await situacao()).toBe('RESCHEDULED');
+    await prisma.appointment.update({ where: { id: consulta.id }, data: { status: 'CONFIRMED' } });
+    await prisma.whatsAppMessage.deleteMany({ where: { tenantId: tenant.id, direction: 'INBOUND', externalId: `wamid.t5.${suffix}` } });
   });
 
   it('a Meta aceitou e depois falhou: o motivo fica no aviso, em português', async () => {
     const linha = await prisma.whatsAppMessage.findFirstOrThrow({ where: { tenantId: tenant.id, direction: 'OUTBOUND', externalId: { not: null } } });
+    // Aceita e ainda não entregue (falha depois de lida não volta atrás).
+    await prisma.whatsAppMessage.update({ where: { id: linha.id }, data: { status: 'SENT' } });
     await webhook({
       object: 'whatsapp_business_account',
       entry: [

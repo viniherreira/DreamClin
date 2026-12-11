@@ -6,7 +6,7 @@ import {
   resolveAppointmentByPhone,
 } from '@/lib/whatsapp';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
-import { directShapeAllowed, legacyWebhookAuthorized } from '@/lib/legacy-webhook-auth';
+import { directShapeAllowed, legacyNumberMatches, legacyWebhookAuthorized } from '@/lib/legacy-webhook-auth';
 import { secretMatches } from '@/lib/bearer';
 
 export const runtime = 'nodejs';
@@ -68,9 +68,14 @@ export async function POST(req: Request) {
       await applyAppointmentResponse(direct.appointmentId, {
         buttonReplyId: direct.buttonReplyId,
         text: direct.text,
+        // O simulador já diz a consulta: vale como resposta ao aviso.
+        repliedToReminder: true,
       });
       return NextResponse.json({ ok: true });
     }
+
+    // Evento de outro número (clínica na API oficial) não é deste webhook.
+    if (!legacyNumberMatches(raw, process.env)) return NextResponse.json({ ok: true });
 
     // Provider envelope (Meta, or the mock provider's flat shape).
     const payload = getWhatsAppProvider().parseWebhook(raw);
@@ -81,6 +86,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    // Sem o contexto da resposta, só o botão do aviso mexe na consulta.
     if (payload.type === 'button_reply' || payload.type === 'text') {
       const appointmentId = await resolveAppointmentByPhone(payload.from);
       if (appointmentId) {

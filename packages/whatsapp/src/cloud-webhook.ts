@@ -18,6 +18,8 @@ export interface CloudContent {
   buttonId?: string;
   /** A pessoa chegou por um anúncio de clique para o WhatsApp (só na 1ª mensagem). */
   ad?: CloudAd;
+  /** Id da mensagem nossa que a pessoa respondeu (o "responder" do WhatsApp, ou o botão). */
+  contextId?: string;
 }
 
 /** O anúncio de onde veio a conversa (`referral` da Meta). */
@@ -114,8 +116,10 @@ export function cloudAd(r: Any): CloudAd | undefined {
 /** O conteúdo de uma mensagem da Meta. Null = não é conversa (reação, sistema…). */
 export function cloudContent(m: Any): CloudContent | null {
   const c = baseContent(m);
-  const ad = c ? cloudAd(m?.referral) : undefined;
-  return c && ad ? { ...c, ad } : c;
+  if (!c) return null;
+  const ad = cloudAd(m?.referral);
+  const contextId = clean(m?.context?.id) ?? undefined;
+  return { ...c, ...(ad ? { ad } : {}), ...(contextId ? { contextId } : {}) };
 }
 
 function baseContent(m: Any): CloudContent | null {

@@ -8,7 +8,14 @@ import { afterInbound } from '@/crm/inbound';
 import { crmKnowsPatient } from '@/crm/agenda-mirror';
 import { getTenantModules } from '@/lib/access';
 import { secretMatches } from '@/lib/bearer';
-import { applyAppointmentResponse, applyMessageStatus, resolveAppointmentByPhone, resolveResponseStatus } from '@/lib/whatsapp';
+import {
+  applyAppointmentResponse,
+  applyMessageStatus,
+  isAgendaButton,
+  resolveAppointmentByPhone,
+  resolveAppointmentByReply,
+  shortAnswerStatus,
+} from '@/lib/whatsapp';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,21 +84,27 @@ export async function POST(req: Request) {
       const { tenantId } = t;
 
       if (ev.kind === 'status') {
-        await applyMessageStatus(ev.id, ev.status.toLowerCase() as Lowercase<typeof ev.status>, ev.error);
+        await applyMessageStatus(ev.id, ev.status.toLowerCase() as Lowercase<typeof ev.status>, ev.error, tenantId);
         if (t.crm) await applyChatStatus(tenantId, ev.id, ev.status, ev.error);
         continue;
       }
 
-      // Resposta a um aviso da agenda (botão Confirmar/Reagendar, ou "1"/"2").
+      // Resposta a um aviso da agenda: o botão do aviso, ou "1"/"sim" dado com o
+      // "responder" em cima do próprio aviso. Texto solto não mexe na consulta.
       let tocouBotaoDaAgenda = false;
       let respondeuAgenda = false;
       if (ev.kind === 'message') {
         const text = ev.content.text ?? undefined;
         const buttonReplyId = ev.content.buttonId;
-        if (resolveResponseStatus(buttonReplyId, text)) {
-          const appointmentId = await resolveAppointmentByPhone(ev.from, tenantId);
+        const contextId = ev.content.contextId;
+        const botao = isAgendaButton(buttonReplyId);
+        if (botao || (contextId && shortAnswerStatus(text))) {
+          // Pelo aviso citado; pelo telefone só quando é botão e a Meta não mandou o contexto.
+          let appointmentId = contextId ? await resolveAppointmentByReply(tenantId, contextId) : null;
+          const repliedToReminder = !!appointmentId;
+          if (!appointmentId && botao && !contextId) appointmentId = await resolveAppointmentByPhone(ev.from, tenantId);
           const aplicou = appointmentId
-            ? await applyAppointmentResponse(appointmentId, { buttonReplyId, text, externalId: ev.id, tenantId })
+            ? await applyAppointmentResponse(appointmentId, { buttonReplyId, text, externalId: ev.id, tenantId, repliedToReminder })
             : false;
           respondeuAgenda = aplicou;
           tocouBotaoDaAgenda = aplicou && AGENDA_PAYLOADS.has(buttonReplyId ?? '');
