@@ -1,10 +1,12 @@
 import 'server-only';
 
+import { getTenantClient } from '@clinicaiq/db';
 import { guessMethodKind, SYSTEM_CATEGORY } from '@/lib/financeiro/defaults';
 import { fromCents, toCents } from '@/lib/financeiro/money';
 import { clinicToday } from '@/lib/tz';
+import { financeEnabled } from './flag';
 import { finContext, type FinContext } from './guard';
-import { cancelQuoteTitlesTx, ensureLegacyMigrated, receiveInOrderTx, syncQuoteTitlesTx } from './quotes';
+import { cancelQuoteTitlesTx, checkQuoteOpenTx, ensureLegacyMigrated, ensureQuoteTitlesTx, receiveInOrderTx, syncQuoteTitlesTx } from './quotes';
 import { reverseTransactionTx } from './reverse';
 import { settleTitleTx, type SettleEnv } from './settle';
 import { categoryId, ensureFinanceSetup, methodId } from './setup';
@@ -58,6 +60,8 @@ interface PaymentInput {
   notes?: string | null;
   /** AAAA-MM-DD. Em branco, hoje. */
   paidOn?: string | null;
+  /** O que faltava receber do orçamento quando a tela abriu. Se mudou, o pagamento já entrou (clique duplo) ou alguém recebeu antes. */
+  expectedOpenCents?: number;
 }
 
 /** Recebe um valor: nas parcelas do orçamento, em ordem, ou como recebimento avulso do paciente. */
@@ -70,12 +74,17 @@ export async function bridgePayment(ctx: FinContext, input: PaymentInput): Promi
   class Desfaz extends Error {}
   try {
     const r = await ctx.db.$transaction(async (tx) => {
+      if (input.quoteId) {
+        const mudou = await checkQuoteOpenTx(tx, ctx.tenantId, input.quoteId, input.expectedOpenCents);
+        if (mudou) throw new Desfaz(mudou);
+      }
       const forma = await methodByName(tx, ctx.tenantId, input.methodName);
       const linha = { methodId: forma, paidOn };
       let titleIds: string[] = [];
 
       if (input.quoteId) {
-        await syncQuoteTitlesTx(tx, ctx.tenantId, ctx.userId, input.quoteId);
+        // Só cria as parcelas se o orçamento nunca teve nenhuma (não recria as canceladas).
+        await ensureQuoteTitlesTx(tx, ctx.tenantId, ctx.userId, input.quoteId);
         titleIds = (await tx.financialTitle.findMany({ where: { tenantId: ctx.tenantId, quoteId: input.quoteId, status: { in: ['OPEN', 'PARTIAL'] } }, orderBy: [{ installmentNumber: 'asc' }, { dueDate: 'asc' }], select: { id: true } })).map((t) => t.id);
       }
       if (titleIds.length === 0) {
@@ -127,6 +136,16 @@ export async function bridgeDeletePayment(ctx: FinContext, paymentId: string): P
 /** Orçamento aprovado: nascem os títulos do plano de pagamento. */
 export async function bridgeQuoteAccepted(ctx: FinContext, quoteId: string): Promise<void> {
   await ctx.db.$transaction((tx) => syncQuoteTitlesTx(tx, ctx.tenantId, ctx.userId, quoteId));
+}
+
+/**
+ * Aprovação pelo link público, sem usuário logado: nascem os mesmos títulos da
+ * aprovação pela clínica, se ela usa o financeiro completo. Sem a bandeira, nada.
+ */
+export async function bridgePublicQuoteAccepted(tenantId: string, quoteId: string): Promise<void> {
+  if (!(await financeEnabled(tenantId))) return;
+  await ensureFinanceSetup(tenantId);
+  await getTenantClient(tenantId).$transaction((tx) => syncQuoteTitlesTx(tx, tenantId, null, quoteId));
 }
 
 /** Orçamento reaberto: os títulos que ainda não receberam nada são cancelados. */
