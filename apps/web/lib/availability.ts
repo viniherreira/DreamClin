@@ -1,4 +1,4 @@
-import { timeToMin, type DaySchedule } from './schedule';
+import { timeToMin, workingGaps, type DaySchedule } from './schedule';
 import { CLINIC_TZ } from './tz';
 
 /**
@@ -26,10 +26,8 @@ export function freeSlots({
   const fim = timeToMin(day.end);
   if (ini === null || fim === null || fim <= ini) return [];
 
-  const ocupado: [number, number][] = [...busy];
-  const ls = timeToMin(day.lunchStart);
-  const le = timeToMin(day.lunchEnd);
-  if (ls !== null && le !== null && le > ls) ocupado.push([ls, le]);
+  // Almoço e pausas entre períodos (duas escalas no mesmo dia) contam como ocupados.
+  const ocupado: [number, number][] = [...busy, ...workingGaps(day)];
 
   const out: string[] = [];
   for (let s = ini; s + durationMin <= fim; s += stepMin) {

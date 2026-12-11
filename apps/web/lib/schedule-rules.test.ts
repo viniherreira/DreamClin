@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { describeRule, ruleAppliesOn, ruleConflicts, ruleDay, ruleError, workingDay, type RuleLike } from './schedule-rules';
+import { dayFromIntervals, describeRule, ruleAppliesOn, ruleConflicts, ruleDay, ruleError, workingDay, type RuleLike } from './schedule-rules';
+import { isWithinWorkingHours, nonWorkingIntervals, workingGaps, workingIntervals } from './schedule';
+import { freeSlots } from './availability';
+import { workMinutes } from './agenda-reports';
 
 const base: RuleLike = { startsOn: '2027-03-01', repeat: 'WEEKLY', weekdays: [1, 3], start1: '08:00', end1: '12:00', start2: '14:00', end2: '18:00' };
 
@@ -56,5 +59,48 @@ describe('escalas', () => {
     expect(ruleError({ ...base, weekdays: [] })).toMatch(/dia da semana/);
     expect(ruleError({ ...base, start2: '11:00' })).toMatch(/segundo período/);
     expect(describeRule(base)).toBe('Seg, Qua · 08:00–12:00 e 14:00–18:00 · a partir de 01/03/2027');
+  });
+
+  it('duas escalas no mesmo dia mantêm a pausa entre elas', () => {
+    const manha = { ...base, id: 'm', start1: '08:00', end1: '12:00', start2: null, end2: null };
+    const tarde = { ...base, id: 't', start1: '14:00', end1: '18:00', start2: null, end2: null };
+    const dia = workingDay({ rules: [manha, tarde], exceptions: [], fallback: undefined, date: '2027-03-01' });
+    expect(dia).toEqual({ start: '08:00', end: '18:00', lunchStart: '12:00', lunchEnd: '14:00' });
+    expect(workingGaps(dia)).toEqual([[720, 840]]);
+    // O almoço não aparece livre no agendamento online.
+    const livres = freeSlots({ day: dia, busy: [], durationMin: 60, stepMin: 60 });
+    expect(livres).toEqual(['08:00', '09:00', '10:00', '11:00', '14:00', '15:00', '16:00', '17:00']);
+  });
+
+  it('três períodos viram lista, e plantão separado não cobre a pausa', () => {
+    const dia = workingDay({
+      rules: [base],
+      exceptions: [{ date: '2027-03-01', kind: 'EXTRA', start: '19:00', end: '21:00' }],
+      fallback: undefined,
+      date: '2027-03-01',
+    });
+    expect(dia?.periods).toEqual([
+      { start: '08:00', end: '12:00' },
+      { start: '14:00', end: '18:00' },
+      { start: '19:00', end: '21:00' },
+    ]);
+    expect(workingIntervals(dia)).toEqual([[480, 720], [840, 1080], [1140, 1260]]);
+    expect(isWithinWorkingHours(dia, 18 * 60, 19 * 60)).toBe(false);
+    expect(isWithinWorkingHours(dia, 19 * 60, 20 * 60)).toBe(true);
+    expect(isWithinWorkingHours(dia, 12 * 60, 13 * 60)).toBe(false);
+    expect(nonWorkingIntervals(dia, 7 * 60, 22 * 60)).toEqual([[420, 480], [1260, 1320], [720, 840], [1080, 1140]]);
+    expect(freeSlots({ day: dia, busy: [], durationMin: 60, stepMin: 60, notBeforeMin: 16 * 60 })).toEqual(['16:00', '17:00', '19:00', '20:00']);
+    expect(workMinutes(dia)).toBe(4 * 60 + 4 * 60 + 2 * 60);
+  });
+
+  it('plantão que encosta no período junta os dois', () => {
+    const dia = workingDay({
+      rules: [{ ...base, start2: null, end2: null }],
+      exceptions: [{ date: '2027-03-01', kind: 'EXTRA', start: '12:00', end: '15:00' }],
+      fallback: undefined,
+      date: '2027-03-01',
+    });
+    expect(dia).toEqual({ start: '08:00', end: '15:00' });
+    expect(dayFromIntervals([])).toBeNull();
   });
 });

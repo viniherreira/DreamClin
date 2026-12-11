@@ -3,7 +3,7 @@
  * contas puras. O servidor busca as linhas (`agenda-reports-server.ts`) e a
  * tela e a exportação usam a mesma tabela.
  */
-import { timeToMin, type DaySchedule } from './schedule';
+import { workingIntervals, type DaySchedule } from './schedule';
 
 export type ReportKey =
   | 'situacao'
@@ -72,15 +72,8 @@ export const pct = (part: number, whole: number): number => (whole > 0 ? Math.ro
 
 /** Minutos de atendimento de um dia de expediente, sem o almoço. */
 export function workMinutes(day: DaySchedule | null | undefined): number {
-  if (!day) return 0;
-  const ini = timeToMin(day.start);
-  const fim = timeToMin(day.end);
-  if (ini === null || fim === null || fim <= ini) return 0;
-  let total = fim - ini;
-  const a = timeToMin(day.lunchStart ?? null);
-  const b = timeToMin(day.lunchEnd ?? null);
-  if (a !== null && b !== null && b > a) total -= Math.max(0, Math.min(b, fim) - Math.max(a, ini));
-  return Math.max(0, total);
+  // Soma os períodos: sem o almoço e sem as pausas entre escalas.
+  return workingIntervals(day).reduce((n, [a, b]) => n + (b - a), 0);
 }
 
 /** Datas (AAAA-MM-DD) de `from` até `to`, inclusive. Para no máximo em 400 dias. */

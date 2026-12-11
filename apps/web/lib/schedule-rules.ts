@@ -3,7 +3,7 @@
  * profissional num dia, pelas regras com vigência e pelas exceções (folga e
  * plantão). Sem nenhuma regra, vale o horário semanal antigo. Puro e testado.
  */
-import { timeToMin, type DaySchedule, type WeekSchedule } from './schedule';
+import { timeToMin, workingIntervals, mergeIntervals, type DaySchedule, type WeekSchedule } from './schedule';
 
 export type RepeatKind = 'WEEKLY' | 'BIWEEKLY' | 'EVERY_N_DAYS' | 'MONTH_DAY';
 
@@ -73,12 +73,27 @@ export function ruleDay(r: Pick<RuleLike, 'start1' | 'end1' | 'start2' | 'end2'>
   return { start: r.start1, end: r.end1 };
 }
 
-/** Junta dois horários do mesmo dia: do começo mais cedo ao fim mais tarde (o almoço some). */
-function merge(a: DaySchedule | null, b: DaySchedule): DaySchedule {
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/** O dia a partir dos períodos: um período é início e fim; dois, com almoço; mais, com a lista. */
+export function dayFromIntervals(list: readonly [number, number][]): DaySchedule | null {
+  const p = mergeIntervals(list);
+  if (!p.length) return null;
+  const start = hhmm(p[0][0]);
+  const end = hhmm(p[p.length - 1][1]);
+  if (p.length === 1) return { start, end };
+  if (p.length === 2) return { start, end, lunchStart: hhmm(p[0][1]), lunchEnd: hhmm(p[1][0]) };
+  return { start, end, periods: p.map(([a, b]) => ({ start: hhmm(a), end: hhmm(b) })) };
+}
+
+/**
+ * Junta dois horários do mesmo dia somando os períodos. As pausas entre eles
+ * continuam pausas: duas escalas (08–12 e 14–18) não viram um dia corrido, e o
+ * almoço não aparece livre no agendamento online.
+ */
+function merge(a: DaySchedule | null, b: DaySchedule): DaySchedule | null {
   if (!a) return b;
-  const ini = (timeToMin(a.start) ?? 0) <= (timeToMin(b.start) ?? 0) ? a.start : b.start;
-  const fim = (timeToMin(a.end) ?? 0) >= (timeToMin(b.end) ?? 0) ? a.end : b.end;
-  return { start: ini, end: fim };
+  return dayFromIntervals([...workingIntervals(a), ...workingIntervals(b)]);
 }
 
 /**
