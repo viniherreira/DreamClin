@@ -101,4 +101,30 @@ describe.skipIf(!process.env.DATABASE_URL)('situação e remarcação (banco)', 
     expect(await agenda.moveAppointment(ap.id, '2027-01-11T16:00:00.000Z', '2027-01-11T16:30:00.000Z', prof.id)).toMatchObject({ success: true });
     expect(await prisma.appointmentReschedule.count({ where: { tenantId: tenant.id, appointmentId: ap.id, source: 'DRAG' } })).toBe(1);
   });
+
+  it('reabrir cancelado ou falta confere se o horário ainda está livre', async () => {
+    logado = user.clerkUserId;
+    const cancelado = await marcar(17);
+    await prisma.appointment.update({ where: { id: cancelado.id }, data: { status: 'CANCELLED' } });
+    const novo = await marcar(17);
+    const r = await agenda.setStatusDirectAction(cancelado.id, 'SCHEDULED');
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { message: string }).message).toMatch(/Remarque/);
+    expect((await prisma.appointment.findUniqueOrThrow({ where: { id: cancelado.id } })).status).toBe('CANCELLED');
+    expect(await agenda.advanceAppointment(cancelado.id, 'reopen')).toMatchObject({ ok: false });
+    expect(await agenda.updateAppointmentStatus(cancelado.id, 'CONFIRMED')).toMatchObject({ ok: false });
+    // Com o horário livre de novo, reabre.
+    await prisma.appointment.update({ where: { id: novo.id }, data: { status: 'MISSED' } });
+    expect(await agenda.setStatusDirectAction(cancelado.id, 'SCHEDULED')).toMatchObject({ ok: true });
+  });
+
+  it('duas remarcações para o mesmo horário ao mesmo tempo: só uma passa', async () => {
+    logado = user.clerkUserId;
+    const a = await marcar(18);
+    const b = await marcar(19);
+    const alvo = { date: '2027-01-20', startTime: '10:00', endTime: '10:30', professionalId: prof2.id };
+    const [ra, rb] = await Promise.all([agenda.rescheduleAppointmentAction(a.id, alvo), agenda.rescheduleAppointmentAction(b.id, alvo)]);
+    expect([ra.ok, rb.ok].filter(Boolean)).toHaveLength(1);
+    expect(await prisma.appointment.count({ where: { tenantId: tenant.id, professionalId: prof2.id, startTime: new Date('2027-01-20T10:00:00.000Z') } })).toBe(1);
+  });
 });
