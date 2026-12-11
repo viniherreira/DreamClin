@@ -2,7 +2,7 @@
 
 import { cache } from 'react';
 import { auth, clerkClient } from '@clerk/nextjs/server';
-import { prisma, getTenantClient } from '@clinicaiq/db';
+import { prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -630,16 +630,23 @@ export async function updateTeamRole(
   const hierarquia = podeMexerNoPapel({ atorRole, papelAtual: alvo.role, papelNovo: role });
   if (!hierarquia.ok) return { ok: false, message: hierarquia.motivo };
 
-  if (can(alvo.role, 'configuracoes') && !can(role, 'configuracoes')) {
+  // Quem cuida da equipe (convidar, trocar perfil, cobrança): a recepção também
+  // abre as configurações, mas não resgata a clínica sem um administrador.
+  if (can(alvo.role, 'equipe') && !can(role, 'equipe')) {
     const restantes = await prisma.user.count({
       where: { tenantId, active: true, role: { in: ['OWNER', 'ADMIN'] }, NOT: { id: targetUserId } },
     });
     if (restantes === 0) {
-      return { ok: false, message: 'A clínica ficaria sem ninguém com acesso às configurações.' };
+      return { ok: false, message: 'A clínica ficaria sem ninguém para cuidar da equipe e do plano.' };
     }
   }
 
-  await prisma.user.update({ where: { id: targetUserId }, data: { role } });
+  // Perfil novo, cargo do CRM e unidades voltam ao padrão: o que valia para o
+  // perfil antigo não passa para o novo.
+  await prisma.user.update({
+    where: { id: targetUserId },
+    data: { role, crmRole: null, crmRights: Prisma.DbNull, unitIds: [] },
+  });
   // Virar Profissional tira a pessoa da cobrança do CRM.
   await sincronizarCobranca(tenantId);
   await prisma.auditLog.create({
@@ -730,10 +737,10 @@ export async function removeTeamMember(input: {
   try {
     const clerk = await clerkClient();
 
-    // 1. Convites pendentes deste e-mail. Um convite vivo deixaria a pessoa
-    //    reentrar sozinha depois de removida.
+    // 1. Convites pendentes deste e-mail, e os que ela mesma mandou. Um convite
+    //    vivo deixaria a pessoa (ou quem ela chamou) entrar depois de removida.
     const pendentes = await prisma.invitation.findMany({
-      where: { tenantId, email, status: 'PENDING' },
+      where: { tenantId, status: 'PENDING', OR: [{ email }, { invitedById: targetUserId }] },
       select: { id: true, clerkInvitationId: true },
     });
     for (const convite of pendentes) {
@@ -751,6 +758,14 @@ export async function removeTeamMember(input: {
         if (sessao.status !== 'active') continue;
         await clerk.sessions.revokeSession(sessao.id).catch(() => undefined);
       }
+
+      // 3. O vínculo com a clínica guardado na conta do Clerk sai também. Conta
+      //    que já não existe lá (404) não tem o que limpar.
+      await clerk.users
+        .updateUserMetadata(alvo.clerkUserId, { publicMetadata: { tenantId: null } })
+        .catch((e: unknown) => {
+          if ((e as { status?: number })?.status !== 404) throw e;
+        });
     }
   } catch (error) {
     console.error('[equipe] Clerk falhou ao remover', error);
@@ -778,7 +793,7 @@ export async function removeTeamMember(input: {
       },
     }),
     prisma.invitation.updateMany({
-      where: { tenantId, email, status: 'PENDING' },
+      where: { tenantId, status: 'PENDING', OR: [{ email }, { invitedById: targetUserId }] },
       data: { status: 'REVOKED' },
     }),
     prisma.auditLog.create({

@@ -9,6 +9,7 @@ let logado: {
   id: string;
   primaryEmailAddressId: string;
   emailAddresses: { id: string; emailAddress: string; verification: { status: string } }[];
+  publicMetadata?: Record<string, unknown>;
 } | null = null;
 
 vi.mock('@clerk/nextjs/server', () => ({
@@ -16,7 +17,7 @@ vi.mock('@clerk/nextjs/server', () => ({
   clerkClient: async () => ({
     users: {
       getUser: async (id: string) => {
-        if (logado && id === logado.id) return { ...logado, firstName: 'Teste', lastName: null, publicMetadata: {} };
+        if (logado && id === logado.id) return { publicMetadata: {}, ...logado, firstName: 'Teste', lastName: null };
         throw Object.assign(new Error('not found'), { status: 404 });
       },
       updateUserMetadata: async () => undefined,
@@ -83,5 +84,46 @@ describe.skipIf(!process.env.DATABASE_URL)('convite no onboarding (banco)', asyn
     await convidar(email, 2);
     expect(await entrar(email, 'verified')).toBe(tenant.id);
     expect(await dentro(email)).toBe(1);
+  });
+
+  it('sem e-mail verificado, a clínica no metadata não casa com o convite de outra pessoa', async () => {
+    const convidada = `outra-pessoa-${suffix}@teste.local`;
+    await convidar(convidada);
+    const intrusa = `intrusa-${suffix}@teste.local`;
+    logado = {
+      id: `user_convite_intrusa_${suffix}`,
+      primaryEmailAddressId: 'idn_1',
+      emailAddresses: [{ id: 'idn_1', emailAddress: intrusa, verification: { status: 'unverified' } }],
+      publicMetadata: { tenantId: tenant.id },
+    };
+    expect(await joinFromInviteIfAny()).toBeNull();
+    expect(await dentro(intrusa)).toBe(0);
+    expect(await dentro(convidada)).toBe(0);
+    expect((await prisma.invitation.findFirst({ where: { tenantId: tenant.id, email: convidada } }))?.status).toBe('PENDING');
+  });
+
+  it('quem volta por convite novo volta sem o cargo do CRM, as permissões e as unidades de antes', async () => {
+    const email = `volta-${suffix}@teste.local`;
+    await prisma.user.create({
+      data: {
+        tenantId: tenant.id,
+        name: 'Volta',
+        email,
+        role: 'RECEPTIONIST',
+        active: false,
+        deactivatedAt: new Date(),
+        crmRole: 'MANAGER',
+        crmRights: { config: true },
+        unitIds: ['unidade-antiga'],
+      },
+    });
+    await convidar(email);
+    expect(await entrar(email, 'verified')).toBe(tenant.id);
+    const u = await prisma.user.findFirstOrThrow({ where: { tenantId: tenant.id, email } });
+    expect(u.active).toBe(true);
+    expect(u.role).toBe('ADMIN');
+    expect(u.crmRole).toBeNull();
+    expect(u.crmRights).toBeNull();
+    expect(u.unitIds).toEqual([]);
   });
 });

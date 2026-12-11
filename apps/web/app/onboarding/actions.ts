@@ -1,7 +1,7 @@
 'use server';
 
 import { auth, clerkClient } from '@clerk/nextjs/server';
-import { prisma } from '@clinicaiq/db';
+import { prisma, Prisma } from '@clinicaiq/db';
 import { relinkByVerifiedEmail } from '@/lib/clerk-relink';
 import { INVITE_VALID_DAYS } from '@/lib/team';
 import { NEW_CLINIC_PRIVACY } from '@/lib/privacy-settings';
@@ -70,6 +70,9 @@ async function acceptPendingInvite(
 ): Promise<string | null> {
   const normalizado = email?.trim().toLowerCase() ?? '';
   const doMetadata = typeof metadata?.tenantId === 'string' ? metadata.tenantId : null;
+  // Sem e-mail verificado, convite nenhum: só a clínica do metadata casava com
+  // qualquer convite pendente dela, de qualquer pessoa.
+  if (!normalizado) return null;
 
   const convite = await prisma.invitation.findFirst({
     where: {
@@ -77,11 +80,7 @@ async function acceptPendingInvite(
       // Convite tem prazo: um link esquecido (ou cuja revogação no Clerk falhou)
       // não pode abrir a porta meses depois.
       createdAt: { gte: new Date(Date.now() - INVITE_VALID_DAYS * 86_400_000) },
-      ...(normalizado
-        ? { email: normalizado }
-        : doMetadata
-          ? { tenantId: doMetadata }
-          : { id: '__sem_chave__' }),
+      email: normalizado,
       ...(doMetadata ? { tenantId: doMetadata } : {}),
     },
     orderBy: { createdAt: 'desc' },
@@ -126,6 +125,11 @@ async function acceptPendingInvite(
             name: nome,
             role: convite.role,
             crmSeat,
+            // Volta com o perfil do convite novo: cargo, permissões do CRM e
+            // unidades de antes não valem mais.
+            crmRole: null,
+            crmRights: Prisma.DbNull,
+            unitIds: [],
             active: true,
             deactivatedAt: null,
             deactivatedById: null,
