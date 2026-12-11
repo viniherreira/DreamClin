@@ -31,7 +31,7 @@ import {
   type CrmEventRow,
   type InsightRow,
 } from './ads-rules';
-import { daysOf } from './report-period';
+import { daysOf, reportRange } from './report-period';
 
 describe('ler o que a Meta devolve', () => {
   it('a resposta real da conta: gasto em texto, conversas dentro de actions', () => {
@@ -254,6 +254,24 @@ describe('o relatório (Meta + CRM)', () => {
     expect(r.kpis.roas.previous).toBeCloseTo(5);
     expect(r.kpis.roas.tone).toBe('good');
     expect(r.empty).toBe(false);
+  });
+
+  it('"Este mês": compara só com os mesmos dias do mês passado, não com o mês inteiro', () => {
+    const { current, previous } = reportRange('mes', new Date('2026-11-10T15:00:00Z'));
+    const r = buildAdsReport({
+      ...base,
+      days: daysOf(current),
+      previous: { since: previous.since, until: previous.until },
+      campaignDaily: [
+        meta('2026-10-05', 'c1', 10000, 10),
+        // Depois do dia 10 do mês passado: fica fora da comparação.
+        meta('2026-10-25', 'c1', 40000, 20),
+        meta('2026-11-02', 'c1', 30000, 30),
+      ],
+    });
+    expect(previous).toMatchObject({ since: '2026-10-01', until: '2026-10-10' });
+    expect(r.kpis.spend).toMatchObject({ value: 30000, previous: 10000 });
+    expect(r.kpis.costPerConversation.previous).toBe(1000);
   });
 
   it('o funil: três etapas da Meta, três do CRM, cada uma sobre a anterior', () => {

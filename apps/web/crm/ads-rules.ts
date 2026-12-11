@@ -495,6 +495,11 @@ export interface AdsReport {
 export interface ReportInput {
   /** Dias do período escolhido, em ordem. */
   days: readonly string[];
+  /**
+   * O período anterior, para comparar. Em "Este mês" ele é só os mesmos dias do
+   * mês passado, não o mês inteiro. Sem ele, vale tudo o que veio antes do período.
+   */
+  previous?: { since: string; until: string };
   /** Por campanha e por dia, cobrindo o período anterior e o atual. */
   campaignDaily: readonly InsightRow[];
   /** Por anúncio, só o período atual. */
@@ -562,7 +567,8 @@ export function buildAdsReport(input: ReportInput): AdsReport {
   const daCampanha = (id: string | null) => !filtro || id === filtro;
   const meta = input.campaignDaily.filter((r) => daCampanha(r.campaignId));
   const metaAtual = meta.filter(noPeriodo);
-  const metaAntes = meta.filter((r) => r.day !== null && r.day < primeiro);
+  const anterior = input.previous;
+  const metaAntes = meta.filter((r) => r.day !== null && (anterior ? r.day >= anterior.since && r.day <= anterior.until : r.day < primeiro));
   const crmDe = (rows: readonly CrmEventRow[]) =>
     rows.filter((r) => {
       const camp = campanhaDe(r);

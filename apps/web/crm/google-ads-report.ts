@@ -164,6 +164,7 @@ export async function loadGoogleAdsPage(
 
     const report = buildAdsReport({
       days: daysOf(current),
+      previous: { since: previous.since, until: previous.until },
       campaignDaily: porConta.flatMap((c) => c.campanhaDia.rows),
       adTotals: porAnuncio,
       accountReach: 0,

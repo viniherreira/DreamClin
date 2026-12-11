@@ -281,6 +281,7 @@ export async function loadAdsPage(
 
     const report = buildAdsReport({
       days: daysOf(current),
+      previous: { since: previous.since, until: previous.until },
       campaignDaily: porConta.flatMap((c) => c.campanhaDia.rows),
       adTotals: porAnuncio,
       // O alcance de cada conta somado (quem viu anúncio de duas contas conta duas vezes).
