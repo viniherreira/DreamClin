@@ -18,7 +18,7 @@ export interface PublicPlan extends PlanShowcase {
   name: string;
 }
 
-/** Os planos à venda, ou lista vazia se o banco falhar — o resto do site aparece mesmo assim. */
+/** Os planos à venda. Se o banco falhar, a página anterior continua no ar. */
 export async function loadPublicPlans(): Promise<PublicPlan[]> {
   try {
     return await prisma.plan.findMany({
@@ -38,8 +38,11 @@ export async function loadPublicPlans(): Promise<PublicPlan[]> {
         crmOnlyPriceCents: true,
       },
     });
-  } catch {
-    return [];
+  } catch (e) {
+    // No build, sem banco, a página sai sem preços. Depois disso, um erro mantém a
+    // última página boa no cache em vez de guardar uma vitrine vazia por uma hora.
+    if (process.env.NEXT_PHASE === 'phase-production-build') return [];
+    throw e;
   }
 }
 
