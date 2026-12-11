@@ -80,3 +80,29 @@ export function anamnesisItemsFrom(questions: readonly Question[], answers: Cust
   }
   return out;
 }
+
+/**
+ * Junta as respostas do paciente na anamnese sem apagar o que já está lá: só
+ * entram as perguntas ainda sem resposta. O que o dentista (ou o próprio
+ * paciente antes) respondeu fica como está. Devolve a lista nova e quantas entraram.
+ */
+export function fillEmptyAnamnesisItems(
+  existing: Record<string, unknown> | null | undefined,
+  incoming: Record<string, { value: 'yes' | 'no'; detail?: string }>,
+): { items: Record<string, unknown>; added: number } {
+  const items: Record<string, unknown> = { ...(existing ?? {}) };
+  let added = 0;
+  for (const [key, answer] of Object.entries(incoming)) {
+    if (answered(items[key])) continue;
+    items[key] = answer;
+    added++;
+  }
+  return { items, added };
+}
+
+/** A pergunta da anamnese já tem resposta (sim, não ou um detalhe escrito)? */
+function answered(item: unknown): boolean {
+  if (!item || typeof item !== 'object') return false;
+  const a = item as { value?: unknown; detail?: unknown };
+  return a.value === 'yes' || a.value === 'no' || (typeof a.detail === 'string' && a.detail.trim() !== '');
+}
