@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEnvelope, describeError, parseDsn } from './sentry-envelope';
+import { buildEnvelope, describeError, parseDsn, redactText, redactValue } from './sentry-envelope';
 
 describe('parseDsn', () => {
   it('monta o endereço do envelope', () => {
@@ -60,5 +60,88 @@ describe('buildEnvelope', () => {
     expect(ev.environment).toBe('production');
     expect(ev.timestamp).toBe(now.getTime() / 1000);
     expect(typeof ev.extra.stack).toBe('string');
+  });
+});
+
+describe('redactText', () => {
+  it('tira e-mail, CPF, telefone e números longos (11 dígitos soltos podem ser CPF ou celular: saem do mesmo jeito)', () => {
+    expect(redactText('falhou para ana.souza+x@exemplo.com.br')).toBe('falhou para [email]');
+    expect(redactText('cpf 123.456.789-09 e 12345678909')).toBe('cpf [cpf] e [cpf]');
+    expect(redactText('ligar (11) 98765-4321 ou +55 11 987654321 ou 1133334444')).toBe(
+      'ligar [telefone] ou [telefone] ou [telefone]',
+    );
+    expect(redactText('cartão SUS 898001234567890')).toBe('cartão SUS [número]');
+  });
+
+  it('não estraga o que não é dado pessoal', () => {
+    const texto = 'TypeError: x is undefined\n    at run (/var/task/app/page.js:123:45) em 2026-12-10, porta 5432, P2002';
+    expect(redactText(texto)).toBe(texto);
+  });
+
+  it('redactValue entra em objetos e listas', () => {
+    expect(redactValue({ a: 'x@y.com', b: [1, 'tel 11 98765-4321'], c: { d: 7 } })).toEqual({
+      a: '[email]',
+      b: [1, 'tel [telefone]'],
+      c: { d: 7 },
+    });
+  });
+});
+
+describe('describeError sem dado pessoal', () => {
+  function prismaError(message: string, code?: string) {
+    const e = new Error(message) as Error & { code?: string };
+    e.name = 'PrismaClientKnownRequestError';
+    if (code) e.code = code;
+    return e;
+  }
+
+  it('erro do Prisma: fica o código, a operação e o motivo, sem os argumentos', () => {
+    const e = prismaError(
+      [
+        '',
+        'Invalid `prisma.patient.create()` invocation in',
+        'C:\\app\\lib\\patients.ts:42:7',
+        '',
+        '  39 const p = await prisma.patient.create({',
+        '  40   data: {',
+        '  41     name: "Maria da Silva",',
+        '→ 42     phone: "11987654321",',
+        '',
+        'Unique constraint failed on the fields: (`tenantId`,`cpfHash`)',
+      ].join('\n'),
+      'P2002',
+    );
+    const d = describeError(e);
+    expect(d.type).toBe('PrismaClientKnownRequestError');
+    expect(d.value).toBe('P2002 — prisma.patient.create() — Unique constraint failed on the fields: (`tenantId`,`cpfHash`)');
+    expect(d.stack).not.toContain('Maria');
+    expect(d.stack).not.toContain('11987654321');
+    expect(d.stack?.split('\n')[0]).toBe(`PrismaClientKnownRequestError: ${d.value}`);
+  });
+
+  it('mensagem e pilha de erro comum passam pela limpeza', () => {
+    const d = describeError(new Error('paciente joao@exemplo.com sem telefone 11 98765-4321'));
+    expect(d.value).toBe('paciente [email] sem telefone [telefone]');
+    expect(d.stack).not.toContain('joao@exemplo.com');
+  });
+
+  it('texto e objeto lançados também', () => {
+    expect(describeError('cpf 123.456.789-09').value).toBe('cpf [cpf]');
+    expect(describeError({ email: 'a@b.com' }).value).toBe('{"email":"[email]"}');
+  });
+
+  it('o envelope limpa as tags e o contexto', () => {
+    const ev = JSON.parse(
+      buildEnvelope({
+        error: new Error('x'),
+        eventId: 'b'.repeat(32),
+        now: new Date('2026-12-10T12:00:00Z'),
+        environment: 'test',
+        tags: { quem: 'a@b.com' },
+        extra: { detalhe: { telefone: '(11) 98765-4321' } },
+      }).split('\n')[2],
+    );
+    expect(ev.tags).toEqual({ quem: '[email]' });
+    expect(ev.extra.detalhe).toEqual({ telefone: '[telefone]' });
   });
 });
