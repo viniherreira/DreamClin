@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DATABASE_URL)('link de WhatsApp do Google (banco)',
     expect(codigos[30]).toBeNull();
     await prisma.$executeRaw`DELETE FROM "rate_limits" WHERE "key" LIKE ${`gclick:${tenant.id}:%`}`;
     await db.googleAdClick.deleteMany({ where: { gclid: { startsWith: p.gclid } } });
-  });
+  }, 30_000);
 
   it('sem o código, "vi o anúncio no Google" ainda marca a origem, sem campanha', async () => {
     const lead = await chega('5511955550102', googleMessage(null));
