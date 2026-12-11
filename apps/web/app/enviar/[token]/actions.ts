@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { prisma } from '@clinicaiq/db';
 import { clientIp, rateLimit } from '@/lib/rate-limit';
 import { contentMatchesType } from '@/lib/file-sniff';
-import { deleteObject, objectHead, signUploadUrl, storageEnabled } from '@/lib/storage';
+import { deleteObject, isPatientUploadPath, objectHead, signUploadUrl, storageEnabled } from '@/lib/storage';
 
 /**
  * "Enviar pelo celular" (`/enviar/[token]`): por 15 minutos, quem tem o link
@@ -50,7 +50,7 @@ export async function startPhoneUpload(token: string, input: { name: string; typ
   if (!storageEnabled()) return { ok: false, message: 'Envio indisponível agora.' };
   if (!ALLOWED.has(input.type)) return { ok: false, message: 'Envie foto (JPG, PNG, WEBP, HEIC) ou PDF.' };
   if (!(input.size > 0) || input.size > MAX_BYTES) return { ok: false, message: 'Arquivo muito grande (até 10 MB).' };
-  const safe = (input.name ?? 'foto').replace(/[^\w.\-]+/g, '_').slice(-80);
+  const safe = (input.name ?? 'foto').replace(/[^\w.\-]+/g, '_').slice(-80) || 'foto';
   const path = `${s.tenantId}/${s.patientId}/${crypto.randomUUID()}-${safe}`;
   const url = await signUploadUrl(path);
   return url ? { ok: true, url, path } : { ok: false, message: 'Não foi possível preparar o envio.' };
@@ -59,7 +59,7 @@ export async function startPhoneUpload(token: string, input: { name: string; typ
 export async function finishPhoneUpload(token: string, input: { path: string; name: string; type: string }): Promise<{ ok: true } | { ok: false; message: string }> {
   const s = await sessao(token);
   if (!s) return { ok: false, message: 'Este link não vale mais.' };
-  if (!input.path?.startsWith(`${s.tenantId}/${s.patientId}/`) || input.path.includes('..')) return { ok: false, message: 'Envio inválido.' };
+  if (!isPatientUploadPath(input.path, s.tenantId, s.patientId)) return { ok: false, message: 'Envio inválido.' };
   const head = await objectHead(input.path);
   if (!head || head.size > MAX_BYTES || !ALLOWED.has(input.type) || !contentMatchesType(input.type, head.head)) {
     await deleteObject(input.path).catch(() => undefined);

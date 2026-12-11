@@ -12,6 +12,38 @@ function serviceKey(): string | undefined {
   return process.env.SUPABASE_SERVICE_ROLE_KEY;
 }
 
+/**
+ * Caminho seguro para o armazenamento: sem `%` (o `%2e%2e` vira `..` do outro
+ * lado), sem `\`, sem barra no começo, sem pedaço vazio, `.` ou `..`, sem
+ * caractere de controle nem `?`/`#`. Vale para todo helper deste arquivo.
+ */
+export function safeStoragePath(path: unknown): path is string {
+  if (typeof path !== 'string' || !path || path.length > 512) return false;
+  if (/[%\\?#]/.test(path)) return false;
+  for (let i = 0; i < path.length; i++) {
+    const c = path.charCodeAt(i);
+    if (c < 32 || c === 127) return false;
+  }
+  return path.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * O caminho que o passo 1 do envio (`startUpload`) entrega:
+ * `<clínica>/<paciente>/<uuid>-<nome limpo>`. O passo 2 só aceita exatamente isso.
+ */
+export function isPatientUploadPath(path: unknown, tenantId: string, patientId: string): path is string {
+  if (!safeStoragePath(path) || !tenantId || !patientId) return false;
+  const re = new RegExp(`^${escapeRe(tenantId)}/${escapeRe(patientId)}/[0-9a-f-]{36}-[\\w.\\-]{1,80}$`);
+  return re.test(path);
+}
+
+function checked(path: string): string {
+  if (!safeStoragePath(path)) throw new Error('storage: caminho inválido');
+  return path;
+}
+
 export function storageEnabled(): boolean {
   return !!serviceKey();
 }
@@ -34,6 +66,7 @@ async function ensureBucket(): Promise<void> {
 }
 
 export async function uploadObject(path: string, file: File): Promise<void> {
+  checked(path);
   const doUpload = () =>
     fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
       method: 'POST',
@@ -59,6 +92,7 @@ export async function uploadObject(path: string, file: File): Promise<void> {
 
 /** Short-lived signed URL for a private object (default 1h). */
 export async function signObject(path: string, expiresInSeconds = 3600): Promise<string | null> {
+  if (!safeStoragePath(path)) return null;
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET}/${path}`, {
     method: 'POST',
     headers: headers({ 'Content-Type': 'application/json' }),
@@ -77,7 +111,7 @@ export async function signObject(path: string, expiresInSeconds = 3600): Promise
 export async function downloadObject(
   path: string,
 ): Promise<{ bytes: ArrayBuffer; contentType: string } | null> {
-  if (!serviceKey()) return null;
+  if (!serviceKey() || !safeStoragePath(path)) return null;
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
     headers: headers(),
     cache: 'no-store',
@@ -90,6 +124,7 @@ export async function downloadObject(
 }
 
 export async function deleteObject(path: string): Promise<void> {
+  if (!safeStoragePath(path)) return;
   await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
     method: 'DELETE',
     headers: headers(),
@@ -102,7 +137,7 @@ export async function deleteObject(path: string): Promise<void> {
  * Depois o servidor confere o começo do arquivo (`objectHead`) antes de aceitar.
  */
 export async function signUploadUrl(path: string): Promise<string | null> {
-  if (!serviceKey()) return null;
+  if (!serviceKey() || !safeStoragePath(path)) return null;
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/upload/sign/${BUCKET}/${path}`, {
     method: 'POST',
     headers: headers({ 'Content-Type': 'application/json' }),
@@ -126,7 +161,7 @@ export async function signUploadUrl(path: string): Promise<string | null> {
 
 /** Os primeiros bytes e o tamanho de um objeto (para conferir o tipo sem baixar tudo). */
 export async function objectHead(path: string, bytes = 32): Promise<{ head: Uint8Array; size: number; contentType: string } | null> {
-  if (!serviceKey()) return null;
+  if (!serviceKey() || !safeStoragePath(path)) return null;
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, {
     headers: headers({ Range: `bytes=0-${bytes - 1}` }),
     cache: 'no-store',

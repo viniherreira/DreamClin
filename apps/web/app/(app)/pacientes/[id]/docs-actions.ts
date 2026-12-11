@@ -10,7 +10,7 @@ import { isClinicalKind, isDocKind, renderTemplate, sanitizeDocHtml } from '@/li
 import { LINK_TTL_MS, signatureState } from '@/lib/signature';
 import { readQuestions } from '@/lib/questionnaire';
 import { contentMatchesType } from '@/lib/file-sniff';
-import { deleteObject, objectHead, signObject, signUploadUrl, storageEnabled } from '@/lib/storage';
+import { deleteObject, isPatientUploadPath, objectHead, signObject, signUploadUrl, storageEnabled } from '@/lib/storage';
 import { recordPatientEvent } from '@/lib/patient-timeline';
 import { docVariables, ensureDefaultFolders, newToken, readFolderDefaults } from '@/lib/patient-docs';
 import { siteUrl } from '@/lib/company';
@@ -226,7 +226,7 @@ export async function startUploadAction(patientId: string, input: { name: string
   const pasta = await folderOf(c.tenantId, patientId, input.folderId);
   if (input.folderId && !pasta) return { ok: false, message: 'Pasta não encontrada.' };
   if ((pasta?.clinical ?? true) && !c.prontuario) return { ok: false, message: 'Fotos e exames: só quem vê o prontuário.' };
-  const safe = (input.name ?? 'arquivo').replace(/[^\w.\-]+/g, '_').slice(-80);
+  const safe = (input.name ?? 'arquivo').replace(/[^\w.\-]+/g, '_').slice(-80) || 'arquivo';
   const path = `${c.tenantId}/${patientId}/${crypto.randomUUID()}-${safe}`;
   const url = await signUploadUrl(path);
   if (!url) return { ok: false, message: 'Não foi possível preparar o envio. Tente de novo.' };
@@ -237,7 +237,8 @@ export async function startUploadAction(patientId: string, input: { name: string
 export async function finishUploadAction(patientId: string, input: { path: string; name: string; type: string; folderId?: string | null; appointmentId?: string | null }): Promise<Result> {
   const c = await ctx();
   if (!c.ok) return c;
-  if (!input.path?.startsWith(`${c.tenantId}/${patientId}/`) || input.path.includes('..')) return { ok: false, message: 'Envio inválido.' };
+  if (!isPatientUploadPath(input.path, c.tenantId, patientId)) return { ok: false, message: 'Envio inválido.' };
+  if (!(await ownPatient(c.tenantId, patientId))) return { ok: false, message: 'Paciente não encontrado.' };
   const pasta = await folderOf(c.tenantId, patientId, input.folderId);
   const clinico = pasta?.clinical ?? true;
   if (clinico && !c.prontuario) return { ok: false, message: 'Fotos e exames: só quem vê o prontuário.' };
