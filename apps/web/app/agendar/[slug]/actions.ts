@@ -274,7 +274,7 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
     select: { id: true, phoneEncrypted: true },
     take: 20,
   });
-  let patientId = homonimos.find((p) => {
+  const patientId = homonimos.find((p) => {
     try {
       return decrypt(p.phoneEncrypted, key, tenantId).replace(/\D/g, '').endsWith(fone);
     } catch {
