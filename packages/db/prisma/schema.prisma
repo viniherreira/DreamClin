@@ -1090,6 +1090,7 @@ model Appointment {
   @@index([tenantId, status])
   @@index([tenantId, seriesId])
   @@index([tenantId, agendaId, startTime])
+  @@index([tenantId, patientId, startTime])
   @@map("appointments")
 }
 
@@ -1173,6 +1174,7 @@ model Quote {
   @@unique([tenantId, number])
   @@index([tenantId])
   @@index([tenantId, status])
+  @@index([tenantId, patientId])
   @@map("quotes")
 }
 
@@ -2076,6 +2078,7 @@ model Conversation {
   @@index([tenantId, leadId])
   @@index([tenantId, assignedToId])
   @@index([botWakeAt])
+  @@index([tenantId, patientId])
   @@map("conversations")
 }
 
