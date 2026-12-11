@@ -16,6 +16,13 @@ export function toChargeStatus(status: string): ChargeStatus {
       return 'OVERDUE';
     case 'REFUNDED':
     case 'REFUND_REQUESTED':
+    case 'REFUND_IN_PROGRESS':
+      return 'REFUNDED';
+    // Contestação no cartão: o dinheiro está retido. Não volta a "pendente"
+    // (não é uma fatura a pagar de novo) nem mexe no acesso; só fica registrado.
+    case 'CHARGEBACK_REQUESTED':
+    case 'CHARGEBACK_DISPUTE':
+    case 'AWAITING_CHARGEBACK_REVERSAL':
       return 'REFUNDED';
     case 'DELETED':
     case 'CANCELLED':
@@ -41,4 +48,17 @@ export function chargeStatusFromEvent(
 ): ChargeStatus {
   if (event === 'PAYMENT_DELETED' || payment.deleted) return 'CANCELLED';
   return toChargeStatus(payment.status ?? '');
+}
+
+/** Estorno ou contestação de uma cobrança: só se registra, o acesso não muda. */
+export function isRefundOrChargeback(status: string | undefined): boolean {
+  return Boolean(status && (status.startsWith('CHARGEBACK') || status.startsWith('REFUND') || status === 'AWAITING_CHARGEBACK_REVERSAL'));
+}
+
+/**
+ * O status que fica gravado: uma cobrança paga não volta a "pendente" por um
+ * aviso fora de ordem.
+ */
+export function nextChargeStatus(current: string | null | undefined, incoming: ChargeStatus): ChargeStatus {
+  return current === 'PAID' && incoming === 'PENDING' ? 'PAID' : incoming;
 }

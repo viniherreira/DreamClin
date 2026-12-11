@@ -21,9 +21,9 @@ import { NO_SUBSCRIPTION, resolveAccess, type Access } from '@/lib/subscription'
 import { documentError, formatDocument, isValidDocument } from '@/lib/document';
 import { capabilityBlocked } from '@/lib/access';
 import { stopComplimentaryBilling } from '@/lib/complimentary';
-import { billingFor } from '@/crm/addon';
+import { billingFor, monthlyQuoter } from '@/crm/addon';
 import { modulesOf, parseProduct, productAvailable, productOf, PRODUCT_INFO, type Product } from '@/lib/products';
-import { parseTerm, termOf } from '@/lib/terms';
+import { parseTerm, termOf, TERMS } from '@/lib/terms';
 import {
   applyProduct,
   cancelDifference,
@@ -35,6 +35,8 @@ import {
   type PendingDifference,
 } from '@/lib/plan-change';
 import { chargeable } from '@/lib/proration';
+import { nextChargeStatus } from '@/lib/asaas-events';
+import { dropOpenPeriodCharges, lapsedBefore, periodChange } from '@/lib/period-charge';
 
 const EM_CORTESIA = 'Sua clínica está em cortesia: acesso completo, sem cobrança. Não há plano a contratar ou cancelar.';
 
@@ -120,6 +122,11 @@ export interface BillingData {
    * produto (`TIER:PRODUTO`, em centavos; zero quando não há o que pagar).
    */
   differences: { daysLeft: number; periodEnd: string; byPlan: Record<string, number> } | null;
+  /**
+   * O valor por mês que a cobrança sai para cada plano, produto e prazo
+   * (`TIER:PRODUTO:MESES`), já com quem passar do incluído no CRM.
+   */
+  renewalMonthlyCents: Record<string, number>;
 }
 
 /**
@@ -199,6 +206,18 @@ export async function getBillingData(): Promise<BillingData> {
     take: 12,
   });
 
+  // O valor por mês de cada plano, produto e prazo pela mesma conta da cobrança
+  // (com quem passar do incluído no CRM): é o que a tela promete na renovação.
+  const quote = await monthlyQuoter(tenantId);
+  const renewalMonthlyCents: Record<string, number> = {};
+  for (const p of plans) {
+    for (const product of ['COMPLETO', 'AGENDA', 'CRM'] as const) {
+      for (const t of TERMS) {
+        renewalMonthlyCents[`${p.tier}:${product}:${t.months}`] = quote({ plan: p, modules: modulesOf(product), months: t.months });
+      }
+    }
+  }
+
   return {
     plans: plans.map((p) => ({
       tier: p.tier,
@@ -217,6 +236,7 @@ export async function getBillingData(): Promise<BillingData> {
     })),
     difference,
     differences,
+    renewalMonthlyCents,
     product: productOf({ clinicEnabled: atual?.clinicEnabled ?? true, crmEnabled: Boolean(atual?.crmEnabled) }),
     trialOpen: access.status === 'TRIALING' && !subscription?.asaasSubscriptionId,
     trialEndsAt: subscription?.trialEndsAt?.toISOString() ?? null,
@@ -247,19 +267,35 @@ export async function getBillingData(): Promise<BillingData> {
   };
 }
 
-/** Mirrors Asaas charges into our table so the screen works even if Asaas is down. */
+/**
+ * Mirrors Asaas charges into our table so the screen works even if Asaas is down.
+ * Devolve os ids (no Asaas) das cobranças da assinatura atual, ou null se o
+ * Asaas não respondeu.
+ */
 async function syncCharges(
   tenantId: string,
   subscriptionId: string,
   asaasSubscriptionId: string,
-): Promise<void> {
+): Promise<string[] | null> {
   try {
     const payments = await listPayments(asaasSubscriptionId);
+    const [sub, guardadas] = await Promise.all([
+      prisma.subscription.findUnique({ where: { id: subscriptionId }, select: { termMonths: true } }),
+      prisma.charge.findMany({
+        where: { asaasChargeId: { in: payments.map((p) => p.id) } },
+        select: { asaasChargeId: true, status: true, appliedAt: true },
+      }),
+    ]);
+    const antes = new Map(guardadas.map((c) => [c.asaasChargeId, c]));
     for (const p of payments) {
-      const status = toChargeStatus(p.status);
+      const anterior = antes.get(p.id);
+      const status = nextChargeStatus(anterior?.status, toChargeStatus(p.status));
       // Only fetch the PIX code for something still payable — it is an extra
       // round-trip per charge, and a paid invoice has no use for it.
       const pixPayload = status === 'PENDING' || status === 'OVERDUE' ? await getPixCode(p.id) : null;
+      // Fatura aberta vale o prazo atual da assinatura: o Asaas reajusta o valor
+      // dela junto. Paga ou já aplicada, o prazo dela não muda mais.
+      const aberta = (status === 'PENDING' || status === 'OVERDUE') && !anterior?.appliedAt;
 
       await prisma.charge.upsert({
         where: { asaasChargeId: p.id },
@@ -274,19 +310,25 @@ async function syncCharges(
           invoiceUrl: p.invoiceUrl ?? null,
           bankSlipUrl: p.bankSlipUrl ?? null,
           pixPayload,
+          change: periodChange(sub?.termMonths),
         },
         update: {
           status,
+          // O valor de agora: trocar de plano reajusta a fatura aberta no Asaas.
+          amountCents: Math.round(p.value * 100),
           paidAt: p.paymentDate ? new Date(p.paymentDate) : null,
           invoiceUrl: p.invoiceUrl ?? null,
           bankSlipUrl: p.bankSlipUrl ?? null,
           ...(pixPayload ? { pixPayload } : {}),
+          ...(aberta ? { change: periodChange(sub?.termMonths) } : {}),
         },
       });
     }
+    return payments.map((p) => p.id);
   } catch {
     // Asaas unreachable: fall back to what we already stored rather than
     // failing the whole screen. The clinic still sees its last known invoice.
+    return null;
   }
 }
 
@@ -445,6 +487,13 @@ export async function choosePlan(
         : existing?.cancelledAt && existing.currentPeriodEnd > agora
           ? existing.currentPeriodEnd
           : agora;
+      // Volta depois de deixar vencer (fatura vencida ou removida sem pagar, ou
+      // assinatura atrasada, suspensa ou cancelada com o período já acabado):
+      // o acesso volta com o pagamento, sem nova tolerância de graça. Senão
+      // cancelar e assinar de novo dava mais 7 dias a cada vez. Quem acabou o
+      // teste sem nunca ter assinado continua com a tolerância de sempre.
+      const voltaDepoisDeVencer =
+        !testeAberto && existing !== null && existing.currentPeriodEnd <= agora && (await lapsedBefore(existing));
 
       const sub = await createSubscription({
         customerId,
@@ -481,7 +530,9 @@ export async function choosePlan(
           // a cobrança nova. Sem isto o status ficava SUSPENDED ou CANCELLED
           // e a tolerância antiga já vencida, e escolher o plano não devolvia o
           // acesso, ao contrário do que o aviso promete.
-          ...(testeAberto ? {} : { status: 'ACTIVE' as const, trialEndsAt: null, graceEndsAt: null }),
+          ...(testeAberto
+            ? {}
+            : { status: 'ACTIVE' as const, trialEndsAt: null, graceEndsAt: voltaDepoisDeVencer ? agora : null }),
         },
       });
     }
@@ -489,10 +540,17 @@ export async function choosePlan(
     await applyProduct(tenantId, userId, product);
 
     const fresh = await prisma.subscription.findUnique({ where: { tenantId } });
-    if (fresh?.asaasSubscriptionId) await syncCharges(tenantId, fresh.id, fresh.asaasSubscriptionId);
+    const daAssinatura = fresh?.asaasSubscriptionId ? await syncCharges(tenantId, fresh.id, fresh.asaasSubscriptionId) : null;
 
+    // Só a fatura da assinatura atual: uma aberta de uma assinatura antiga
+    // levaria a clínica a pagar uma cobrança que já não vale.
     const openCharge = await prisma.charge.findFirst({
-      where: { tenantId, kind: 'PERIOD', status: { in: ['PENDING', 'OVERDUE'] } },
+      where: {
+        tenantId,
+        kind: 'PERIOD',
+        status: { in: ['PENDING', 'OVERDUE'] },
+        ...(daAssinatura ? { asaasChargeId: { in: daAssinatura } } : {}),
+      },
       orderBy: { dueDate: 'asc' },
       select: { invoiceUrl: true },
     });
@@ -598,6 +656,15 @@ export async function cancelPlan(): Promise<{ ok: boolean; error?: string; until
           'Não foi possível cancelar a cobrança agora. Tente de novo em alguns minutos. Nada foi alterado.',
       };
     }
+  }
+
+  // Apagar a assinatura não apaga as faturas já emitidas: elas seguem vivas no
+  // Asaas, com lembrete e tudo. Saem uma a uma, como na cortesia. A que o Asaas
+  // recusar fica aberta e aparece na tela (o cancelamento vale do mesmo jeito).
+  if (isConfigured()) {
+    await dropOpenPeriodCharges(subscription.id).catch((e) =>
+      console.error('[cobranca] faturas abertas não removidas', tenantId, e instanceof Error ? e.message : e),
+    );
   }
 
   await prisma.subscription.update({

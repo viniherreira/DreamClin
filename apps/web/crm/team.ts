@@ -109,6 +109,14 @@ export async function updateMember(
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const alvo = await prisma.user.findFirst({ where: { id: userId, tenantId, active: true }, select: { id: true, role: true, crmRole: true } });
   if (!alvo) return { ok: false, message: 'Pessoa não encontrada na equipe.' };
+  // Cargo e permissões de quem cuida da equipe (dono, administração) só por
+  // quem também cuida: um gestor do CRM da recepção não mexe no do administrador.
+  if ((patch.crmRole !== undefined || patch.rights !== undefined) && alvo.id !== actorId && can(alvo.role, 'equipe')) {
+    const ator = await prisma.user.findFirst({ where: { id: actorId, tenantId, active: true }, select: { role: true } });
+    if (!can(ator?.role, 'equipe')) {
+      return { ok: false, message: 'Só quem cuida da equipe pode mudar o cargo no CRM de um administrador.' };
+    }
+  }
   const data: Prisma.UserUpdateInput = {};
   if (patch.crmRole !== undefined) {
     if (!isCrmRole(patch.crmRole)) return { ok: false, message: 'Cargo inválido.' };

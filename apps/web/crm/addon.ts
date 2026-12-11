@@ -12,6 +12,7 @@ import {
 } from './billing';
 import type { Modules } from '@/lib/products';
 import { periodTotalCents, planForTerm, termOf, type AsaasCycle } from '@/lib/terms';
+import { setOpenPeriodTerm } from '@/lib/period-charge';
 
 /**
  * O CRM como adicional pago: ligar (com teste de 14 dias na primeira vez),
@@ -126,6 +127,8 @@ export async function syncBillingValue(
     termOf(sub.termMonths).cycle,
   );
   await prisma.subscription.update({ where: { id: sub.id }, data: { billedValueCents: valueCents } });
+  // A fatura aberta foi reajustada lá para o valor (e o prazo) de agora.
+  await setOpenPeriodTerm(sub.id, sub.termMonths);
   return { sent: true, valueCents };
 }
 

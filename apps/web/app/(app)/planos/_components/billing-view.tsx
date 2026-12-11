@@ -101,7 +101,10 @@ function ResumoAssinatura({ data }: { data: BillingData }) {
         {PRODUCT_INFO[data.product].name} {plano.name}
         <span className="text-muted-foreground">
           {' '}
-          · {brl(productPriceCents(planForTerm(plano, data.termMonths), data.product))}/mês no plano de {data.termMonths} meses
+          · {brl(
+            (data.renewalMonthlyCents[`${plano.tier}:${data.product}:${data.termMonths}`] ?? 0) ||
+              productPriceCents(planForTerm(plano, data.termMonths), data.product),
+          )}/mês no plano de {data.termMonths} meses
         </span>
       </>
     ) : (
@@ -859,7 +862,10 @@ export function BillingView({
           const plan = data.plans.find((p) => p.tier === escolha.tier);
           if (!plan) return null;
           const nome = `${PRODUCT_INFO[escolha.product].name} ${plan.name}`;
-          const porMes = productPriceCents(planForTerm(plan, prazo), escolha.product);
+          // O valor da cobrança vem do servidor (com quem passar do incluído no CRM);
+          // a tabela de preços fica só de reserva.
+          const doServidor = data.renewalMonthlyCents[`${escolha.tier}:${escolha.product}:${prazo}`];
+          const porMes = doServidor && doServidor > 0 ? doServidor : productPriceCents(planForTerm(plan, prazo), escolha.product);
           const total = brl(periodTotalCents(porMes, prazo));
           const mesmo = plan.current && escolha.product === data.product;
           const aviso = mudancaDeModulos(data.product, escolha.product);

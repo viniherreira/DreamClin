@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   ageFromBirth,
+  billingDay,
   clinicNowMinutes,
   clinicToday,
   instantDateTimeShortBR,
@@ -88,5 +89,17 @@ describe('ageFromBirth', () => {
     expect(ageFromBirth('', '2026-11-15')).toBeNull();
     expect(ageFromBirth('não é data', '2026-11-15')).toBeNull();
     expect(ageFromBirth('2030-01-01T00:00:00.000Z', '2026-11-15')).toBeNull();
+  });
+});
+
+describe('billingDay', () => {
+  it('instante vira o dia no fuso da clínica', () => {
+    // 22h30 de 23/12 em São Paulo já é 24/12 em UTC.
+    expect(billingDay(new Date('2026-12-24T01:30:00.000Z'))).toBe('2026-12-23');
+    expect(billingDay(new Date('2026-12-23T15:00:00.000Z'))).toBe('2026-12-23');
+  });
+
+  it('data de parede (meia-noite UTC) fica como está', () => {
+    expect(billingDay(new Date('2027-03-10T00:00:00.000Z'))).toBe('2027-03-10');
   });
 });

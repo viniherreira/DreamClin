@@ -17,6 +17,18 @@ export function clinicDayOf(d: Date | string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: CLINIC_TZ }).format(new Date(d));
 }
 
+/**
+ * O dia (AAAA-MM-DD) de um vencimento mandado ao Asaas. Data de parede (gravada
+ * à meia-noite UTC, como o fim do período) vale como está; um instante (agora,
+ * fim do teste) vira o dia no fuso da clínica. Pelo dia UTC, às 22h no Brasil o
+ * vencimento já caía no dia seguinte.
+ */
+export function billingDay(d: Date): string {
+  const parede =
+    d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+  return parede ? d.toISOString().slice(0, 10) : clinicDayOf(d);
+}
+
 /** Wall-clock HH:mm of a stored datetime (read from UTC components). */
 export function wallClockTime(d: Date | string): string {
   const date = typeof d === 'string' ? new Date(d) : d;

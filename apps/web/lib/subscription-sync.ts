@@ -62,21 +62,44 @@ export async function reconcileSubscriptions(now: Date = new Date()): Promise<Re
       );
     }
 
-    const access = resolveAccess({ ...sub, billingLinked: Boolean(sub.asaasSubscriptionId) }, now);
-    if (access.status === sub.status) continue;
-
-    await prisma.subscription.update({
+    // Lido de novo: o webhook pode ter registrado um pagamento enquanto as
+    // etapas acima conversavam com o Asaas. Decidir pela leitura do começo
+    // podia gravar "atrasada" por cima de quem acabou de pagar.
+    const atual = await prisma.subscription.findUnique({
       where: { id: sub.id },
+      select: {
+        status: true,
+        trialEndsAt: true,
+        currentPeriodEnd: true,
+        graceEndsAt: true,
+        cancelledAt: true,
+        complimentary: true,
+        asaasSubscriptionId: true,
+      },
+    });
+    if (!atual) continue;
+
+    const access = resolveAccess({ ...atual, billingLinked: Boolean(atual.asaasSubscriptionId) }, now);
+    // Em dia, a tolerância antiga sai: senão, no próximo vencimento ela já
+    // estaria vencida e a clínica perderia os dias de tolerância.
+    const limparTolerancia = access.status === 'ACTIVE' && atual.graceEndsAt !== null;
+    if (access.status === atual.status && !limparTolerancia) continue;
+
+    // Só grava se ninguém mudou o status desde a leitura.
+    const r = await prisma.subscription.updateMany({
+      where: { id: sub.id, status: atual.status },
       data: {
         status: access.status,
         // Fixa a janela de tolerância na primeira vez que notamos o vencimento,
         // para ela não escorregar se a data do período for editada depois.
-        ...(access.status === 'PAST_DUE' && !sub.graceEndsAt
-          ? { graceEndsAt: new Date(sub.currentPeriodEnd.getTime() + GRACE_DAYS * DAY_MS) }
+        ...(access.status === 'PAST_DUE' && !atual.graceEndsAt
+          ? { graceEndsAt: new Date(atual.currentPeriodEnd.getTime() + GRACE_DAYS * DAY_MS) }
           : {}),
+        ...(limparTolerancia ? { graceEndsAt: null } : {}),
       },
     });
-    transitions.push({ tenantId: sub.tenantId, from: sub.status, to: access.status });
+    if (r.count === 0 || access.status === atual.status) continue;
+    transitions.push({ tenantId: sub.tenantId, from: atual.status, to: access.status });
   }
 
   return { checked: subscriptions.length, changed: transitions.length, transitions };

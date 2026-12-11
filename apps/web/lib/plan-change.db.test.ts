@@ -241,4 +241,82 @@ describe.skipIf(!process.env.DATABASE_URL)('diferença no meio do período (banc
     expect(removidas).toContain(criadas.at(-1)!.id);
     expect(await pendingDifference(tenant.id)).toBeNull();
   });
+
+  it('o valor da renovação na tela é o mesmo da cobrança, com quem passa do incluído no CRM', async () => {
+    const { billingFor, monthlyQuoter } = await import('@/crm/addon');
+    const { modulesOf } = await import('./products');
+    const quote = await monthlyQuoter(tenant.id, agora);
+    for (const product of ['COMPLETO', 'AGENDA', 'CRM'] as const) {
+      for (const months of [3, 6, 12]) {
+        const cobranca = await billingFor(tenant.id, profissional, modulesOf(product), agora, months);
+        expect(quote({ plan: profissional, modules: modulesOf(product), months })).toBe(cobranca.monthlyCents);
+      }
+    }
+  });
+
+  it('vencimento da diferença: no máximo na véspera do fim do período, nunca no passado', async () => {
+    const { differenceDueDate } = await import('./plan-change');
+    const fimP = new Date('2027-12-08T00:00:00.000Z');
+    expect(differenceDueDate(new Date('2027-12-06T12:00:00.000Z'), fimP)).toEqual(new Date('2027-12-07T00:00:00.000Z'));
+    const hoje = new Date('2027-12-07T12:00:00.000Z');
+    expect(differenceDueDate(hoje, fimP)).toEqual(hoje);
+    expect(differenceDueDate(agora, fimP).getTime() - agora.getTime()).toBe(3 * 86_400_000);
+  });
+
+  it('clique duplo abre uma cobrança só', async () => {
+    await prisma.subscription.update({ where: { id: sub.id }, data: { tier: 'ESSENCIAL', paidMonthlyCents: agendaEssencial, crmEnabled: false } });
+    const antes = asaas.createPayment.mock.calls.length;
+    const [a, b] = await Promise.all([requestChange(tenant.id, subir, asaas, agora), requestChange(tenant.id, subir, asaas, agora)]);
+    expect(a.status).toBe('pending');
+    expect(b.status).toBe('pending');
+    if (a.status !== 'pending' || b.status !== 'pending') return;
+    expect(a.charge.id).toBe(b.charge.id);
+    expect(asaas.createPayment.mock.calls.length).toBe(antes + 1);
+    expect(await prisma.charge.count({ where: { tenantId: tenant.id, kind: 'DIFFERENCE', status: 'PENDING', appliedAt: null } })).toBe(1);
+    // A cobrança guarda o fim do período cotado.
+    const c = await prisma.charge.findUniqueOrThrow({ where: { id: a.charge.id } });
+    expect((c.change as { periodEnd?: string }).periodEnd).toBe(fim.toISOString());
+    expect(c.asaasChargeId).toBe(criadas.at(-1)!.id);
+  });
+
+  it('diferença paga depois da renovação: o plano muda, mas o valor pago do período novo não sobe', async () => {
+    const c = (await pendingDifference(tenant.id))!;
+    // Renovou (período novo pago no plano antigo) antes de a diferença ser paga.
+    const fimNovo = new Date('2028-12-08T00:00:00.000Z');
+    await prisma.subscription.update({ where: { id: sub.id }, data: { currentPeriodStart: fim, currentPeriodEnd: fimNovo } });
+    const pagaEm = new Date('2027-12-09T12:00:00.000Z');
+    situacao.set(criadas.at(-1)!.id, 'RECEIVED');
+    await refreshDifferences(tenant.id, asaas, pagaEm);
+
+    const s = await assinatura();
+    expect(s.tier).toBe('PROFISSIONAL');
+    expect(s.paidMonthlyCents).toBe(agendaEssencial);
+    expect((await prisma.charge.findUniqueOrThrow({ where: { id: c.id } })).appliedAt).not.toBeNull();
+    expect(await prisma.auditLog.count({ where: { tenantId: tenant.id, action: 'PLAN_DIFFERENCE_AFTER_RENEWAL' } })).toBe(1);
+    // Na próxima mudança, a diferença é calculada contra o que o período novo pagou.
+    expect((await quoteChange(tenant.id, { ...subir, tier: 'CLINICA' }, pagaEm))?.period.paidMonthlyCents).toBe(agendaEssencial);
+    await prisma.subscription.update({ where: { id: sub.id }, data: { currentPeriodStart: inicio, currentPeriodEnd: fim } });
+  });
+
+  it('trocar para um produto sem o CRM remove a cobrança do CRM depois do teste', async () => {
+    const { applyProduct } = await import('./plan-change');
+    await prisma.subscription.update({ where: { id: sub.id }, data: { clinicEnabled: true, crmEnabled: true } });
+    const id = `pay_cov_${suffix}`;
+    const cov = await prisma.charge.create({
+      data: {
+        tenantId: tenant.id,
+        subscriptionId: sub.id,
+        kind: 'DIFFERENCE',
+        change: { type: 'coverage', monthlyCents: 1, label: 'CRM, depois do teste grátis' },
+        amountCents: 900,
+        status: 'PENDING',
+        dueDate: agora,
+        asaasChargeId: id,
+      },
+    });
+    await applyProduct(tenant.id, dono.id, 'AGENDA', asaas);
+    expect((await assinatura()).crmEnabled).toBe(false);
+    expect((await prisma.charge.findUniqueOrThrow({ where: { id: cov.id } })).status).toBe('CANCELLED');
+    expect(removidas).toContain(id);
+  });
 });

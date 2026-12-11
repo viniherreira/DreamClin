@@ -1,7 +1,7 @@
 import { prisma, type Prisma } from '@clinicaiq/db';
 import { monthlyQuoter, syncBillingValue, turnOffCrm, type BillingGateway } from '@/crm/addon';
 import { CRM_ELIGIBLE_ROLES, crmStatus } from '@/crm/billing';
-import { chargeStatusFromEvent } from './asaas-events';
+import { chargeStatusFromEvent, nextChargeStatus } from './asaas-events';
 import { modulesOf, parseProduct, parseTier, PRODUCT_INFO, type Product, type Tier } from './products';
 import { DIFFERENCE_DUE_DAYS, chargeable, daysLeft, differenceCents, runningPeriod, type RunningPeriod } from './proration';
 import { GRACE_DAYS } from './subscription';
@@ -33,8 +33,11 @@ export type PlanChange =
   /** O CRM depois do teste grátis: o período pago não o incluía. */
   | { type: 'coverage' };
 
-/** O que fica guardado na cobrança: a mudança, o valor por mês que ela passa a cobrir e o nome dela. */
-type Stored = PlanChange & { monthlyCents: number; label: string };
+/**
+ * O que fica guardado na cobrança: a mudança, o valor por mês que ela passa a
+ * cobrir, o nome dela e o fim do período cotado (ausente nas cobranças antigas).
+ */
+type Stored = PlanChange & { monthlyCents: number; label: string; periodEnd?: string };
 
 export interface PendingDifference {
   id: string;
@@ -101,7 +104,11 @@ const PLAN_PRICE = {
 function readStored(value: unknown): Stored | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
-  const base = { monthlyCents: typeof v.monthlyCents === 'number' ? v.monthlyCents : 0, label: typeof v.label === 'string' ? v.label : 'Mudança no plano' };
+  const base = {
+    monthlyCents: typeof v.monthlyCents === 'number' ? v.monthlyCents : 0,
+    label: typeof v.label === 'string' ? v.label : 'Mudança no plano',
+    ...(typeof v.periodEnd === 'string' ? { periodEnd: v.periodEnd } : {}),
+  };
   if (v.type === 'plan') {
     const tier = parseTier(v.tier);
     const product = parseProduct(v.product);
@@ -267,6 +274,25 @@ export async function requestChange(
   gateway?: ChangeGateway,
   now: Date = new Date(),
 ): Promise<ChangeRequest> {
+  return requestChangeOnce(tenantId, pedido, gateway, now, 0);
+}
+
+/** Vencimento da diferença: em poucos dias, e no máximo na véspera do fim do período. */
+export function differenceDueDate(now: Date, periodEnd: Date): Date {
+  const limite = new Date(now.getTime() + DIFFERENCE_DUE_DAYS * DAY_MS);
+  const vespera = new Date(periodEnd.getTime() - DAY_MS);
+  const due = limite < vespera ? limite : vespera;
+  // Período acabando hoje: vence hoje (o Asaas não aceita vencimento no passado).
+  return due < now ? now : due;
+}
+
+async function requestChangeOnce(
+  tenantId: string,
+  pedido: PlanChange,
+  gateway: ChangeGateway | undefined,
+  now: Date,
+  tentativa: number,
+): Promise<ChangeRequest> {
   const aberta = await prisma.charge.findFirst({ where: { tenantId, ...OPEN }, orderBy: { createdAt: 'desc' } });
   const anterior = aberta ? readStored(aberta.change) : null;
 
@@ -299,25 +325,21 @@ export async function requestChange(
     return { status: 'blocked', message: 'Cobrança ainda não configurada. Fale com o suporte.' };
   }
 
-  if (aberta && substitui) await dropCharge(aberta.id, aberta.asaasChargeId, gw);
+  // Vence em poucos dias, e nunca no fim do período ou depois: passado o fim,
+  // a renovação já cobre tudo e a diferença deixa de fazer sentido.
+  const dueDate = differenceDueDate(now, cotacao.period.end);
+  // O fim do período cotado vai junto: paga depois de uma renovação, a
+  // diferença não vale para o período novo.
+  const stored: Stored = { ...change, monthlyCents: cotacao.monthlyCents, label: cotacao.label, periodEnd: cotacao.period.end.toISOString() };
 
-  // Vence em poucos dias, e nunca depois do período: passado o fim, a renovação
-  // já cobre tudo e a diferença deixa de fazer sentido.
-  const limite = new Date(now.getTime() + DIFFERENCE_DUE_DAYS * DAY_MS);
-  const dueDate = limite < cotacao.period.end ? limite : cotacao.period.end;
-  const payment = await gw.createPayment({
-    customerId: sub.asaasCustomerId,
-    tenantId,
-    valueCents: cotacao.cents,
-    dueDate,
-    description: `DreamClin: ${cotacao.label}, diferença até ${dataBR(cotacao.period.end)}`,
-  });
-  const pixPayload = await gw.getPixCode(payment.id).catch(() => null);
-
-  const stored: Stored = { ...change, monthlyCents: cotacao.monthlyCents, label: cotacao.label };
-  const actor = change.type === 'plan' || change.type === 'crm' ? change.userId : change.type === 'seats' ? change.actorId : null;
-  const [charge] = await prisma.$transaction([
-    prisma.charge.create({
+  // Reserva a cobrança antes de falar com o Asaas. A trava por clínica (só na
+  // conferência e na reserva) faz um clique duplo esperar e achar a cobrança
+  // do primeiro, em vez de abrir uma segunda.
+  const reserva = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`plan-change:${tenantId}`}))`;
+    const ultima = await tx.charge.findFirst({ where: { tenantId, ...OPEN }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+    if ((ultima?.id ?? null) !== (aberta?.id ?? null)) return null;
+    return tx.charge.create({
       data: {
         tenantId,
         subscriptionId: sub.id,
@@ -326,16 +348,52 @@ export async function requestChange(
         amountCents: cotacao.cents,
         status: 'PENDING',
         dueDate,
-        asaasChargeId: payment.id,
-        invoiceUrl: payment.invoiceUrl ?? null,
-        bankSlipUrl: payment.bankSlipUrl ?? null,
-        pixPayload,
       },
+    });
+  });
+  if (!reserva) {
+    // Outro pedido abriu (ou trocou) a cobrança enquanto este era calculado:
+    // confere de novo contra ela.
+    if (tentativa >= 2) return { status: 'blocked', message: 'Já existe uma mudança aguardando pagamento. Atualize a página.' };
+    return requestChangeOnce(tenantId, pedido, gateway, now, tentativa + 1);
+  }
+
+  let payment: Awaited<ReturnType<ChangeGateway['createPayment']>>;
+  try {
+    if (aberta && substitui) await dropCharge(aberta.id, aberta.asaasChargeId, gw);
+    payment = await gw.createPayment({
+      customerId: sub.asaasCustomerId,
+      tenantId,
+      valueCents: cotacao.cents,
+      dueDate,
+      description: `DreamClin: ${cotacao.label}, diferença até ${dataBR(cotacao.period.end)}`,
+    });
+  } catch (e) {
+    // Nada foi criado no Asaas: a reserva sai.
+    await prisma.charge.delete({ where: { id: reserva.id } }).catch(() => undefined);
+    throw e;
+  }
+  const pixPayload = await gw.getPixCode(payment.id).catch(() => null);
+
+  const actor = change.type === 'plan' || change.type === 'crm' ? change.userId : change.type === 'seats' ? change.actorId : null;
+  const [ligada] = await prisma.$transaction([
+    prisma.charge.updateMany({
+      where: { id: reserva.id, status: 'PENDING' },
+      data: { asaasChargeId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, bankSlipUrl: payment.bankSlipUrl ?? null, pixPayload },
     }),
     prisma.auditLog.create({
       data: { tenantId, userId: actor, action: `PLAN_DIFFERENCE_REQUESTED_${change.type.toUpperCase()}`, entity: 'Subscription', entityId: sub.id },
     }),
   ]);
+  if (ligada.count === 0) {
+    // A reserva foi substituída enquanto o Asaas respondia: esta cobrança não vale.
+    await gw.deletePayment(payment.id).catch((e) =>
+      console.error('[plano] cobrança da diferença sobrando no Asaas', payment.id, e instanceof Error ? e.message : e),
+    );
+    const atual = await pendingDifference(tenantId);
+    return atual ? { status: 'pending', charge: atual } : { status: 'blocked', message: 'Já existe uma mudança aguardando pagamento. Atualize a página.' };
+  }
+  const charge = await prisma.charge.findUniqueOrThrow({ where: { id: reserva.id } });
   return { status: 'pending', charge: toPending(charge) };
 }
 
@@ -344,7 +402,7 @@ export async function requestChange(
  * ele se ninguém tiver, senão a clínica pagaria por um CRM que ninguém abre.
  * Sem o CRM, os leads ficam guardados para quando religar.
  */
-export async function applyProduct(tenantId: string, userId: string, product: Product) {
+export async function applyProduct(tenantId: string, userId: string, product: Product, gateway?: ChangeGateway) {
   const m = modulesOf(product);
   const sub = await prisma.subscription.findUnique({ where: { tenantId }, select: { id: true, clinicEnabled: true, crmEnabled: true } });
   if (!sub) return;
@@ -364,12 +422,19 @@ export async function applyProduct(tenantId: string, userId: string, product: Pr
       data: { tenantId, userId, action: `PRODUCT_CHANGED_${product}`, entity: 'Subscription', entityId: sub.id },
     }),
   ]);
+  // CRM desligado pela troca de plano: a cobrança do CRM depois do teste (e as
+  // de acesso ao CRM) deixam de fazer sentido.
+  if (sub.crmEnabled && !m.crmEnabled) {
+    await dropCrmDifferences(tenantId, gateway).catch((e) =>
+      console.error('[plano] cobrança do CRM não removida', tenantId, e instanceof Error ? e.message : e),
+    );
+  }
 }
 
 async function apply(tenantId: string, subscriptionId: string, s: Stored, gw: ChangeGateway, now: Date) {
   if (s.type === 'plan') {
     await prisma.subscription.update({ where: { id: subscriptionId }, data: { tier: s.tier, termMonths: s.months } });
-    await applyProduct(tenantId, s.userId, s.product);
+    await applyProduct(tenantId, s.userId, s.product, gw);
   } else if (s.type === 'seats') {
     const pessoas = await prisma.user.findMany({
       where: { tenantId, id: { in: s.userIds }, active: true, crmSeat: false, role: { in: [...CRM_ELIGIBLE_ROLES] } },
@@ -394,11 +459,22 @@ async function apply(tenantId: string, subscriptionId: string, s: Stored, gw: Ch
 
   // O período em curso passa a cobrir o valor novo. Nunca desce: o que já foi
   // pago continua valendo até o fim.
-  const atual = await prisma.subscription.findUnique({ where: { id: subscriptionId }, select: { paidMonthlyCents: true } });
-  await prisma.subscription.update({
-    where: { id: subscriptionId },
-    data: { paidMonthlyCents: Math.max(atual?.paidMonthlyCents ?? 0, s.monthlyCents) },
-  });
+  const atual = await prisma.subscription.findUnique({ where: { id: subscriptionId }, select: { paidMonthlyCents: true, currentPeriodEnd: true } });
+  const mesmoPeriodo = !s.periodEnd || !atual || atual.currentPeriodEnd.getTime() === Date.parse(s.periodEnd);
+  if (mesmoPeriodo) {
+    await prisma.subscription.update({
+      where: { id: subscriptionId },
+      data: { paidMonthlyCents: Math.max(atual?.paidMonthlyCents ?? 0, s.monthlyCents) },
+    });
+  } else {
+    // Paga depois da renovação: a diferença era do período que acabou. A
+    // mudança vale, mas o período novo continua com o valor que pagou; a
+    // próxima mudança calcula a diferença contra ele.
+    console.warn('[plano] diferença paga depois da renovação; valor pago do período novo mantido', subscriptionId);
+    await prisma.auditLog.create({
+      data: { tenantId, action: 'PLAN_DIFFERENCE_AFTER_RENEWAL', entity: 'Subscription', entityId: subscriptionId, metadata: { periodoCotado: s.periodEnd } },
+    });
+  }
 
   // A próxima renovação já sai no valor (e no prazo) novos. Se o Asaas falhar,
   // a mudança vale e a rotina diária acerta o valor depois.
@@ -436,21 +512,30 @@ export async function applyPaidDifference(chargeId: string, gateway?: ChangeGate
  * depender de o aviso do Asaas já ter chegado.
  */
 export async function refreshDifferences(tenantId: string, gateway?: ChangeGateway, now: Date = new Date()): Promise<void> {
-  const abertas = await prisma.charge.findMany({ where: { tenantId, ...OPEN, asaasChargeId: { not: null } } });
+  // As abertas e as pagas que ainda não foram aplicadas (o aviso do Asaas
+  // chegou, mas aplicar deu erro): esta é a nova tentativa.
+  const abertas = await prisma.charge.findMany({
+    where: { tenantId, kind: 'DIFFERENCE', appliedAt: null, status: { in: ['PENDING', 'OVERDUE', 'PAID'] }, asaasChargeId: { not: null } },
+  });
   if (!abertas.length) return;
   const gw = gateway ?? (await defaultGateway());
   if (!gw.configured()) return;
   for (const c of abertas) {
     const p = await gw.getPayment(c.asaasChargeId!);
-    const status = chargeStatusFromEvent(undefined, p);
-    const paidAt = p.paymentDate ? new Date(p.paymentDate) : status === 'PAID' ? now : null;
-    if (status !== c.status || paidAt) {
+    const status = nextChargeStatus(c.status, chargeStatusFromEvent(undefined, p));
+    const paidAt = p.paymentDate ? new Date(p.paymentDate) : status === 'PAID' ? (c.paidAt ?? now) : null;
+    if (status !== c.status || (paidAt && !c.paidAt)) {
       await prisma.charge.update({
         where: { id: c.id },
         data: { status, paidAt, invoiceUrl: p.invoiceUrl ?? undefined, bankSlipUrl: p.bankSlipUrl ?? undefined },
       });
     }
-    if (status === 'PAID' && Math.round((p.value ?? 0) * 100) >= c.amountCents) await applyPaidDifference(c.id, gw, now);
+    if (status === 'PAID' && Math.round((p.value ?? 0) * 100) >= c.amountCents) {
+      // Uma cobrança com problema não impede as outras de serem aplicadas.
+      await applyPaidDifference(c.id, gw, now).catch((e) =>
+        console.error('[plano] diferença paga, mudança não aplicada', c.id, e instanceof Error ? e.message : e),
+      );
+    }
   }
 }
 
