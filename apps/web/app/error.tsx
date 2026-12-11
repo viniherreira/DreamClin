@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
+import { startTransition, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { RotateCw, ArrowLeft } from 'lucide-react';
 import { reportError } from '@/lib/observability';
 
@@ -12,6 +13,14 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
+  // Só reset() não busca de novo o que veio do servidor; com refresh, tentar de novo funciona.
+  const tentarDeNovo = () =>
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+
   useEffect(() => {
     reportError(error, { digest: error.digest });
   }, [error]);
@@ -26,7 +35,7 @@ export default function Error({
         Tivemos um problema ao carregar esta página. Já registramos o ocorrido. Você pode tentar de novo.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={reset} className="btn-primary btn-md">
+        <button type="button" onClick={tentarDeNovo} className="btn-primary btn-md">
           <RotateCw className="h-4 w-4" aria-hidden="true" /> Tentar novamente
         </button>
         <Link href="/dashboard" className="btn-outline btn-md">

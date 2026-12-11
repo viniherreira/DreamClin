@@ -50,10 +50,19 @@ describe('Google Ads: regras', () => {
 
   it('configuração guardada: sem token não há conexão', () => {
     expect(readGoogleAdsSettings({ googleAds: { customerId: '1234567890' } })).toBeNull();
-    expect(readGoogleAdsSettings({ googleAds: { refreshTokenEncrypted: 'x', customerId: '123-456-7890', loginCustomerId: 'lixo' } })).toMatchObject({
-      customerId: '1234567890',
-      loginCustomerId: null,
-    });
+    // A conexão antiga (uma conta só) vira uma lista de uma conta.
+    expect(readGoogleAdsSettings({ googleAds: { refreshTokenEncrypted: 'x', customerId: '123-456-7890', loginCustomerId: 'lixo', accountName: 'Clínica' } })?.accounts).toEqual([
+      { id: '1234567890', loginCustomerId: null, name: 'Clínica', currency: null },
+    ]);
+    expect(readGoogleAdsSettings({ googleAds: { refreshTokenEncrypted: 'x', customerId: null } })?.accounts).toEqual([]);
+    expect(
+      readGoogleAdsSettings({
+        googleAds: { refreshTokenEncrypted: 'x', accounts: [{ id: '111-111-1111', name: 'A' }, { id: '2222222222', loginCustomerId: '9999999999' }, { id: 'x' }] },
+      })?.accounts.map((a) => [a.id, a.loginCustomerId]),
+    ).toEqual([
+      ['1111111111', null],
+      ['2222222222', '9999999999'],
+    ]);
   });
 
   it('erros do Google em português', () => {

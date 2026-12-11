@@ -17,7 +17,7 @@ export const metadata: Metadata = pageMetadata({
 export default function PrivacidadePage() {
   const b = COMPANY.brand;
   return (
-    <LegalPage title="Política de Privacidade" updated="12 de novembro de 2026">
+    <LegalPage title="Política de Privacidade" updated="8 de dezembro de 2026">
       <p>
         Esta política explica como o {b} trata dados pessoais, de acordo com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018, a
         &ldquo;LGPD&rdquo;).
@@ -76,7 +76,7 @@ export default function PrivacidadePage() {
       <p>
         As mensagens enviadas e recebidas pelo WhatsApp passam pela plataforma do WhatsApp, da Meta, que também trata esses dados de
         acordo com as políticas dela. As mensagens ficam guardadas no {b} para a clínica acompanhar as conversas. Quem não quiser
-        receber mensagens de transmissão pode responder &ldquo;SAIR&rdquo;.
+        receber mensagens de transmissão pode pedir à clínica, por ela mesma ou pelo próprio WhatsApp, e deixa de recebê-las.
       </p>
 
       <h3>Anúncios da clínica na Meta</h3>
@@ -108,6 +108,71 @@ export default function PrivacidadePage() {
         </li>
       </ul>
 
+      <h3>Anúncios da clínica no Google Ads</h3>
+      <p>
+        A clínica pode conectar o {b} à conta do Google Ads dela. Essa conexão é opcional, feita por um gestor da clínica na janela
+        do próprio Google, e pode ser desfeita a qualquer momento em CRM &rsaquo; Canais.
+      </p>
+      <ul>
+        <li>
+          <strong>O que pedimos ao Google:</strong> só a permissão do Google Ads. Não pedimos acesso a e-mails, contatos, agenda nem
+          arquivos da conta do Google.
+        </li>
+        <li>
+          <strong>O que lemos:</strong> a lista das contas de anúncios que o e-mail alcança (nome, número e moeda) e, das contas
+          escolhidas, os números de desempenho (valor investido, impressões, cliques e conversões) por campanha, anúncio, dia,
+          horário, aparelho, rede, faixa de idade e gênero, além do nome das campanhas, dos grupos e dos anúncios. São números
+          somados: não recebemos dados de quem viu ou clicou nos anúncios. É só leitura: o {b} não cria, não altera e não paga
+          anúncios.
+        </li>
+        <li>
+          <strong>Para quê:</strong> mostrar à clínica quanto custou cada agendamento e cada paciente que veio de anúncio, juntando esses
+          números com as etapas do funil do CRM.
+        </li>
+        <li>
+          <strong>O que guardamos:</strong> a chave de acesso que o Google entrega fica cifrada e nunca aparece na tela. Guardamos
+          também o número, o nome e a moeda das contas escolhidas, para saber quais mostrar. Os números dos anúncios não são
+          guardados: são buscados no Google quando a tela é aberta e ficam em memória por até 15 minutos.
+        </li>
+        <li>
+          <strong>Com quem compartilhamos:</strong> com ninguém. Esses dados aparecem só para a equipe da própria clínica. Não são
+          vendidos, não são usados para publicidade e não são usados para treinar modelos de inteligência artificial. A equipe do{' '}
+          {b} só os consulta a pedido da clínica para dar suporte, por segurança ou quando a lei exigir.
+        </li>
+        <li>
+          <strong>Link de anúncio do Google:</strong> quando alguém clica no link da clínica em um anúncio do Google, guardamos o
+          código do clique que o próprio Google gerou e os códigos da campanha e do anúncio, para a clínica saber de onde o contato
+          veio. Nada disso é enviado de volta ao Google.
+        </li>
+        <li>
+          <strong>Ao desconectar:</strong> a chave de acesso é apagada na hora, pedimos ao Google que retire a autorização e a tela
+          de anúncios para de mostrar os números do Google. A clínica também pode retirar o acesso direto na conta do Google, em{' '}
+          <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">
+            myaccount.google.com/connections
+          </a>
+          .
+        </li>
+      </ul>
+      <p>
+        O uso que o {b} faz das informações recebidas das APIs do Google, e a transferência delas para qualquer outro aplicativo,
+        seguem a{' '}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">
+          Política de Dados do Usuário dos Serviços de API do Google
+        </a>
+        , incluindo os requisitos de Uso Limitado.
+      </p>
+      <p lang="en">
+        In English: {b}&apos;s use and transfer to any other app of information received from Google APIs will adhere to the{' '}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">
+          Google API Services User Data Policy
+        </a>
+        , including the Limited Use requirements. {b} requests read-only use of the Google Ads scope to show a clinic its own
+        campaign performance (cost, impressions, clicks and conversions) next to its CRM funnel. The refresh token is stored
+        encrypted, campaign figures are cached for up to 15 minutes and are not stored, and nothing is shared with third parties
+        or used to train AI models. A clinic can disconnect at any time in CRM &rsaquo; Canais, which deletes the token and revokes
+        the authorization at Google.
+      </p>
+
       <h2>6. Com quem compartilhamos</h2>
       <p>Compartilhamos dados só com fornecedores que precisamos para o serviço funcionar, sob contrato e com segurança:</p>
       <ul>
@@ -115,6 +180,8 @@ export default function PrivacidadePage() {
         <li>Login e autenticação (Clerk).</li>
         <li>Cobrança (Asaas).</li>
         <li>Mensagens (WhatsApp Business Platform, da Meta).</li>
+        <li>Anúncios, quando a clínica conecta as contas dela (Meta e Google Ads).</li>
+        <li>Registro de erros do sistema (Sentry), para corrigir falhas.</li>
       </ul>
       <p>
         Alguns desses fornecedores ficam fora do Brasil, como nos Estados Unidos. Essas transferências seguem o art. 33 da LGPD, com

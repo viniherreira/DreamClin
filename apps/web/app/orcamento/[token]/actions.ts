@@ -6,6 +6,9 @@ import { after } from 'next/server';
 import { notifyCrm } from '@/crm/notify';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { describePayment } from '@/lib/payment-terms';
+import { quoteStillValid, quoteValidSince } from '@/lib/quote-validity';
+import { clinicToday } from '@/lib/tz';
+import { bridgePublicQuoteAccepted } from '@/fin/bridge';
 
 export type PublicResult = { ok: boolean; message?: string };
 
@@ -32,7 +35,7 @@ export async function getPublicQuote(token: string) {
   if (!quote) return null;
 
   const status =
-    (quote.status === 'SENT' || quote.status === 'VIEWED') && quote.validUntil < new Date() ? 'EXPIRED' : quote.status;
+    (quote.status === 'SENT' || quote.status === 'VIEWED') && !quoteStillValid(quote.validUntil, clinicToday()) ? 'EXPIRED' : quote.status;
 
   return {
     number: quote.number,
@@ -75,7 +78,7 @@ export async function getPublicQuote(token: string) {
 export async function markPublicQuoteViewed(token: string): Promise<void> {
   if (typeof token !== 'string' || !token) return;
   await prisma.quote.updateMany({
-    where: { publicToken: token, status: 'SENT', validUntil: { gte: new Date() } },
+    where: { publicToken: token, status: 'SENT', validUntil: { gte: quoteValidSince(clinicToday()) } },
     data: { status: 'VIEWED', viewedAt: new Date() },
   });
 }
@@ -98,18 +101,32 @@ async function respond(
   if (quote.status !== 'SENT' && quote.status !== 'VIEWED') {
     return { ok: false, message: 'Este orçamento já foi respondido.' };
   }
-  if (quote.validUntil < new Date()) {
-    await prisma.quote.update({ where: { id: quote.id }, data: { status: 'EXPIRED' } });
+  // Vale até o fim do dia do "Válido até", no fuso da clínica.
+  const hoje = clinicToday();
+  if (!quoteStillValid(quote.validUntil, hoje)) {
+    await prisma.quote.updateMany({ where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] } }, data: { status: 'EXPIRED' } });
     return { ok: false, message: 'Este orçamento expirou.' };
   }
 
-  await prisma.quote.update({
-    where: { id: quote.id },
+  // Grava só se ninguém respondeu no meio tempo (dois cliques, duas abas, a clínica aprovando junto).
+  const mudou = await prisma.quote.updateMany({
+    where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] }, validUntil: { gte: quoteValidSince(hoje) } },
     data:
       decision === 'ACCEPTED'
         ? { status: 'ACCEPTED', acceptedAt: new Date() }
         : { status: 'REJECTED', rejectedAt: new Date(), rejectReason: reason?.slice(0, 500) || null },
   });
+  if (mudou.count === 0) return { ok: false, message: 'Este orçamento já foi respondido.' };
+
+  // Financeiro completo: o plano de pagamento vira títulos, como na aprovação pela clínica.
+  // Se falhar aqui, o orçamento aprovado sem título é pego pela migração na próxima tela do financeiro.
+  if (decision === 'ACCEPTED') {
+    try {
+      await bridgePublicQuoteAccepted(quote.tenantId, quote.id);
+    } catch (err) {
+      console.error('[orcamento-publico] títulos do orçamento aprovado', err);
+    }
+  }
 
   await prisma.auditLog.create({
     data: {

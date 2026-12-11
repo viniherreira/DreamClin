@@ -32,7 +32,8 @@ export async function GET(req: NextRequest) {
   const linhas = tableToRows(tabela);
   if (sp.formato === 'csv') {
     const [cab, ...resto] = linhas;
-    return new NextResponse(`﻿${toCsv(cab.map(String), resto)}`, {
+    // O `toCsv` já põe o BOM: outro aqui virava um caractere estranho na primeira célula.
+    return new NextResponse(toCsv(cab.map(String), resto), {
       headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${nome}.csv"`, 'Cache-Control': 'no-store' },
     });
   }

@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { LegalPage, PrivacyContact } from '@/components/legal-page';
 import { COMPANY, companyLine } from '@/lib/company';
 import { pageMetadata } from '@/lib/seo';
+import { TRIAL_DAYS } from '@/lib/subscription';
+import { CRM_TRIAL_DAYS } from '@/crm/billing';
 
 export const metadata: Metadata = pageMetadata({
   title: 'Termos de Uso',
@@ -17,7 +19,7 @@ export const metadata: Metadata = pageMetadata({
 export default function TermosPage() {
   const b = COMPANY.brand;
   return (
-    <LegalPage title="Termos de Uso" updated="26 de outubro de 2026">
+    <LegalPage title="Termos de Uso" updated="8 de dezembro de 2026">
       <p>
         Estes termos valem para quem contrata e usa o {b}
         {companyLine() ? <>, serviço de {companyLine()}</> : null}. Ao criar uma conta, a clínica concorda com eles e com a{' '}
@@ -40,17 +42,36 @@ export default function TermosPage() {
 
       <h2>3. Planos, teste grátis e cobrança</h2>
       <ul>
-        <li>Os planos são mensais, com os preços mostrados no site e dentro do sistema. A cobrança é feita pelo Asaas.</li>
         <li>
-          A conta nova tem 14 dias de teste grátis, sem cartão, no plano escolhido. Assinando durante o teste, a primeira cobrança
+          Os planos têm prazo de 3, 6 ou 12 meses, com os preços mostrados no site e dentro do sistema. A clínica paga o período
+          inteiro de uma vez, no começo dele, e o plano renova pelo mesmo prazo até ser cancelado. A cobrança é feita pelo Asaas.
+        </li>
+        <li>
+          A conta nova tem {TRIAL_DAYS} dias de teste grátis, sem cartão, no plano escolhido. Assinando durante o teste, a primeira cobrança
           vence no fim dele. Sem assinatura, nada é cobrado e, ao fim do teste, o acesso fica restrito à consulta dos dados até a
           clínica escolher um plano.
         </li>
         <li>
           Os planos com CRM incluem um número de pessoas com acesso; cada pessoa a mais é cobrada à parte. Quem assina a Agenda e
-          acrescenta o CRM tem 14 dias grátis do CRM na primeira ativação.
+          acrescenta o CRM tem {CRM_TRIAL_DAYS} dias grátis do CRM na primeira ativação.
         </li>
-        <li>A troca de plano vale na hora e o valor novo entra na próxima fatura, sem cobrança proporcional.</li>
+        <li>
+          Subir de plano, ligar o CRM ou incluir mais usuários no meio de um período já pago gera a cobrança da diferença,
+          proporcional ao tempo que falta do período. A mudança vale quando essa cobrança é paga; sem o pagamento, nada muda.
+        </li>
+        <li>
+          Quando o teste grátis do CRM termina no meio de um período já pago, a diferença do CRM é cobrada do mesmo jeito. Sem o
+          pagamento, o CRM é desligado e os dados dele ficam guardados.
+        </li>
+        <li>Descer de plano ou trocar só o prazo vale na hora; o valor e o prazo novos entram na próxima renovação.</li>
+        <li>
+          A clínica pode cancelar a renovação quando quiser, sem multa. O período já pago continua valendo até o fim, com acesso
+          completo.
+        </li>
+        <li>
+          O valor de um período já pago não é devolvido, nem em parte: nem ao cancelar a renovação, nem ao descer de plano, tirar
+          usuários ou trocar o prazo no meio do período.
+        </li>
         <li>Mudanças de preço são avisadas com antecedência e valem a partir do ciclo seguinte.</li>
         <li>Sem pagamento, o acesso pode ficar restrito à consulta dos dados até a regularização.</li>
         <li>

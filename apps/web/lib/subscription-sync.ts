@@ -3,6 +3,7 @@ import { prisma } from '@clinicaiq/db';
 import { GRACE_DAYS, resolveAccess } from './subscription';
 import { stopComplimentaryBilling } from './complimentary';
 import { syncBillingValue } from '@/crm/addon';
+import { reconcileDifferences } from './plan-change';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -47,11 +48,19 @@ export async function reconcileSubscriptions(now: Date = new Date()): Promise<Re
       );
     }
 
-    // Valor da mensalidade (plano + CRM): pega o fim do teste grátis do CRM e
+    // Valor da cobrança do plano (plano + CRM): pega o fim do teste grátis do CRM e
     // qualquer divergência com o Asaas. Só manda quando o valor mudou.
     await syncBillingValue(sub.tenantId, undefined, now).catch((e) =>
       console.error('[crm] valor da assinatura não sincronizado', sub.tenantId, e instanceof Error ? e.message : e),
     );
+
+    // Diferenças de mudanças no meio do período: abre a do CRM quando o teste
+    // grátis dele acaba, e remove as que ficaram sem pagamento.
+    if (!sub.complimentary) {
+      await reconcileDifferences(sub.tenantId, undefined, now).catch((e) =>
+        console.error('[plano] diferenças não conferidas', sub.tenantId, e instanceof Error ? e.message : e),
+      );
+    }
 
     const access = resolveAccess({ ...sub, billingLinked: Boolean(sub.asaasSubscriptionId) }, now);
     if (access.status === sub.status) continue;

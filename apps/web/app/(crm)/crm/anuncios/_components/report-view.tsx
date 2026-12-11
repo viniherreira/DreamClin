@@ -1,6 +1,6 @@
 import { SearchX } from 'lucide-react';
 import type { AdsBreakdowns } from '@/crm/ads-report';
-import { ageLabel, BREAKDOWN_METRIC_LABEL, formatCount, formatMoney, formatRate, type AdsReport, type FunnelStep } from '@/crm/ads-rules';
+import { accountsLabel, ageLabel, BREAKDOWN_METRIC_LABEL, formatCount, formatMoney, formatRate, type AdsReport, type FunnelStep } from '@/crm/ads-rules';
 import { chatTime, formatCents } from '@/crm/format';
 import { rangeText } from '@/crm/period';
 import { DEFAULT_REPORT_PERIOD, PREVIOUS_LABEL, REPORT_PERIODS, type DayRange, type ReportPeriodKey } from '@/crm/report-period';
@@ -21,7 +21,8 @@ export function AdsReportView({
   report: r,
   breakdowns: b,
   period,
-  accountName,
+  accounts = [],
+  accountId = null,
   range,
   fetchedAt,
   extra,
@@ -40,7 +41,10 @@ export function AdsReportView({
   report: AdsReport;
   breakdowns: AdsBreakdowns;
   period: ReportPeriodKey;
-  accountName: string | null;
+  /** As contas ligadas (com mais de uma, aparece o filtro de conta). */
+  accounts?: { id: string; name: string | null }[];
+  /** A conta do filtro, ou nulo para todas somadas. */
+  accountId?: string | null;
   range: Pick<DayRange, 'since' | 'until'>;
   fetchedAt: string;
 }) {
@@ -51,6 +55,9 @@ export function AdsReportView({
   // "conversas" na Meta, "conversões" no Google.
   const unidade = (m: keyof typeof BREAKDOWN_METRIC_LABEL) => (m === 'conversations' ? source.result.many : BREAKDOWN_METRIC_LABEL[m]);
   const unidadePublico = unidade(publico.metric);
+  const contas = accounts.map((a) => ({ id: a.id, name: a.name ?? `Conta ${a.id}` }));
+  // Com o filtro, o nome da conta; sem ele, o nome da única conta ou "3 contas de anúncios".
+  const titulo = accountId ? (contas.find((c) => c.id === accountId)?.name ?? 'Conta de anúncios') : accountsLabel(accounts);
 
   return (
     <ReportFrame
@@ -59,14 +66,20 @@ export function AdsReportView({
       periods={REPORT_PERIODS}
       period={period}
       defaultPeriod={DEFAULT_REPORT_PERIOD}
-      params={r.campaignId ? { campanha: r.campaignId } : {}}
-      select={{ name: 'campanha', label: 'Campanha', all: 'Todas as campanhas', value: r.campaignId ?? '', options: r.campaigns }}
+      params={{ ...(accountId ? { conta: accountId } : {}), ...(r.campaignId ? { campanha: r.campaignId } : {}) }}
+      selects={[
+        ...(accounts.length > 1
+          ? [{ name: 'conta', label: 'Conta', all: 'Todas as contas', value: accountId ?? '', options: contas, resets: ['campanha'] }]
+          : []),
+        { name: 'campanha', label: 'Campanha', all: 'Todas as campanhas', value: r.campaignId ?? '', options: r.campaigns },
+      ]}
       refresh={refresh}
       updatedAt={`Atualizado às ${chatTime(new Date(fetchedAt))}`}
       tabs={tabs}
+      printable
     >
       <p className="text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{accountName ?? 'Conta de anúncios'}</span> · {rangeText(range.since, range.until)} · as setas comparam com {versus}
+        <span className="font-medium text-foreground">{titulo}</span> · {rangeText(range.since, range.until)} · as setas comparam com {versus}
       </p>
 
       {r.empty ? (
@@ -327,7 +340,8 @@ export function AdsReportView({
       )}
 
       <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">{source.footer}</p>
-      {extra}
+      {/* Os assuntos são para configurar: não vão para a folha. */}
+      {extra && <div className="print:hidden">{extra}</div>}
     </ReportFrame>
   );
 }

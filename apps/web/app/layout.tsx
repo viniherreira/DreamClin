@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import { GeistMono } from 'geist/font/mono';
 import { siteUrl } from '@/lib/company';
-import { OG_IMAGE } from '@/lib/seo';
 import { ThemeKeeper } from '@/components/theme-keeper';
 import { SelectSizing } from '@/components/select-sizing';
 import './globals.css';
@@ -27,15 +26,14 @@ export const metadata: Metadata = {
   },
   description: DESCRICAO,
   applicationName: 'DreamClin',
-  // Toda página compartilhada no WhatsApp ou nas redes leva a imagem da marca;
-  // a página que quiser outra troca só o que precisar.
+  // A imagem de propaganda fica só nas páginas do site (page.tsx e pageMetadata).
+  // Links que vão para pacientes, como orçamento e assinatura, saem sem ela.
   openGraph: {
     type: 'website',
     locale: 'pt_BR',
     siteName: 'DreamClin',
-    images: [OG_IMAGE],
   },
-  twitter: { card: 'summary_large_image', images: [OG_IMAGE.url] },
+  twitter: { card: 'summary_large_image' },
   formatDetection: { telephone: false },
   // Código do Google Search Console (Configurações › Verificação › Tag HTML),
   // pela variável da Vercel, sem mexer no código. Sem ela, nada sai.

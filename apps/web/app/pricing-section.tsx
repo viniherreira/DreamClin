@@ -18,7 +18,7 @@ export interface PublicPlan extends PlanShowcase {
   name: string;
 }
 
-/** Os planos à venda, ou lista vazia se o banco falhar — o resto do site aparece mesmo assim. */
+/** Os planos à venda. Se o banco falhar, a página anterior continua no ar. */
 export async function loadPublicPlans(): Promise<PublicPlan[]> {
   try {
     return await prisma.plan.findMany({
@@ -38,8 +38,11 @@ export async function loadPublicPlans(): Promise<PublicPlan[]> {
         crmOnlyPriceCents: true,
       },
     });
-  } catch {
-    return [];
+  } catch (e) {
+    // No build, sem banco, a página sai sem preços. Depois disso, um erro mantém a
+    // última página boa no cache em vez de guardar uma vitrine vazia por uma hora.
+    if (process.env.NEXT_PHASE === 'phase-production-build') return [];
+    throw e;
   }
 }
 
@@ -54,7 +57,7 @@ const TESTE = [
   },
   {
     title: 'Assine se gostar',
-    text: 'Assinando no teste, a primeira cobrança só vence quando ele acaba. PIX, boleto ou cartão.',
+    text: 'Planos de 3, 6 ou 12 meses. Assinando no teste, a cobrança só vence quando ele acaba. PIX, boleto ou cartão.',
   },
   {
     title: 'Não gostou? Nada a pagar',
@@ -127,8 +130,8 @@ export function Pricing({ plans }: { plans: PublicPlan[] }) {
       <div className="sec-head sec-head-sm">
         <h2 id="planos-titulo" data-r>Preço claro, do consultório à clínica grande.</h2>
         <p className="lede" data-r style={{ '--i': 1 } as React.CSSProperties}>
-          Comece com {TRIAL_DAYS} dias grátis, sem cartão. Pague por mês, por PIX, boleto ou cartão. Sem fidelidade e sem taxa de
-          instalação.
+          Comece com {TRIAL_DAYS} dias grátis, sem cartão. Depois, planos de 3, 6 ou 12 meses, pagos de uma vez por PIX, boleto ou
+          cartão: quanto maior o prazo, menor o valor por mês. Sem taxa de instalação.
         </p>
       </div>
 

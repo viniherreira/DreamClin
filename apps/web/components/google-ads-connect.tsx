@@ -5,21 +5,22 @@ import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, BadgeCheck, Search, Unplug } from 'lucide-react';
 import Link from 'next/link';
 import {
-  chooseGoogleAdsAccountAction,
+  chooseGoogleAdsAccountsAction,
   disconnectGoogleAdsAction,
   listGoogleAdsAccountsAction,
 } from '@/app/(crm)/crm/whatsapp/google-ads-actions';
+import { MAX_AD_ACCOUNTS, mixedCurrencies, namesList } from '@/crm/ads-rules';
 
 /**
  * Conectar o Google Ads: o botão leva para a janela do Google e volta para
  * cá. O token nunca passa pela tela; aqui só chegam o nome e o número das
- * contas, para a pessoa escolher qual é a da clínica.
+ * contas, para a pessoa marcar quais acompanhar (uma ou várias).
  */
 
 export interface GoogleAdsConnectionView {
   state: 'none' | 'choosing' | 'connected';
-  accountId: string | null;
-  accountName: string | null;
+  /** As contas ligadas (vazio enquanto a pessoa escolhe). */
+  accounts: { id: string; name: string | null; currency: string | null }[];
   connectedAt: string | null;
 }
 
@@ -36,7 +37,7 @@ const traco = (id: string) => (/^\d{10}$/.test(id) ? `${id.slice(0, 3)}-${id.sli
 /** O que a volta do Google diz (o `?google=` do endereço). */
 const RESULTADO: Record<string, { tipo: 'ok' | 'erro'; texto: string }> = {
   conectado: { tipo: 'ok', texto: 'Google Ads conectado.' },
-  escolher: { tipo: 'ok', texto: 'Conectado. Agora escolha qual conta de anúncios é a da clínica.' },
+  escolher: { tipo: 'ok', texto: 'Conectado. Agora marque quais contas de anúncios acompanhar.' },
   cancelado: { tipo: 'erro', texto: 'A janela do Google foi fechada antes de terminar. Nada foi conectado.' },
   expirou: { tipo: 'erro', texto: 'A conexão demorou demais ou foi aberta noutra conta. Clique em Conectar de novo.' },
   'sem-acesso': { tipo: 'erro', texto: 'Só um gestor do CRM pode conectar o Google Ads.' },
@@ -61,7 +62,7 @@ export function GoogleAdsConnect({
   const id = useId();
   const [pending, start] = useTransition();
   const [contas, setContas] = useState<Account[] | null>(null);
-  const [escolhida, setEscolhida] = useState('');
+  const [escolhidas, setEscolhidas] = useState<string[]>([]);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [indo, setIndo] = useState(false);
@@ -87,13 +88,16 @@ export function GoogleAdsConnect({
   const escolher = () =>
     start(async () => {
       setErro('');
-      const r = await chooseGoogleAdsAccountAction(escolhida);
+      const r = await chooseGoogleAdsAccountsAction(escolhidas);
       if (!r.ok) return setErro(r.message);
-      const nome = contas?.find((c) => c.id === escolhida)?.name;
+      const nomes = (contas ?? []).filter((c) => escolhidas.includes(c.id)).map((c) => c.name);
       setContas(null);
-      setAviso(nome ? `Conectado à conta ${nome}.` : 'Conta de anúncios escolhida.');
+      setAviso(nomes.length ? `Acompanhando ${namesList(nomes)}.` : 'Contas de anúncios escolhidas.');
       router.refresh();
     });
+
+  const marcar = (contaId: string) =>
+    setEscolhidas((atual) => (atual.includes(contaId) ? atual.filter((x) => x !== contaId) : atual.length >= MAX_AD_ACCOUNTS ? atual : [...atual, contaId]));
 
   const trocar = () =>
     start(async () => {
@@ -102,7 +106,7 @@ export function GoogleAdsConnect({
       const r = await listGoogleAdsAccountsAction();
       if (!r.ok) return setErro(r.message);
       setContas(r.accounts);
-      setEscolhida(connection.accountId ?? '');
+      setEscolhidas(connection.accounts.map((a) => a.id));
     });
 
   const desconectar = () => {
@@ -120,6 +124,9 @@ export function GoogleAdsConnect({
   const ocupado = pending || indo;
   const lista = contas;
   const precisaEscolher = connection.state === 'choosing' && !lista;
+  const marcadas = (lista ?? []).filter((c) => escolhidas.includes(c.id));
+  const moedasMisturadas = mixedCurrencies(marcadas);
+  const ligadas = connection.accounts;
   const conectar = (
     <a
       href="/api/google-ads/connect"
@@ -147,9 +154,11 @@ export function GoogleAdsConnect({
             Google Ads
           </h2>
           <p className="text-sm text-muted-foreground">
-            {connection.state === 'connected'
-              ? `${connection.accountName ?? 'Conta de anúncios'} · conta ${traco(connection.accountId ?? '')}`
-              : 'Pesquisa do Google, YouTube e Display'}
+            {connection.state !== 'connected'
+              ? 'Pesquisa do Google, YouTube e Display'
+              : ligadas.length === 1
+                ? `${ligadas[0].name ?? 'Conta de anúncios'} · conta ${traco(ligadas[0].id)}`
+                : `${ligadas.length} contas: ${namesList(ligadas.map((a) => a.name ?? `conta ${traco(a.id)}`))}`}
           </p>
         </div>
         {connection.state === 'connected' && (
@@ -182,13 +191,16 @@ export function GoogleAdsConnect({
       {precisaEscolher && (
         <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Falta escolher qual conta de anúncios é a da clínica.</span>
+          <span>Falta escolher quais contas de anúncios acompanhar.</span>
         </p>
       )}
 
       {lista && (
         <fieldset className="mt-4">
-          <legend className="text-sm font-medium">Qual é a conta de anúncios da clínica?</legend>
+          <legend className="text-sm font-medium">Quais contas de anúncios acompanhar?</legend>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Marque uma ou mais. Na tela Anúncios, os números aparecem somados, com um filtro para ver cada conta.
+          </p>
           {lista.length === 0 ? (
             <p className="mt-2 text-sm text-muted-foreground">Este e-mail não tem conta de anúncios. Conecte com o e-mail que acessa o Google Ads da clínica.</p>
           ) : (
@@ -197,15 +209,15 @@ export function GoogleAdsConnect({
                 <label
                   key={c.id}
                   className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors ${
-                    escolhida === c.id ? 'border-primary/60 bg-primary/5' : 'border-border hover:border-border-strong'
+                    escolhidas.includes(c.id) ? 'border-primary/60 bg-primary/5' : 'border-border hover:border-border-strong'
                   }`}
                 >
                   <input
-                    type="radio"
+                    type="checkbox"
                     name={`${id}-conta`}
                     value={c.id}
-                    checked={escolhida === c.id}
-                    onChange={() => setEscolhida(c.id)}
+                    checked={escolhidas.includes(c.id)}
+                    onChange={() => marcar(c.id)}
                     className="h-4 w-4 accent-primary"
                   />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -221,9 +233,14 @@ export function GoogleAdsConnect({
               ))}
             </div>
           )}
+          {moedasMisturadas && (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              As contas marcadas usam moedas diferentes. Marque contas na mesma moeda, porque os números são somados.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={ocupado || !escolhida} onClick={escolher} className="btn-primary btn-md">
-              {pending ? 'Salvando…' : 'Usar esta conta'}
+            <button type="button" disabled={ocupado || marcadas.length === 0 || moedasMisturadas} onClick={escolher} className="btn-primary btn-md">
+              {pending ? 'Salvando…' : marcadas.length > 1 ? `Acompanhar ${marcadas.length} contas` : 'Acompanhar esta conta'}
             </button>
             {connection.state === 'connected' && (
               <button type="button" disabled={ocupado} onClick={() => setContas(null)} className="btn-ghost btn-md">
@@ -240,12 +257,12 @@ export function GoogleAdsConnect({
             (configured ? conectar : <p className="rounded-lg bg-surface-alt px-3 py-2 text-sm">A conexão com o Google Ads ainda está sendo liberada. Volte em breve.</p>)}
           {connection.state === 'choosing' && (
             <button type="button" onClick={trocar} disabled={ocupado} className="btn-primary btn-md">
-              Escolher a conta
+              Escolher as contas
             </button>
           )}
           {connection.state === 'connected' && (
             <button type="button" onClick={trocar} disabled={ocupado} className="btn-outline btn-sm">
-              Trocar conta
+              Escolher contas
             </button>
           )}
           {connection.state !== 'none' && (

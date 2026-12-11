@@ -2,7 +2,7 @@ import 'server-only';
 
 import { decrypt, prisma, type Prisma } from '@clinicaiq/db';
 import { graphVersion, sealToken } from '@/lib/cloud-account';
-import { accountNumber, readAdsSettings, type AdsSettings } from './ads-rules';
+import { accountNumber, MAX_AD_ACCOUNTS, readAdsSettings, type AdAccountRef, type AdsSettings } from './ads-rules';
 import { listAdAccounts, MetaAdsError, readAdAccount, type AdAccountOption } from './ads-meta';
 
 /**
@@ -154,36 +154,32 @@ function tokenOf(tenantId: string, ads: AdsSettings): string | null {
 
 export interface AdsConnection {
   state: 'none' | 'choosing' | 'connected';
-  accountId: string | null;
-  accountName: string | null;
-  currency: string | null;
+  /** As contas ligadas (vazio enquanto a pessoa escolhe). */
+  accounts: AdAccountRef[];
   connectedAt: string | null;
 }
 
 /** O que a tela mostra da conexão (nunca o token). */
 export async function adsConnection(tenantId: string): Promise<AdsConnection> {
   const { ads } = await readSettings(tenantId);
-  if (!ads) return { state: 'none', accountId: null, accountName: null, currency: null, connectedAt: null };
-  return {
-    state: ads.accountId ? 'connected' : 'choosing',
-    accountId: ads.accountId,
-    accountName: ads.accountName,
-    currency: ads.currency,
-    connectedAt: ads.connectedAt,
-  };
+  if (!ads) return { state: 'none', accounts: [], connectedAt: null };
+  return { state: ads.accounts.length ? 'connected' : 'choosing', accounts: ads.accounts, connectedAt: ads.connectedAt };
 }
 
-/** Token e conta para ler os números. Nulo: não conectou, ou falta escolher a conta. */
-export async function adsCredentials(tenantId: string): Promise<{ token: string; accountId: string } | null> {
+/** Token e contas para ler os números. Nulo: não conectou, ou falta escolher as contas. */
+export async function adsCredentials(tenantId: string): Promise<{ token: string; accountIds: string[] } | null> {
   const { ads } = await readSettings(tenantId);
-  if (!ads?.accountId) return null;
+  if (!ads?.accounts.length) return null;
   const token = tokenOf(tenantId, ads);
-  return token ? { token, accountId: ads.accountId } : null;
+  return token ? { token, accountIds: ads.accounts.map((a) => a.id) } : null;
 }
+
+const ref = (a: AdAccountOption): AdAccountRef => ({ id: a.id, name: a.name, currency: a.currency });
 
 /**
  * Fim da janela da Meta: troca o código pelo token, guarda cifrado e devolve
- * as contas de anúncios para a pessoa escolher. Com uma conta só, já escolhe.
+ * as contas de anúncios para a pessoa escolher. Com uma conta só, já escolhe;
+ * ao conectar de novo, mantém as contas que já estavam escolhidas.
  */
 export async function startAdsConnection(
   tenantId: string,
@@ -192,7 +188,7 @@ export async function startAdsConnection(
   auth: { code?: string | null; accessToken?: string | null },
   /** A página onde a janela da Meta foi aberta: algumas trocas de código pedem o mesmo endereço. */
   pageUrl?: string | null,
-): Promise<Result<{ accounts: AdAccountOption[]; chosen: AdAccountOption | null }>> {
+): Promise<Result<{ accounts: AdAccountOption[]; chosen: AdAccountOption[] }>> {
   const code = typeof auth.code === 'string' ? auth.code : '';
   const direto = typeof auth.accessToken === 'string' ? auth.accessToken : '';
   const appId = process.env.META_APP_ID;
@@ -225,17 +221,18 @@ export async function startAdsConnection(
     };
   }
 
-  const chosen = accounts.length === 1 ? accounts[0] : null;
+  // Conectar de novo (a cada 60 dias) não perde a escolha: ficam as contas que o token novo ainda alcança.
+  const antes = new Set((await readSettings(tenantId)).ads?.accounts.map((a) => a.id) ?? []);
+  const mantidas = accounts.filter((a) => antes.has(a.id)).slice(0, MAX_AD_ACCOUNTS);
+  const escolhidas = mantidas.length ? mantidas : accounts.length === 1 ? accounts : [];
   await writeAds(tenantId, {
     tokenEncrypted: sealToken(token, tenantId),
-    accountId: chosen?.id ?? null,
-    accountName: chosen?.name ?? null,
-    currency: chosen?.currency ?? null,
+    accounts: escolhidas.map(ref),
     connectedAt: new Date().toISOString(),
     connectedById: userId,
   });
-  await audit(tenantId, userId, 'ADS_CONNECTED', { accounts: accounts.length, accountId: chosen?.id ?? null });
-  return { ok: true, accounts, chosen };
+  await audit(tenantId, userId, 'ADS_CONNECTED', { accounts: accounts.length, accountIds: escolhidas.map((a) => a.id) });
+  return { ok: true, accounts, chosen: escolhidas };
 }
 
 /** As contas que o token guardado alcança (para escolher ou trocar). */
@@ -251,22 +248,31 @@ export async function adAccountOptions(tenantId: string): Promise<Result<{ accou
   }
 }
 
-/** Escolhe (ou troca) a conta. Confere com a Meta que o token alcança a conta pedida. */
-export async function chooseAdAccount(tenantId: string, userId: string | null, accountId: string): Promise<Result> {
-  const id = accountNumber(accountId);
+/**
+ * Escolhe (ou troca) as contas. Confere com a Meta que o token alcança cada
+ * uma. Todas na mesma moeda: os números das contas são somados na tela.
+ */
+export async function chooseAdAccounts(tenantId: string, userId: string | null, accountIds: readonly string[]): Promise<Result> {
+  const ids = [...new Set(accountIds.map(accountNumber))];
   const { ads } = await readSettings(tenantId);
   const token = ads ? tokenOf(tenantId, ads) : null;
   if (!ads || !token) return { ok: false, message: 'Conecte o Gerenciador de Anúncios primeiro.' };
-  if (!id) return { ok: false, message: 'Conta de anúncios inválida.' };
-  let conta: AdAccountOption | null;
+  if (ids.length === 0) return { ok: false, message: 'Marque pelo menos uma conta de anúncios.' };
+  if (ids.some((id) => !id)) return { ok: false, message: 'Conta de anúncios inválida.' };
+  if (ids.length > MAX_AD_ACCOUNTS) return { ok: false, message: `Dá para ligar até ${MAX_AD_ACCOUNTS} contas de anúncios.` };
+  let contas: (AdAccountOption | null)[];
   try {
-    conta = await readAdAccount(token, id);
+    contas = await Promise.all(ids.map((id) => readAdAccount(token, id!)));
   } catch (e) {
     return { ok: false, message: why(e) };
   }
-  if (!conta) return { ok: false, message: 'A Meta não deixou ler esta conta de anúncios.' };
-  await writeAds(tenantId, { ...ads, accountId: conta.id, accountName: conta.name, currency: conta.currency });
-  await audit(tenantId, userId, 'ADS_ACCOUNT_CHOSEN', { accountId: conta.id });
+  if (contas.some((c) => !c)) return { ok: false, message: 'A Meta não deixou ler uma das contas marcadas. Conecte de novo e marque essa conta na janela da Meta.' };
+  const ok = contas as AdAccountOption[];
+  if (new Set(ok.map((c) => c.currency ?? '')).size > 1) {
+    return { ok: false, message: 'As contas marcadas usam moedas diferentes. Escolha contas na mesma moeda, porque os números são somados.' };
+  }
+  await writeAds(tenantId, { ...ads, accounts: ok.map(ref) });
+  await audit(tenantId, userId, 'ADS_ACCOUNT_CHOSEN', { accountIds: ok.map((c) => c.id) });
   return { ok: true };
 }
 
@@ -275,6 +281,6 @@ export async function disconnectAds(tenantId: string, userId: string | null): Pr
   const { ads } = await readSettings(tenantId);
   if (!ads) return { ok: false, message: 'O Gerenciador de Anúncios não está conectado.' };
   await writeAds(tenantId, null);
-  await audit(tenantId, userId, 'ADS_DISCONNECTED', { accountId: ads.accountId });
+  await audit(tenantId, userId, 'ADS_DISCONNECTED', { accountIds: ads.accounts.map((a) => a.id) });
   return { ok: true };
 }

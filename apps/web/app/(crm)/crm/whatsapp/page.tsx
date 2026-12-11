@@ -9,7 +9,9 @@ import { prisma } from '@clinicaiq/db';
 import { GoogleAdsConnect } from '@/components/google-ads-connect';
 import { googleAdsConnection } from '@/crm/google-ads-account';
 import { googleAdsConfigured } from '@/crm/google-ads-api';
-import { googleAdsEnabled } from '@/lib/feature-flags';
+import { googleAdsEnabled, whatsappUsageEnabled } from '@/lib/feature-flags';
+import { serviceUsage } from '@/crm/service-usage';
+import { serviceMonth } from '@/crm/service-quota';
 import { GoogleWhatsAppLink } from '@/components/google-whatsapp-link';
 import { GOOGLE_URL_SUFFIX } from '@/crm/google-link-rules';
 import { siteUrl } from '@/lib/company';
@@ -26,7 +28,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
   const google = await googleAdsEnabled(ctx.tenantId);
   const googleConexao = google ? await googleAdsConnection(ctx.tenantId) : null;
   const voltaGoogle = typeof sp.google === 'string' ? { code: sp.google.slice(0, 40), reason: typeof sp.motivo === 'string' ? sp.motivo.slice(0, 200) : undefined } : null;
-  const [account, templates, modules, anuncios, tenant] = await Promise.all([
+  const [account, templates, modules, anuncios, tenant, uso] = await Promise.all([
     ctx.db.whatsAppCloudAccount.findFirst({
       select: {
         displayPhone: true,
@@ -48,6 +50,8 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
     getTenantModules(ctx.tenantId),
     adsConnection(ctx.tenantId),
     prisma.tenant.findUnique({ where: { id: ctx.tenantId }, select: { settings: true, slug: true } }),
+    // As mensagens de atendimento grátis do mês, contadas pela Meta (null: sem número ou sem resposta).
+    whatsappUsageEnabled(ctx.tenantId).then((on) => (on ? serviceUsage(ctx.tenantId) : null)),
   ]);
 
   return (
@@ -63,6 +67,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
         account={account ? { ...account, connectedAt: account.connectedAt.toISOString() } : null}
         templates={templates}
         agenda={modules.clinic}
+        usage={uso ? { ...uso, resetsOn: serviceMonth().resetsOn } : null}
         signup={
           metaSignupConfigured()
             ? { appId: process.env.META_APP_ID!, configId: process.env.META_ES_CONFIG_ID!, version: graphVersion() }
@@ -72,7 +77,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
       <h2 className="mt-8 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Anúncios</h2>
       <div className="mt-3">
         <AdsConnect
-          connection={{ state: anuncios.state, accountId: anuncios.accountId, accountName: anuncios.accountName, connectedAt: anuncios.connectedAt }}
+          connection={anuncios}
           login={adsLoginConfig()}
           metaEvents={readCrmPrefs(tenant?.settings).metaEvents}
         />

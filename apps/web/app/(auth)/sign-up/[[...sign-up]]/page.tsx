@@ -6,6 +6,7 @@ import { clerkAppearance } from '@/lib/clerk-appearance';
 import { TRIAL_DAYS } from '@/lib/subscription';
 import { parseProduct, parseTier, productPriceCents, productSlug, PRODUCT_INFO, tierSlug } from '@/lib/products';
 import { pageMetadata } from '@/lib/seo';
+import { parseTerm, planForTerm, SHOWCASE_TERM } from '@/lib/terms';
 import { InviteBlocked } from '../_components/invite-blocked';
 
 export const metadata = pageMetadata({
@@ -45,7 +46,10 @@ export default async function SignUpPage({
   // o onboarding ainda acha). Sem escolha, o onboarding sugere o Completo.
   const product = parseProduct(params.plano);
   const tier = parseTier(params.tamanho);
-  const escolha = product && tier ? `?plano=${productSlug(product)}&tamanho=${tierSlug(tier)}` : '';
+  // O prazo que estava na vitrine (3, 6 ou 12 meses) vai junto; sem ele, o preço
+  // mostrado aqui é o do prazo mais longo, que é o menor por mês.
+  const prazo = parseTerm(params.prazo);
+  const escolha = product && tier ? `?plano=${productSlug(product)}&tamanho=${tierSlug(tier)}${prazo ? `&prazo=${prazo}` : ''}` : '';
   const plano = product && tier ? await prisma.plan.findUnique({ where: { tier } }).catch(() => null) : null;
 
   return (
@@ -56,7 +60,8 @@ export default async function SignUpPage({
             Teste grátis do {PRODUCT_INFO[product].name} {plano.name}
           </span>
           <span className="text-muted-foreground">
-            {TRIAL_DAYS} dias sem pagar e sem cartão. Depois, {brl(productPriceCents(plano, product))}/mês se quiser continuar.{' '}
+            {TRIAL_DAYS} dias sem pagar e sem cartão. Depois, se quiser continuar,{' '}
+            {brl(productPriceCents(planForTerm(plano, prazo ?? SHOWCASE_TERM), product))}/mês no plano de {prazo ?? SHOWCASE_TERM} meses.{' '}
             <Link href="/#planos" className="font-medium text-link underline underline-offset-2">
               Trocar
             </Link>
@@ -66,7 +71,9 @@ export default async function SignUpPage({
       <SignUp
         appearance={clerkAppearance}
         forceRedirectUrl={`/onboarding${escolha}`}
-        unsafeMetadata={product && tier ? { plano: productSlug(product), tamanho: tierSlug(tier) } : undefined}
+        unsafeMetadata={
+          product && tier ? { plano: productSlug(product), tamanho: tierSlug(tier), ...(prazo ? { prazo } : {}) } : undefined
+        }
       />
     </div>
   );

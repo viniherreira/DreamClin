@@ -57,6 +57,8 @@ export interface SettleInput {
   /** Liberação aprovada por um dono ou administrador (desconto acima do limite, tirar juros). */
   releaseId?: string | null;
   description?: string | null;
+  /** Um pagamento que quita várias parcelas: o mesmo grupo em todas, para o recibo sair com o valor inteiro. */
+  receiptGroupId?: string;
 }
 
 export interface SettleEnv {
@@ -225,7 +227,7 @@ export async function settleTitleTx(tx: Tx, env: SettleEnv, input: SettleInput):
   }
 
   // 6. Grava os movimentos.
-  const receiptGroupId = randomUUID();
+  const receiptGroupId = input.receiptGroupId ?? randomUUID();
   let code = await nextCode(tx, tenantId, 'transaction');
   const transactionIds: string[] = [];
   const taxaCategoria = categoryId(tenantId, SYSTEM_CATEGORY.taxaCartao);

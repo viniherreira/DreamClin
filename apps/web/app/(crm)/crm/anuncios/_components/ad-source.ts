@@ -46,7 +46,7 @@ export const META_SOURCE: AdSource = {
   audienceEmpty: 'A Meta não informou idade e gênero para este período.',
   footer:
     'Conta quem chegou pelo botão “Enviar mensagem” do anúncio. Quem viu o anúncio e chamou depois por conta própria aparece como WhatsApp direto. Agendou, compareceu e fechou vêm das etapas do funil do CRM. Idade, gênero, lugar e hora são informados pela Meta.',
-  unmatched: 'de anúncios que não são desta conta de anúncios',
+  unmatched: 'de anúncios de outras contas, que não estão ligadas aqui',
   crm: true,
 };
 

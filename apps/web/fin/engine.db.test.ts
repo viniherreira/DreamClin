@@ -15,7 +15,7 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: títulos, recebimento e 
   const { settleTitleTx } = await import('./settle');
   const { reverseTransactionTx } = await import('./reverse');
   const { openCashTx } = await import('./cash');
-  const { migrateLegacy, legacyPending, syncQuoteTitlesTx, cancelQuoteTitlesTx, receiveInOrderTx } = await import('./quotes');
+  const { migrateLegacy, legacyPending, syncQuoteTitlesTx, cancelQuoteTitlesTx, receiveInOrderTx, ensureQuoteTitlesTx, checkQuoteOpenTx } = await import('./quotes');
   const { DEFAULT_FINANCE_SETTINGS } = await import('../lib/financeiro/settings');
   const { toCents } = await import('../lib/financeiro/money');
 
@@ -94,6 +94,12 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: títulos, recebimento e 
     expect(ts.map((t) => t.competence)).toEqual(['2026-11', '2026-12', '2027-01']);
     expect(ts[1].code).toBe(ts[0].code + 1);
     expect(new Set(ts.map((t) => t.groupId)).size).toBe(1);
+  });
+
+  it('competência informada vale para todas as parcelas', async () => {
+    const ids = await titulo(A, 90000, { installments: 3, competence: '2026-10' });
+    const ts = await A.db.financialTitle.findMany({ where: { id: { in: ids } }, orderBy: { installmentNumber: 'asc' } });
+    expect(ts.map((t) => t.competence)).toEqual(['2026-10', '2026-10', '2026-10']);
   });
 
   it('rateio tem de bater com o valor', async () => {
@@ -439,6 +445,11 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: títulos, recebimento e 
     // "Registrar pagamento" de R$ 500 cobre as parcelas em ordem: duas inteiras e metade da terceira.
     const r = await A.db.$transaction((tx) => receiveInOrderTx(tx, env(A), ts.map((t) => t.id), 50000, { methodId: forma(A, 'PIX'), paidOn: HOJE }));
     expect(r).toMatchObject({ ok: true, settledTitles: 3 });
+    // Um recibo só, com os R$ 500 inteiros: os três movimentos ficam no mesmo grupo.
+    const movs = await A.db.financialTransaction.findMany({ where: { titleId: { in: ts.map((t) => t.id) }, kind: 'RECEIPT' } });
+    expect(movs).toHaveLength(3);
+    expect(new Set(movs.map((m) => m.receiptGroupId))).toEqual(new Set([r.ok ? r.receiptGroupId : 'x']));
+    expect(movs.reduce((s, m) => s + toCents(m.amount), 0)).toBe(50000);
     expect((await A.db.financialTitle.findMany({ where: { quoteId: q.id }, orderBy: { installmentNumber: 'asc' } })).map((t) => t.status)).toEqual(['PAID', 'PAID', 'PARTIAL']);
     // Receber mais do que falta é recusado e nada fica gravado pela metade.
     const demais = await A.db.$transaction(async (tx) => {
@@ -475,6 +486,40 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: títulos, recebimento e 
       [45000, 'OPEN'],
     ]);
     expect(vivos.reduce((s, t) => s + toCents(t.amount), 0)).toBe(120000);
+  });
+
+  it('parcela cancelada pela clínica não volta pela migração nem ao receber', async () => {
+    const p = await A.paciente('Cancelada');
+    const q = await orcamento(A, p.id, 600, 0, 3);
+    await A.db.$transaction((tx) => syncQuoteTitlesTx(tx, A.id, A.dono.id, q.id));
+    const ts = await A.db.financialTitle.findMany({ where: { quoteId: q.id }, orderBy: { installmentNumber: 'asc' } });
+    await A.db.financialTitle.update({ where: { id: ts[2].id }, data: { status: 'CANCELLED', cancelReason: 'Desconto combinado', cancelledAt: new Date() } });
+
+    expect(await legacyPending(A.id)).toBe(false);
+    await migrateLegacy(A.id);
+    expect(await A.db.$transaction((tx) => ensureQuoteTitlesTx(tx, A.id, A.dono.id, q.id))).toEqual({ created: 0 });
+    const vivos = await A.db.financialTitle.count({ where: { quoteId: q.id, status: { not: 'CANCELLED' } } });
+    expect(vivos).toBe(2);
+
+    // Orçamento aprovado que nunca teve título continua sendo pego.
+    const semTitulo = await orcamento(A, p.id, 300, 0, 1);
+    expect(await legacyPending(A.id)).toBe(true);
+    expect(await A.db.$transaction((tx) => ensureQuoteTitlesTx(tx, A.id, A.dono.id, semTitulo.id))).toEqual({ created: 1 });
+    expect(await legacyPending(A.id)).toBe(false);
+  });
+
+  it('pagamento do orçamento: o segundo clique, com o que falta já mudado, é recusado', async () => {
+    const p = await A.paciente('Duplo');
+    const q = await orcamento(A, p.id, 400, 0, 1);
+    // A tela mostrou que faltavam R$ 400.
+    expect(await A.db.$transaction((tx) => checkQuoteOpenTx(tx, A.id, q.id, 40000))).toBeNull();
+    await A.db.payment.create({ data: { tenantId: A.id, patientId: p.id, quoteId: q.id, amount: 100, paidAt: new Date() } });
+    // O primeiro clique gravou R$ 100: o segundo, com os mesmos R$ 400 da tela, para.
+    expect(await A.db.$transaction((tx) => checkQuoteOpenTx(tx, A.id, q.id, 40000))).toMatch(/acabou de receber/);
+    expect(await A.db.$transaction((tx) => checkQuoteOpenTx(tx, A.id, q.id, 30000))).toBeNull();
+    // Sem o valor da tela (cliente antigo), segue como antes.
+    expect(await A.db.$transaction((tx) => checkQuoteOpenTx(tx, A.id, q.id, undefined))).toBeNull();
+    await A.db.payment.deleteMany({ where: { quoteId: q.id } });
   });
 
   it('os espelhos mantêm a tela antiga certa: soma dos pagamentos = o que os títulos dizem que foi pago', async () => {

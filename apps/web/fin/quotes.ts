@@ -105,6 +105,17 @@ export async function syncQuoteTitlesTx(tx: Tx, tenantId: string, userId: string
   return { created: r.data.ids.length };
 }
 
+/**
+ * Títulos do orçamento só se ele nunca teve nenhum (aprovado antes do
+ * financeiro completo). Usado ao receber: não recria parcela que a clínica
+ * cancelou ou reduziu.
+ */
+export async function ensureQuoteTitlesTx(tx: Tx, tenantId: string, userId: string | null, quoteId: string): Promise<{ created: number }> {
+  const algum = await tx.financialTitle.findFirst({ where: { tenantId, quoteId }, select: { id: true } });
+  if (algum) return { created: 0 };
+  return syncQuoteTitlesTx(tx, tenantId, userId, quoteId);
+}
+
 /** Orçamento reaberto ou excluído: cancela os títulos que ainda não receberam nada. */
 export async function cancelQuoteTitlesTx(tx: Tx, tenantId: string, userId: string | null, quoteId: string, reason: string): Promise<number> {
   const r = await tx.financialTitle.updateMany({
@@ -117,6 +128,28 @@ export async function cancelQuoteTitlesTx(tx: Tx, tenantId: string, userId: stri
 /** O orçamento tem pagamento vivo? (Para recusar a exclusão.) */
 export async function quoteHasReceipts(db: TenantPrismaClient, quoteId: string): Promise<boolean> {
   return (await db.financialTitle.count({ where: { quoteId, paidAmount: { gt: 0 }, status: { not: 'CANCELLED' } } })) > 0;
+}
+
+export const STALE_QUOTE_PAYMENT = 'Este orçamento acabou de receber outro pagamento. Confira o que falta receber e tente de novo.';
+
+/**
+ * Trava os pagamentos do orçamento até o fim da transação e confere se o que
+ * falta receber ainda é o que a tela mostrou. Mesma ideia do `expectedOpenCents`
+ * da baixa de título. Devolve a mensagem de recusa, ou nulo quando pode seguir.
+ */
+export async function checkQuoteOpenTx(
+  tx: Tx,
+  tenantId: string,
+  quoteId: string,
+  expectedOpenCents: number | undefined,
+): Promise<string | null> {
+  await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`quote-pay:${tenantId}:${quoteId}`}))`);
+  if (expectedOpenCents == null) return null;
+  const q = await tx.quote.findFirst({ where: { tenantId, id: quoteId }, select: { total: true } });
+  if (!q) return 'Orçamento não encontrado.';
+  const pago = await tx.payment.aggregate({ where: { tenantId, quoteId }, _sum: { amount: true } });
+  const falta = Math.max(0, toCents(q.total) - toCents(pago._sum.amount));
+  return falta === expectedOpenCents ? null : STALE_QUOTE_PAYMENT;
 }
 
 /**
@@ -132,6 +165,8 @@ export async function receiveInOrderTx(
   description?: string | null,
 ): Promise<SettleResult & { settledTitles?: number }> {
   let resto = amountCents;
+  // Um recibo só para o pagamento inteiro, mesmo quando ele quita várias parcelas.
+  const receiptGroupId = randomUUID();
   let ultimo: SettleResult | null = null;
   const ids: string[] = [];
   let quitados = 0;
@@ -142,7 +177,7 @@ export async function receiveInOrderTx(
     const aberto = toCents(t.amount) - toCents(t.paidAmount);
     if (aberto <= 0) continue;
     const parte = Math.min(aberto, resto);
-    const r = await settleTitleTx(tx, env, { titleId, lines: [{ ...line, amountCents: parte }], description });
+    const r = await settleTitleTx(tx, env, { titleId, lines: [{ ...line, amountCents: parte }], description, receiptGroupId });
     if (!r.ok) return r;
     ids.push(...r.transactionIds);
     ultimo = r;
@@ -151,7 +186,7 @@ export async function receiveInOrderTx(
   }
   if (!ultimo) return { ok: false, message: 'Não há parcela em aberto para receber.', code: 'INVALID' };
   if (resto > 0) return { ok: false, message: 'O valor passa do que falta receber.', code: 'INVALID' };
-  return { ...ultimo, transactionIds: ids, settledTitles: quitados };
+  return { ...ultimo, receiptGroupId, transactionIds: ids, settledTitles: quitados };
 }
 
 // ─── Migração do financeiro antigo ───────────────────────────────────────────
@@ -164,7 +199,13 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
 
-/** Há orçamento aprovado sem título ou pagamento antigo sem movimento? Duas consultas baratas. */
+/**
+ * Há orçamento aprovado sem título ou pagamento antigo sem movimento? Duas consultas baratas.
+ *
+ * Orçamento conta só quando não tem título nenhum (nem cancelado). Parcela
+ * cancelada ou reduzida pela clínica deixa a soma abaixo do total de propósito:
+ * contar a diferença fazia a migração recriar o que foi cancelado.
+ */
 export async function legacyPending(tenantId: string): Promise<boolean> {
   const rows = await prisma.$queryRaw<{ pendente: boolean }[]>(Prisma.sql`
     SELECT (
@@ -176,7 +217,7 @@ export async function legacyPending(tenantId: string): Promise<boolean> {
       OR EXISTS (
         SELECT 1 FROM "quotes" q
         WHERE q."tenantId" = ${tenantId} AND q."status" = 'ACCEPTED' AND q."total" > 0
-          AND COALESCE((SELECT sum(ft."amount") FROM "financial_titles" ft WHERE ft."tenantId" = ${tenantId} AND ft."quoteId" = q."id" AND ft."status" <> 'CANCELLED'), 0) < q."total"
+          AND NOT EXISTS (SELECT 1 FROM "financial_titles" ft WHERE ft."tenantId" = ${tenantId} AND ft."quoteId" = q."id")
       )
     ) AS pendente`);
   return Boolean(rows[0]?.pendente);
@@ -254,9 +295,14 @@ export async function migrateLegacy(tenantId: string): Promise<{ titles: number;
         transactions += 1;
       };
 
-      // 1. Orçamentos aprovados: títulos do plano e os pagamentos em ordem.
+      // 1. Orçamentos aprovados que nunca tiveram título: os títulos do plano.
+      // Quem já tem título (mesmo cancelado) fica como está: a clínica pode ter cancelado ou reduzido parcelas.
       const orcamentos = await tx.quote.findMany({ where: { tenantId, status: 'ACCEPTED' }, select: { id: true, number: true }, orderBy: { number: 'asc' } });
+      const comTitulo = new Set(
+        (await tx.financialTitle.findMany({ where: { tenantId, quoteId: { in: orcamentos.map((q) => q.id) } }, select: { quoteId: true }, distinct: ['quoteId'] })).map((t) => t.quoteId),
+      );
       for (const q of orcamentos) {
+        if (comTitulo.has(q.id)) continue;
         titles += (await syncQuoteTitlesTx(tx, tenantId, null, q.id)).created;
       }
 

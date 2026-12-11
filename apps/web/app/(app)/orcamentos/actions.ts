@@ -1,7 +1,7 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
-import { prisma, getTenantClient } from '@clinicaiq/db';
+import { prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import type { ContractDocumentProps, QuoteDocumentProps } from '@clinicaiq/pdf';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -15,6 +15,7 @@ import { requireCapability } from '@/lib/guard';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { notifyCrm } from '@/crm/notify';
 import { bridge, bridgeDeletePayment, bridgePayment, bridgeQuoteAccepted, bridgeQuoteDeleting, bridgeQuoteReopened } from '@/fin/bridge';
+import { checkQuoteOpenTx } from '@/fin/quotes';
 import { describePayment, isPaymentMethod, MAX_INSTALLMENTS } from '@/lib/payment-terms';
 import { loadClinicInfo, loadPatientDocData } from '@/lib/documents';
 import {
@@ -28,6 +29,7 @@ import {
 import { valorPorExtenso } from '@/lib/extenso';
 import { clinicToday, instantDateBR, instantDateLongBR, instantDateTimeBR, wallDateBR } from '@/lib/tz';
 import { facesText, isKind, KINDS } from '@/lib/odontogram';
+import { computeQuoteTotals, quoteDiscountError, readDiscountValue } from '@/lib/quote-totals';
 
 // ─── Auth ──────────────────────────────────────────────────────────────────────
 
@@ -67,27 +69,8 @@ async function nextQuoteNumber(tenantId: string): Promise<number> {
   return (last?.number ?? 0) + 1;
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-/** Computes per-item and quote totals from raw items + global discount. */
-function computeTotals(
-  items: { unitPrice: number; quantity: number; discountPercent: number }[],
-  discountType: 'PERCENT' | 'FIXED',
-  discountValue: number,
-) {
-  const lines = items.map((it) => {
-    const gross = it.unitPrice * it.quantity;
-    const net = gross * (1 - (it.discountPercent || 0) / 100);
-    return round2(net);
-  });
-  const subtotal = round2(lines.reduce((s, n) => s + n, 0));
-  const discountAmount =
-    discountType === 'PERCENT' ? round2((subtotal * (discountValue || 0)) / 100) : round2(discountValue || 0);
-  const total = round2(Math.max(0, subtotal - discountAmount));
-  return { lines, subtotal, discountAmount, total };
-}
+/** Totais em centavos inteiros (mesma conta da tela). */
+const computeTotals = computeQuoteTotals;
 
 // ─── List ──────────────────────────────────────────────────────────────────────
 
@@ -315,7 +298,7 @@ const quoteSchema = z.object({
   patientId: z.string().min(1, 'Selecione um paciente'),
   professionalId: z.string().max(60).optional().or(z.literal('')),
   discountType: z.enum(['PERCENT', 'FIXED']).default('PERCENT'),
-  discountValue: z.coerce.number().min(0).default(0),
+  discountValue: z.coerce.number({ invalid_type_error: 'Confira o valor do desconto.' }).finite('Confira o valor do desconto.').min(0, 'O desconto não pode ser negativo.').default(0),
   validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de validade inválida'),
   paymentMethod: z
     .string()
@@ -344,7 +327,8 @@ function parseQuoteForm(formData: FormData) {
     patientId: formData.get('patientId'),
     professionalId: formData.get('professionalId') || '',
     discountType: formData.get('discountType') || 'PERCENT',
-    discountValue: parseBRL(String(formData.get('discountValue') ?? '0')),
+    // Número simples, como a entrada: "10" é 10% e "150.5" é R$ 150,50 (não passa pelo parseBRL).
+    discountValue: readDiscountValue(formData.get('discountValue')) ?? Number.NaN,
     validUntil: formData.get('validUntil'),
     paymentMethod: formData.get('paymentMethod') || '',
     downPayment: Number(formData.get('downPayment') ?? 0) || 0,
@@ -392,6 +376,8 @@ export async function createQuote(
   }
   const data = parsed.data;
   const { subtotal, total, lines } = computeTotals(data.items, data.discountType, data.discountValue);
+  const desconto = quoteDiscountError(data.discountType, data.discountValue, subtotal);
+  if (desconto) return { success: false, errors: { discountValue: [desconto] }, message: desconto };
 
   const pagamento = paymentError(data.downPayment, total);
   if (pagamento) return { success: false, errors: { downPayment: [pagamento] }, message: pagamento };
@@ -403,8 +389,7 @@ export async function createQuote(
   });
   if (foreign) return { success: false, errors: {}, message: refErrorMessage(foreign) };
 
-  const number = await nextQuoteNumber(tenantId);
-  const quote = await prisma.quote.create({
+  const criar = (number: number) => prisma.quote.create({
     data: {
       tenantId,
       patientId: data.patientId,
@@ -435,6 +420,16 @@ export async function createQuote(
       },
     },
   });
+  // Dois orçamentos criados juntos podem pegar o mesmo número: tenta o próximo.
+  let quote: Awaited<ReturnType<typeof criar>> | null = null;
+  for (let tentativa = 0; !quote; tentativa++) {
+    try {
+      quote = await criar(await nextQuoteNumber(tenantId));
+    } catch (e) {
+      const repetido = e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && String(e.meta?.target ?? '').includes('number');
+      if (!repetido || tentativa >= 4) throw e;
+    }
+  }
 
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'CREATE', entity: 'Quote', entityId: quote.id },
@@ -470,6 +465,8 @@ export async function updateQuote(
   }
   const data = parsed.data;
   const { subtotal, total, lines } = computeTotals(data.items, data.discountType, data.discountValue);
+  const desconto = quoteDiscountError(data.discountType, data.discountValue, subtotal);
+  if (desconto) return { success: false, errors: { discountValue: [desconto] }, message: desconto };
 
   const pagamento = paymentError(data.downPayment, total);
   if (pagamento) return { success: false, errors: { downPayment: [pagamento] }, message: pagamento };
@@ -591,6 +588,12 @@ const quotePaymentSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .or(z.literal('')),
+  /** O que faltava receber, em centavos, quando a tela abriu (recusa o clique duplo). */
+  expectedOpen: z
+    .string()
+    .regex(/^\d{1,12}$/)
+    .optional()
+    .or(z.literal('')),
 });
 
 export type QuotePaymentState =
@@ -642,11 +645,12 @@ export async function addQuotePayment(
   }
   const paidAt = paidAtFor(parsed.data.paidOn || undefined, clinicToday());
   if (paidAt === 'futuro') return { success: false, errors: { paidOn: ['A data do pagamento não pode ser no futuro.'] } };
+  const expectedOpenCents = parsed.data.expectedOpen ? Number(parsed.data.expectedOpen) : undefined;
 
   // Financeiro completo ligado: o pagamento entra como título e movimento (o recibo sai pelo recebimento).
   const fin = await bridge(tenantId);
   if (fin) {
-    const r = await bridgePayment(fin, { patientId: quote.patientId, quoteId: quote.id, amountCents: Math.round(parsed.data.amount * 100), methodName: parsed.data.method, notes: parsed.data.notes, paidOn: parsed.data.paidOn || null });
+    const r = await bridgePayment(fin, { patientId: quote.patientId, quoteId: quote.id, amountCents: Math.round(parsed.data.amount * 100), methodName: parsed.data.method, notes: parsed.data.notes, paidOn: parsed.data.paidOn || null, expectedOpenCents });
     if (!r.ok) return { success: false, errors: { amount: [r.message] } };
     revalidatePath(`/orcamentos/${quoteId}`);
     revalidatePath('/orcamentos');
@@ -655,18 +659,26 @@ export async function addQuotePayment(
     return { success: true, paymentId: r.receiptGroupId };
   }
 
-  const payment = await prisma.payment.create({
-    data: {
-      tenantId,
-      patientId: quote.patientId,
-      quoteId: quote.id,
-      amount: parsed.data.amount,
-      method: parsed.data.method || null,
-      notes: parsed.data.notes || null,
-      paidAt,
-      createdById: userId,
-    },
+  // Trava os pagamentos do orçamento e confere o que falta: o clique duplo não grava duas vezes.
+  const gravado = await getTenantClient(tenantId).$transaction(async (tx) => {
+    const mudou = await checkQuoteOpenTx(tx, tenantId, quote.id, expectedOpenCents);
+    if (mudou) return { ok: false as const, message: mudou };
+    const payment = await tx.payment.create({
+      data: {
+        tenantId,
+        patientId: quote.patientId,
+        quoteId: quote.id,
+        amount: parsed.data.amount,
+        method: parsed.data.method || null,
+        notes: parsed.data.notes || null,
+        paidAt,
+        createdById: userId,
+      },
+    });
+    return { ok: true as const, payment };
   });
+  if (!gravado.ok) return { success: false, errors: { amount: [gravado.message] } };
+  const { payment } = gravado;
 
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'CREATE', entity: 'Payment', entityId: payment.id },
@@ -723,11 +735,15 @@ export async function acceptQuote(id: string): Promise<{ ok: boolean; message?: 
     select: { status: true, patientId: true },
   });
   if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
+  if (quote.status === 'ACCEPTED') return { ok: false, message: 'Este orçamento já está aprovado.' };
+  if (quote.status === 'REJECTED') return { ok: false, message: 'Este orçamento foi recusado e não pode ser aprovado.' };
 
-  await prisma.quote.update({
-    where: { id, tenantId },
+  // Só muda se ninguém aprovou no meio tempo: aprovar de novo não pode trocar a data da aprovação.
+  const mudou = await prisma.quote.updateMany({
+    where: { id, tenantId, status: { in: ['DRAFT', 'SENT', 'VIEWED', 'EXPIRED'] } },
     data: { status: 'ACCEPTED', acceptedAt: new Date(), rejectedAt: null, rejectReason: null, updatedById: userId },
   });
+  if (mudou.count === 0) return { ok: false, message: 'Este orçamento acabou de mudar. Atualize a página.' };
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'ACCEPT', entity: 'Quote', entityId: id },
   });
@@ -747,24 +763,26 @@ export async function acceptQuote(id: string): Promise<{ ok: boolean; message?: 
 
 /** Undo an approval — sends the quote back to DRAFT so it drops out of the
  *  financial totals and can be edited again. */
-export async function reopenQuote(id: string): Promise<{ ok: boolean }> {
+export async function reopenQuote(id: string): Promise<{ ok: boolean; message?: string }> {
   const { tenantId, userId } = await requireTenant();
 
   const bloqueio = await writeBlocked(tenantId);
-  if (bloqueio) return { ok: false };
+  if (bloqueio) return { ok: false, message: bloqueio };
 
   const semAcesso = await capabilityBlocked(tenantId, 'financeiro');
-  if (semAcesso) return { ok: false };
+  if (semAcesso) return { ok: false, message: semAcesso };
   const quote = await prisma.quote.findFirst({
     where: { id, tenantId },
     select: { patientId: true },
   });
-  if (!quote) return { ok: false };
+  if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
 
-  await prisma.quote.update({
-    where: { id, tenantId },
+  // Só reabre o que está aprovado.
+  const mudou = await prisma.quote.updateMany({
+    where: { id, tenantId, status: 'ACCEPTED' },
     data: { status: 'DRAFT', acceptedAt: null, updatedById: userId },
   });
+  if (mudou.count === 0) return { ok: false, message: 'Só um orçamento aprovado pode ser reaberto.' };
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'REOPEN', entity: 'Quote', entityId: id },
   });

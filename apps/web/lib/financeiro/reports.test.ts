@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { buildXlsx } from '../xlsx';
-import { bucketIndex, buckets, competencesBetween, defaultRate, granularityFor, presetRange, previousRange } from './reports';
+import { buildXlsx, csvText } from '../xlsx';
+import { bucketIndex, buckets, competencesBetween, defaultRate, granularityFor, monthBounds, presetRange, previousRange } from './reports';
 
 describe('relatórios: períodos prontos', () => {
   const hoje = '2026-11-17';
@@ -22,6 +22,16 @@ describe('relatórios: períodos prontos', () => {
     expect(previousRange('2026-11-01', '2026-11-30')).toEqual({ from: '2026-10-01', to: '2026-10-31' });
     expect(previousRange('2026-10-01', '2026-12-31')).toEqual({ from: '2026-07-01', to: '2026-09-30' });
     expect(previousRange('2026-11-10', '2026-11-19')).toEqual({ from: '2026-10-31', to: '2026-11-09' });
+  });
+
+  it('DRE: período quebrado vira meses cheios, e o anterior não repete mês', () => {
+    const meses = monthBounds('2026-03-15', '2026-04-10');
+    expect(meses).toEqual({ from: '2026-03-01', to: '2026-04-30' });
+    const antes = previousRange(meses.from, meses.to);
+    expect(antes).toEqual({ from: '2026-01-01', to: '2026-02-28' });
+    expect(competencesBetween(antes.from, antes.to)).toEqual(['2026-01', '2026-02']);
+    expect(monthBounds('2028-02-03', '2028-02-03')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+    expect(monthBounds('2026-11-01', '2026-11-30')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 });
 
@@ -66,5 +76,10 @@ describe('planilha xlsx', () => {
     expect(sheet).toContain('Aluguel &amp; condomínio');
     expect(sheet).toContain('<v>1234.5</v>');
     expect(strFromU8(files['xl/workbook.xml'])).toContain('name="Fluxo  nov/26"'.replace('/', ' '));
+  });
+
+  it('CSV não deixa o Excel rodar fórmula vinda de um nome', () => {
+    const csv = csvText([['Nome', 'Valor'], ['=HYPERLINK("x")', -10], ['@soma', 1.5], ['Ana "Bia"', null]]);
+    expect(csv.split('\r\n')).toEqual([`"Nome";"Valor"`, `"'=HYPERLINK(""x"")";"-10"`, `"'@soma";"1.5"`, `"Ana ""Bia""";""`]);
   });
 });

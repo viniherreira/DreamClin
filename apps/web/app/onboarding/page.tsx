@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { currentUser } from '@clerk/nextjs/server';
 import { prisma } from '@clinicaiq/db';
 import { DEFAULT_CHOICE, parseProduct, parseTier } from '@/lib/products';
+import { parseTerm } from '@/lib/terms';
+import { currentIsPlatformAdmin } from '@/lib/platform-admin-server';
 import { acessoEncerrado, joinFromInviteIfAny } from './actions';
 import { CreateClinicForm, type TrialPlan } from './_components/create-clinic-form';
 import { AcessoEncerrado } from './_components/acesso-encerrado';
@@ -27,12 +29,17 @@ export default async function OnboardingPage({
   const tenantId = await joinFromInviteIfAny();
   if (tenantId) redirect('/dashboard');
 
+  // A conta de quem cuida do DreamClin não abre clínica: vai para o painel.
+  if (await currentIsPlatformAdmin()) redirect('/admin');
+
   // O plano escolhido no site: pela URL de volta do cadastro ou, se ela se
   // perdeu na verificação do e-mail, pelos metadados da conta.
   const sp = await searchParams;
   const meta = ((await currentUser())?.unsafeMetadata ?? {}) as Record<string, unknown>;
   const product = parseProduct(sp.plano) ?? parseProduct(meta.plano) ?? DEFAULT_CHOICE.product;
   const tier = parseTier(sp.tamanho) ?? parseTier(meta.tamanho) ?? DEFAULT_CHOICE.tier;
+  // O prazo visto na vitrine (3, 6 ou 12 meses), quando veio de lá.
+  const term = parseTerm(sp.prazo) ?? parseTerm(meta.prazo);
 
   const plans: TrialPlan[] = await prisma.plan
     .findMany({
@@ -53,8 +60,8 @@ export default async function OnboardingPage({
 
   const encerrado = await acessoEncerrado();
   if (encerrado) {
-    return <AcessoEncerrado clinica={encerrado.clinica} em={encerrado.em} plans={plans} initial={{ product, tier }} />;
+    return <AcessoEncerrado clinica={encerrado.clinica} em={encerrado.em} plans={plans} initial={{ product, tier, term }} />;
   }
 
-  return <CreateClinicForm plans={plans} initial={{ product, tier }} />;
+  return <CreateClinicForm plans={plans} initial={{ product, tier, term }} />;
 }

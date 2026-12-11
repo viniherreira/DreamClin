@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { RefreshCw } from 'lucide-react';
+import { Printer, RefreshCw } from 'lucide-react';
 
 /**
  * O topo das telas de números: título, período e filtros numa linha só, acima
@@ -17,10 +17,11 @@ export function ReportFrame({
   period,
   defaultPeriod,
   params = {},
-  select,
+  selects = [],
   refresh,
   updatedAt,
   tabs,
+  printable = false,
   children,
 }: {
   title: string;
@@ -32,12 +33,14 @@ export function ReportFrame({
   defaultPeriod: string;
   /** Outros filtros que estão valendo, para manter ao trocar o período. */
   params?: Record<string, string>;
-  /** Um filtro em lista (ex.: campanha). */
-  select?: { name: string; label: string; all: string; value: string; options: { id: string; name: string }[] };
+  /** Filtros em lista (ex.: conta e campanha). `resets`: os filtros que voltam para "todos" quando este muda. */
+  selects?: { name: string; label: string; all: string; value: string; options: { id: string; name: string }[]; resets?: string[] }[];
   /** Busca os números de novo (derruba o cache). */
   refresh?: () => Promise<{ ok: true } | { ok: false; message: string }>;
   /** "Atualizado às 14:32". */
   updatedAt?: string;
+  /** Mostra o botão Imprimir (a folha sai no tema claro, sem os filtros). */
+  printable?: boolean;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -53,6 +56,35 @@ export function ReportFrame({
     start(() => router.push(s ? `${basePath}?${s}` : basePath, { scroll: false }));
   };
 
+  // Na folha, sempre o tema claro: o escuro gasta tinta e some no papel.
+  useEffect(() => {
+    if (!printable) return;
+    const c = document.documentElement.classList;
+    let antes: string[] | null = null;
+    const claro = () => {
+      if (!c.contains('dark')) return;
+      antes = ['dark', 'crm-navy', 'crm-light'].filter((k) => c.contains(k));
+      c.remove('dark', 'crm-navy');
+      c.add('crm-light');
+    };
+    const volta = () => {
+      if (!antes) return;
+      c.remove('crm-light');
+      c.add(...antes);
+      antes = null;
+    };
+    window.addEventListener('beforeprint', claro);
+    window.addEventListener('afterprint', volta);
+    return () => {
+      window.removeEventListener('beforeprint', claro);
+      window.removeEventListener('afterprint', volta);
+      volta();
+    };
+  }, [printable]);
+
+  const periodo = periods.find((p) => p.key === period)?.label;
+  const aba = tabs?.find((t) => t.active)?.label;
+
   const atualizar = () =>
     start(async () => {
       setErro('');
@@ -63,7 +95,7 @@ export function ReportFrame({
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="border-b border-border bg-surface px-4 py-3 sm:px-6">
+      <div className="border-b border-border bg-surface px-4 py-3 sm:px-6 print:hidden">
         <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-3">
           <h1 className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
             <span className="relative flex h-2 w-2" aria-hidden="true">
@@ -100,27 +132,35 @@ export function ReportFrame({
               </button>
             ))}
           </div>
-          {select && select.options.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="sr-only sm:not-sr-only">{select.label}</span>
-              <select
-                value={select.value}
-                onChange={(e) => ir({ [select.name]: e.target.value })}
-                aria-label={select.label}
-                className="h-8 max-w-[14rem] rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <option value="">{select.all}</option>
-                {select.options.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {(updatedAt || refresh) && (
+          {selects
+            .filter((sel) => sel.options.length > 0)
+            .map((sel) => (
+              <label key={sel.name} className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="sr-only sm:not-sr-only">{sel.label}</span>
+                <select
+                  value={sel.value}
+                  onChange={(e) => ir({ [sel.name]: e.target.value, ...Object.fromEntries((sel.resets ?? []).map((k) => [k, ''])) })}
+                  aria-label={sel.label}
+                  className="h-8 max-w-[14rem] rounded-lg border border-border bg-background px-2 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  <option value="">{sel.all}</option>
+                  {sel.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          {(updatedAt || refresh || printable) && (
             <div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               {updatedAt && <span className="font-mono text-[11px] tabular-nums">{updatedAt}</span>}
+              {printable && (
+                <button type="button" onClick={() => window.print()} disabled={pending} className="btn-outline btn-sm">
+                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                  Imprimir
+                </button>
+              )}
               {refresh && (
                 <button type="button" onClick={atualizar} disabled={pending} className="btn-outline btn-sm">
                   <RefreshCw className={`h-3.5 w-3.5 ${pending ? 'motion-safe:animate-spin' : ''}`} aria-hidden="true" />
@@ -138,9 +178,26 @@ export function ReportFrame({
       </div>
       <div
         aria-busy={pending}
-        className={`viz-stage flex-1 px-4 py-5 transition-opacity duration-200 sm:px-6 sm:py-6 ${pending ? 'opacity-60' : ''}`}
+        className={`viz-stage flex-1 px-4 py-5 transition-opacity duration-200 sm:px-6 sm:py-6 print:p-0 ${pending ? 'opacity-60' : ''}`}
       >
-        <div className="mx-auto w-full max-w-[1400px] space-y-5">{children}</div>
+        <div className="mx-auto w-full max-w-[1400px] space-y-5">
+          {printable && (
+            // Folha deitada: os gráficos ficam lado a lado como na tela e a tabela cabe inteira.
+            <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
+          )}
+          {printable && (
+            <div className="hidden border-b border-border pb-3 print:block">
+              <h1 className="text-xl font-semibold tracking-tight">
+                {title}
+                {aba ? ` · ${aba}` : ''}
+              </h1>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {[periodo, updatedAt].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
       <p role="status" aria-live="polite" className="sr-only">
         {pending ? 'Carregando os números…' : ''}

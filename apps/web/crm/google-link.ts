@@ -81,10 +81,14 @@ async function googleNames(tenantId: string, campaignId: string | null, adId: st
     const query = adId
       ? `SELECT campaign.id, campaign.name, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name FROM ad_group_ad WHERE ad_group_ad.ad.id = ${adId}${campaignId ? ` AND campaign.id = ${campaignId}` : ''} LIMIT 1`
       : `SELECT campaign.id, campaign.name FROM campaign WHERE campaign.id = ${campaignId} LIMIT 1`;
-    const [row] = await googleSearch(c.accessToken, c.customerId, c.loginCustomerId, query);
-    if (!row) return vazio;
-    const r = parseGoogleRow(row);
-    return { campaignName: r.campaignName, adName: adId ? r.adName : null, campaignId: r.campaignId ?? campaignId };
+    // A campanha é de uma das contas ligadas: procura em cada uma até achar.
+    for (const conta of c.accounts) {
+      const [row] = await googleSearch(c.accessToken, conta.customerId, conta.loginCustomerId, query).catch(() => []);
+      if (!row) continue;
+      const r = parseGoogleRow(row);
+      return { campaignName: r.campaignName, adName: adId ? r.adName : null, campaignId: r.campaignId ?? campaignId };
+    }
+    return vazio;
   } catch {
     return vazio;
   }

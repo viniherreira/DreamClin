@@ -20,6 +20,19 @@ export const pacienteAgendaEnabled = cache(async (tenantId: string): Promise<boo
 });
 
 /**
+ * Bandeira do contador das mensagens de atendimento grátis do mês (Canais).
+ * Primeiro só na conta em cortesia do dono; `WHATSAPP_USO=todos` na Vercel
+ * libera para todas as clínicas.
+ */
+export const whatsappUsageEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.WHATSAPP_USO === 'todos') return true;
+  const sub = await prisma.subscription
+    .findUnique({ where: { tenantId }, select: { complimentary: true } })
+    .catch(() => null);
+  return Boolean(sub?.complimentary);
+});
+
+/**
  * Bandeira do Google Ads (conexão em Canais e a aba Google em Anúncios).
  * Primeiro só na conta em cortesia do dono; `GOOGLE_ADS=todos` na Vercel
  * libera para todas as clínicas.

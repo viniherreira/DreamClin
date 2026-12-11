@@ -91,11 +91,12 @@ export function subscriptionValueCents(input: BillingInput): number {
   return input.planPriceCents + crmChargeCents(input);
 }
 
-/** O texto que aparece na fatura do Asaas. */
-export function subscriptionDescription(planName: string, status: CrmStatus, seats: number, crmOnly = false): string {
-  if (crmOnly) return `DreamClin: CRM ${planName} (${seats} ${seats === 1 ? 'usuário' : 'usuários'})`;
-  if (status !== 'paid' || seats <= 0) return `DreamClin: plano ${planName}`;
-  return `DreamClin: plano ${planName} + CRM (${seats} ${seats === 1 ? 'usuário' : 'usuários'})`;
+/** O texto que aparece na fatura do Asaas. Com o prazo, diz por quantos meses a cobrança vale. */
+export function subscriptionDescription(planName: string, status: CrmStatus, seats: number, crmOnly = false, months?: number): string {
+  const prazo = months ? `, ${months} meses` : '';
+  if (crmOnly) return `DreamClin: CRM ${planName} (${seats} ${seats === 1 ? 'usuário' : 'usuários'})${prazo}`;
+  if (status !== 'paid' || seats <= 0) return `DreamClin: plano ${planName}${prazo}`;
+  return `DreamClin: plano ${planName} + CRM (${seats} ${seats === 1 ? 'usuário' : 'usuários'})${prazo}`;
 }
 
 /** Dias que faltam no teste (arredondado para cima), ou null fora do teste. */

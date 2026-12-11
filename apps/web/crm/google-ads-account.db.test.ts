@@ -77,7 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)('Google Ads: conectar, escolher e des
     googleFalso();
     const r = await g.finishGoogleConnection(tenant.id, 'u1', 'codigo');
     if (!r.ok) throw new Error(r.message);
-    expect(r.chosen).toBeNull();
+    expect(r.chosen).toEqual([]);
     expect(r.accounts.map((a) => [a.id, a.loginCustomerId])).toEqual([
       ['1111111111', null],
       ['2222222222', '9999999999'],
@@ -90,12 +90,27 @@ describe.skipIf(!process.env.DATABASE_URL)('Google Ads: conectar, escolher e des
 
   it('escolhe a conta pela de administrador e lê as credenciais', async () => {
     googleFalso();
-    expect((await g.chooseGoogleAdsAccount(tenant.id, 'u1', '222-222-2222')).ok).toBe(true);
+    expect((await g.chooseGoogleAdsAccounts(tenant.id, 'u1', ['222-222-2222'])).ok).toBe(true);
     const c = await g.googleAdsConnection(tenant.id);
-    expect(c).toMatchObject({ state: 'connected', accountId: '2222222222', accountName: 'Filial Centro' });
+    expect(c).toMatchObject({ state: 'connected', accounts: [{ id: '2222222222', name: 'Filial Centro' }] });
     const cred = await g.googleAdsCredentials(tenant.id);
-    expect(cred).toMatchObject({ customerId: '2222222222', loginCustomerId: '9999999999' });
-    expect((await g.chooseGoogleAdsAccount(tenant.id, 'u1', '3333333333')).ok).toBe(false);
+    expect(cred).toMatchObject({ accounts: [{ customerId: '2222222222', loginCustomerId: '9999999999' }] });
+    expect((await g.chooseGoogleAdsAccounts(tenant.id, 'u1', ['3333333333'])).ok).toBe(false);
+    expect((await g.chooseGoogleAdsAccounts(tenant.id, 'u1', [])).ok).toBe(false);
+  });
+
+  it('várias contas: cada uma com a sua conta de administrador; conectar de novo mantém a escolha', async () => {
+    googleFalso();
+    expect((await g.chooseGoogleAdsAccounts(tenant.id, 'u1', ['1111111111', '2222222222'])).ok).toBe(true);
+    expect((await g.googleAdsConnection(tenant.id)).accounts.map((a) => a.id)).toEqual(['1111111111', '2222222222']);
+    expect((await g.googleAdsCredentials(tenant.id))?.accounts).toEqual([
+      { customerId: '1111111111', loginCustomerId: null },
+      { customerId: '2222222222', loginCustomerId: '9999999999' },
+    ]);
+    const de = await g.finishGoogleConnection(tenant.id, 'u1', 'codigo-novo');
+    if (!de.ok) throw new Error(de.message);
+    expect(de.chosen.map((a) => a.id)).toEqual(['1111111111', '2222222222']);
+    expect((await g.googleAdsConnection(tenant.id)).state).toBe('connected');
   });
 
   it('desconectar apaga o token e a conta', async () => {

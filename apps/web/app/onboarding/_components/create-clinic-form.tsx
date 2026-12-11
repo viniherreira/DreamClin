@@ -4,6 +4,8 @@ import { useState, useTransition } from 'react';
 import { Check } from 'lucide-react';
 import { completeOnboarding } from '../actions';
 import { LogoMark } from '@/components/logo';
+import { TRIAL_DAYS } from '@/lib/subscription';
+import { planForTerm, SHOWCASE_TERM, type TermMonths } from '@/lib/terms';
 import {
   productAvailable,
   productPriceCents,
@@ -33,12 +35,21 @@ function tamanho(plan: TrialPlan, product: Product): string {
   return product === 'AGENDA' ? profs : product === 'CRM' ? users : `${profs} · ${users}`;
 }
 
-export function CreateClinicForm({ plans, initial }: { plans: TrialPlan[]; initial: { product: Product; tier: Tier } }) {
+export function CreateClinicForm({
+  plans,
+  initial,
+}: {
+  plans: TrialPlan[];
+  /** `term`: o prazo visto na vitrine do site, quando a pessoa veio de lá. */
+  initial: { product: Product; tier: Tier; term?: TermMonths | null };
+}) {
   const [isPending, startTransition] = useTransition();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [product, setProduct] = useState<Product>(initial.product);
   const [tier, setTier] = useState<Tier>(initial.tier);
+  // O preço mostrado é o do prazo que a pessoa viu no site; sem ele, o do mais longo.
+  const prazo = initial.term ?? SHOWCASE_TERM;
 
   const plano = plans.find((p) => p.tier === tier);
   const disponiveis = PRODUCTS.filter((p) => !plano || productAvailable(plano, p));
@@ -74,11 +85,12 @@ export function CreateClinicForm({ plans, initial }: { plans: TrialPlan[]; initi
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Configure sua clínica</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Leva um minuto. Você começa com 14 dias grátis, sem cartão, e ajusta tudo depois em Configurações.
+            Leva um minuto. Você começa com {TRIAL_DAYS} dias grátis, sem cartão, e ajusta tudo depois em Configurações.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-8 rounded-xl border bg-surface p-6 shadow-sm sm:p-8">
+          {initial.term ? <input type="hidden" name="term" value={initial.term} /> : null}
           <fieldset className="space-y-5">
             <legend className="text-base font-semibold">Sua clínica</legend>
             <div className="space-y-1.5">
@@ -187,10 +199,13 @@ export function CreateClinicForm({ plans, initial }: { plans: TrialPlan[]; initi
 
               {plano && (
                 <p className="rounded-lg bg-surface-alt px-4 py-3 text-sm" aria-live="polite">
-                  <strong className="font-semibold">14 dias grátis, sem cartão.</strong> Depois, se quiser continuar, o{' '}
-                  {PRODUCT_INFO[product].name} {plano.name} custa{' '}
-                  <strong className="font-semibold tabular-nums">{brl(productPriceCents(plano, product))}/mês</strong>, por PIX, boleto
-                  ou cartão. Sem fidelidade.
+                  <strong className="font-semibold">{TRIAL_DAYS} dias grátis, sem cartão.</strong> Depois, se quiser continuar, o{' '}
+                  {PRODUCT_INFO[product].name} {plano.name} sai por{' '}
+                  <strong className="font-semibold tabular-nums">
+                    {brl(productPriceCents(planForTerm(plano, prazo), product))}/mês
+                  </strong>{' '}
+                  no plano de {prazo} meses, pago de uma vez por PIX, boleto ou cartão. Há planos de 3, 6 e 12 meses, e
+                  você escolhe o prazo na hora de assinar.
                 </p>
               )}
             </div>
@@ -209,6 +224,17 @@ export function CreateClinicForm({ plans, initial }: { plans: TrialPlan[]; initi
           >
             {isPending ? 'Criando conta...' : 'Começar o teste grátis'}
           </button>
+          <p className="text-center text-xs text-muted-foreground">
+            Ao continuar, você concorda com os{' '}
+            <a href="/termos" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-foreground">
+              Termos de uso
+            </a>{' '}
+            e a{' '}
+            <a href="/privacidade" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-foreground">
+              Política de privacidade
+            </a>
+            .
+          </p>
         </form>
       </div>
     </main>

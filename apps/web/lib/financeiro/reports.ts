@@ -59,6 +59,17 @@ export function presetRange(p: PeriodPreset, today: Day): { from: Day; to: Day }
   }
 }
 
+/**
+ * O período em meses cheios: do dia 1 do mês de `from` ao último dia do mês de
+ * `to`. A DRE é por competência (mês), então um período quebrado vira os meses
+ * que ele toca, e a comparação é com os mesmos tantos meses antes.
+ */
+export function monthBounds(from: Day, to: Day): { from: Day; to: Day } {
+  const ano = Number(to.slice(0, 4));
+  const mes = Number(to.slice(5, 7));
+  return { from: `${from.slice(0, 7)}-01`, to: dia(ano, mes, ultimoDia(ano, mes)) };
+}
+
 /** O mesmo tamanho de período, imediatamente antes (para comparar). */
 export function previousRange(from: Day, to: Day): { from: Day; to: Day } {
   // Mês cheio: o mês anterior cheio.

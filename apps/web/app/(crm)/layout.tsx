@@ -27,7 +27,9 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         {/* O tema do CRM antes de pintar; o CrmTheme mantém e desfaz ao sair. */}
         <script dangerouslySetInnerHTML={{ __html: CRM_THEME_SCRIPT }} />
         <CrmTheme />
-        <CrmTrialBanner />
+        <div className="print:hidden">
+          <CrmTrialBanner />
+        </div>
         {children}
       </AppShell>
     </AuthProvider>

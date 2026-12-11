@@ -103,8 +103,8 @@ function checkShape(t: TitleInput): string | null {
   return null;
 }
 
-/** As linhas de um título (à vista ou parcelado), prontas para gravar. */
-function titleRows(tenantId: string, userId: string | null, t: TitleInput, firstCode: number) {
+/** As linhas de um título (à vista ou parcelado), prontas para gravar. Exportada para o teste. */
+export function titleRows(tenantId: string, userId: string | null, t: TitleInput, firstCode: number) {
   const parcelas = t.schedule ?? simulateInstallments(t.amountCents, t.installments ?? 1, t.dueDate, t.interval).map((l) => ({ dueDate: l.dueDate, amountCents: l.amount }));
   const groupId = t.groupId ?? (parcelas.length > 1 ? randomUUID() : null);
   return parcelas.map((p, i) => ({
@@ -126,7 +126,8 @@ function titleRows(tenantId: string, userId: string | null, t: TitleInput, first
     methodId: t.methodId ?? null,
     issueDate: dayToDate(t.issueDate),
     dueDate: dayToDate(p.dueDate),
-    competence: t.competence && parcelas.length === 1 ? t.competence : competenceOf(p.dueDate),
+    // Competência informada vale para todas as parcelas; em branco, o mês do vencimento de cada uma.
+    competence: t.competence || competenceOf(p.dueDate),
     amount: fromCents(p.amountCents),
     installmentNumber: i + 1,
     installmentTotal: parcelas.length,
