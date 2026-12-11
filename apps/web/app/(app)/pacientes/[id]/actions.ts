@@ -3,7 +3,7 @@
 import { recordPatientEvent } from '@/lib/patient-timeline';
 import { after } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
-import { prisma, getTenantClient } from '@clinicaiq/db';
+import { prisma, getTenantClient, type Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
@@ -371,7 +371,7 @@ export async function updateToothFindings(
   }
   const alvo = await prisma.toothFinding.findMany({
     where: { id: { in: ids.slice(0, 100) }, tenantId: ctx.tenantId, patientId },
-    select: { id: true, toothNumber: true, kind: true, surfaces: true, note: true, status: true, professionalId: true },
+    select: { id: true, toothNumber: true, kind: true, surfaces: true, note: true, status: true, professionalId: true, procedureId: true },
   });
   if (alvo.length === 0) return { ok: false, message: 'Marcação não encontrada.' };
 
@@ -384,6 +384,17 @@ export async function updateToothFindings(
     },
   });
   if (p.status === 'DONE') await evolutionFor(ctx, patientId, alvo.filter((f) => f.status !== 'DONE'));
+  // Prontuário: fica registrado o que era antes e o que mudou.
+  await prisma.auditLog.create({
+    data: {
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      action: 'TOOTH_FINDING_UPDATE',
+      entity: 'Patient',
+      entityId: patientId,
+      metadata: { before: alvo, patch: p } as unknown as Prisma.InputJsonValue,
+    },
+  });
   revalidatePath(`/pacientes/${patientId}`);
   return { ok: true };
 }
@@ -391,10 +402,22 @@ export async function updateToothFindings(
 export async function deleteToothFinding(patientId: string, id: string): Promise<OdontoResult> {
   const ctx = await requireRecordWriter(patientId);
   if ('message' in ctx) return { ok: false, message: ctx.message };
-  const { count } = await prisma.toothFinding.deleteMany({ where: { id, tenantId: ctx.tenantId, patientId } });
+  const marcacao = await prisma.toothFinding.findFirst({ where: { id, tenantId: ctx.tenantId, patientId } });
+  if (!marcacao) return { ok: false, message: 'Marcação não encontrada.' };
+  // Procedimento realizado é histórico do prontuário: não se apaga.
+  if (marcacao.status === 'DONE') return { ok: false, message: 'Procedimento já realizado não pode ser apagado. Se foi engano, volte para "a fazer" antes.' };
+  const { count } = await prisma.toothFinding.deleteMany({ where: { id, tenantId: ctx.tenantId, patientId, status: { not: 'DONE' } } });
   if (count === 0) return { ok: false, message: 'Marcação não encontrada.' };
+  // A linha inteira fica no registro: dá para saber o que era e refazer, se preciso.
   await prisma.auditLog.create({
-    data: { tenantId: ctx.tenantId, userId: ctx.userId, action: 'TOOTH_FINDING_DELETE', entity: 'Patient', entityId: patientId, metadata: { findingId: id } },
+    data: {
+      tenantId: ctx.tenantId,
+      userId: ctx.userId,
+      action: 'TOOTH_FINDING_DELETE',
+      entity: 'Patient',
+      entityId: patientId,
+      metadata: { findingId: id, finding: marcacao } as unknown as Prisma.InputJsonValue,
+    },
   });
   revalidatePath(`/pacientes/${patientId}`);
   return { ok: true };
