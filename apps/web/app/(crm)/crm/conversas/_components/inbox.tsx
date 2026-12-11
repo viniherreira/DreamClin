@@ -101,6 +101,11 @@ export function Inbox({
     if (r.snapshot.counts.unread !== snapRef.current.counts.unread) announceUnread(r.snapshot.counts.unread);
     setSnap(r.snapshot);
     setLido(pedido.limite);
+    // Conversa fora do alcance (link antigo, passou para outra pessoa): fecha em vez de ficar carregando.
+    if (r.snapshot.threadMissing && pedido.selectedId) {
+      setSelectedId(null);
+      setAviso('Essa conversa não está disponível para você.');
+    }
   }, []);
   // Uma leitura por vez; a que não voltar em LOST_MS não segura as próximas.
   const refresh = useMemo(() => singleFlight(ler, LOST_MS), [ler]);

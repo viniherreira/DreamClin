@@ -2,16 +2,17 @@
  * Que arquivos o CRM manda pelo WhatsApp. Puro: a caixa de texto confere antes
  * de subir e o servidor confere de novo.
  *
- * Os tipos são os que a API oficial aceita. O teto de 10 MB fica abaixo do
- * limite das Server Actions (12 MB, `next.config`) e do vídeo/áudio da Meta
- * (16 MB); foto tem o teto da própria Meta, 5 MB.
+ * Os tipos são os que a API oficial aceita. O teto é 4 MB para tudo: a
+ * hospedagem (Vercel) recusa pedido acima de 4,5 MB antes de chegar no
+ * servidor, e o arquivo sobe junto com o formulário.
  */
 
 export type ChatMediaKind = 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO';
 
 const MB = 1024 * 1024;
-export const MAX_MEDIA_BYTES = 10 * MB;
-const MAX_IMAGE_BYTES = 5 * MB;
+export const MAX_MEDIA_BYTES = 4 * MB;
+/** O aviso quando passa do teto, igual na tela e no servidor. */
+export const MEDIA_TOO_BIG = 'Arquivo de até 4 MB. Para mandar algo maior, diminua o arquivo ou envie um link.';
 
 const KIND_BY_MIME: Record<string, ChatMediaKind> = {
   'image/jpeg': 'IMAGE',
@@ -50,8 +51,7 @@ export function checkChatMedia(file: { type: string; size: number; name: string 
   const kind = KIND_BY_MIME[mimeType];
   if (!kind) return { ok: false, message: 'Esse tipo de arquivo não vai pelo WhatsApp. Use foto (JPG, PNG), PDF, documento do Office, áudio ou vídeo MP4.' };
   if (file.size <= 0) return { ok: false, message: 'O arquivo está vazio.' };
-  if (kind === 'IMAGE' && file.size > MAX_IMAGE_BYTES) return { ok: false, message: 'Foto de até 5 MB.' };
-  if (file.size > MAX_MEDIA_BYTES) return { ok: false, message: 'Arquivo de até 10 MB.' };
+  if (file.size > MAX_MEDIA_BYTES) return { ok: false, message: MEDIA_TOO_BIG };
   return { ok: true, kind, mimeType };
 }
 

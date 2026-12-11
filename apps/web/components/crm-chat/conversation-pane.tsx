@@ -258,7 +258,11 @@ function PaneComposer({
           onSendMedia={
             thread.mediaOk
               ? async (form) => {
-                  const r = await sendMediaAction(c.id, form);
+                  // Arquivo grande demais a hospedagem recusa antes do servidor: a ação nem responde.
+                  const r = await sendMediaAction(c.id, form).catch(() => ({
+                    ok: false as const,
+                    message: 'O arquivo não foi enviado. Confira a internet e se ele tem até 4 MB.',
+                  }));
                   if (r.ok) {
                     setAviso('Arquivo enviado para a fila do WhatsApp.');
                     onChanged();
