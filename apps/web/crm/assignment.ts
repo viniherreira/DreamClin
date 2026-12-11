@@ -30,9 +30,16 @@ export async function crmMemberIds(tenantId: string): Promise<Set<string>> {
  * mesma gravação que confere que ninguém passou na frente: duas mensagens
  * chegando juntas não caem na mesma pessoa no rodízio.
  */
-export async function pickAssignee(tenantId: string, settings?: DistributionSettings, now: Date = new Date()): Promise<string | null> {
+export async function pickAssignee(
+  tenantId: string,
+  settings?: DistributionSettings,
+  now: Date = new Date(),
+  /** `exclude`: quem nunca recebe nesta vez (ex.: quem está passando a carteira). */
+  opts: { exclude?: readonly string[] } = {},
+): Promise<string | null> {
   const regras = settings ?? readDistribution((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }))?.settings);
   const membros = await crmMemberIds(tenantId);
+  for (const id of opts.exclude ?? []) membros.delete(id);
   for (let tentativa = 0; tentativa < 3; tentativa++) {
     const pessoas = await prisma.user.findMany({
       where: { tenantId, active: true, crmReceivesLeads: true, id: { in: [...membros] } },
@@ -69,7 +76,8 @@ export async function pickAssignee(tenantId: string, settings?: DistributionSett
   // Disputa até o fim: melhor repetir alguém do que deixar sem ninguém.
   const qualquer = await prisma.user.findFirst({
     where: { tenantId, active: true, crmReceivesLeads: true, id: { in: [...membros] } },
-    orderBy: { crmLastAssignedAt: 'asc' },
+    // Quem nunca recebeu vem antes de quem recebeu há mais tempo.
+    orderBy: { crmLastAssignedAt: { sort: 'asc', nulls: 'first' } },
     select: { id: true },
   });
   return qualquer?.id ?? null;
@@ -110,7 +118,12 @@ export async function assignConversation(
   conversationId: string,
   userId: string | null,
   via: AssignVia = 'transfer',
-): Promise<{ ok: true } | { ok: false; message: string }> {
+  /**
+   * `expect`: só troca se o responsável ainda for este (a distribuição passa o
+   * que leu). Outro já pegou: nada muda e volta quem está com a conversa.
+   */
+  opts: { expect?: string | null } = {},
+): Promise<{ ok: true; assignedToId: string | null } | { ok: false; message: string }> {
   const conv = await db.conversation.findFirst({
     where: { id: conversationId },
     select: { id: true, leadId: true, lead: { select: { wonAt: true, lostAt: true, deletedAt: true } } },
@@ -120,12 +133,20 @@ export async function assignConversation(
     return { ok: false, message: 'Essa pessoa não está mais na equipe.' };
   }
   const aberto = conv.lead && !conv.lead.wonAt && !conv.lead.lostAt && !conv.lead.deletedAt;
+  if (opts.expect !== undefined) {
+    // Primeiro a conversa, comparando com o que foi lido: duas mensagens juntas não trocam de dono duas vezes.
+    const { count } = await db.conversation.updateMany({ where: { id: conv.id, assignedToId: opts.expect }, data: { assignedToId: userId } });
+    if (count === 0) {
+      const atual = await db.conversation.findFirst({ where: { id: conv.id }, select: { assignedToId: true } });
+      return { ok: true, assignedToId: atual?.assignedToId ?? null };
+    }
+  }
   if (conv.leadId && aberto) {
     const r = await assignLead(db, actor, conv.leadId, userId, via);
     if (!r.ok) return r;
   }
-  await db.conversation.updateMany({ where: { id: conv.id }, data: { assignedToId: userId } });
-  return { ok: true };
+  if (opts.expect === undefined) await db.conversation.updateMany({ where: { id: conv.id }, data: { assignedToId: userId } });
+  return { ok: true, assignedToId: userId };
 }
 
 /**
@@ -169,6 +190,6 @@ export async function distributeConversation(tenantId: string, conversationId: s
   if (!regras.enabled) return null;
   const quem = await pickAssignee(tenantId, regras, now);
   if (!quem) return null;
-  await assignConversation(db, automatico, conv.id, quem, 'distribution');
-  return quem;
+  const r = await assignConversation(db, automatico, conv.id, quem, 'distribution', { expect: conv.assignedToId });
+  return r.ok ? r.assignedToId : null;
 }

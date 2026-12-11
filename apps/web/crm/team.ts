@@ -177,11 +177,13 @@ export async function distributeUnassigned(tenantId: string, actorId: string, li
     select: { id: true, leadId: true, lead: { select: { assignedToId: true, wonAt: true, lostAt: true, deletedAt: true } } },
   });
   const actor: Actor = { tenantId, userId: actorId };
+  const membros = await crmMemberIds(tenantId);
   let feitas = 0;
   for (const c of fila) {
     const aberto = c.lead && !c.lead.wonAt && !c.lead.lostAt && !c.lead.deletedAt;
-    // O negócio já tem dono: a conversa vai para ele, sem gastar a vez de ninguém.
-    const quem = (aberto && c.lead?.assignedToId) || (await pickAssignee(tenantId, regras));
+    // O negócio já tem dono que ainda usa o CRM: a conversa vai para ele, sem gastar a vez de ninguém.
+    const dono = aberto && c.lead?.assignedToId && membros.has(c.lead.assignedToId) ? c.lead.assignedToId : null;
+    const quem = dono || (await pickAssignee(tenantId, regras));
     if (!quem) break;
     if (aberto && c.leadId) await assignLead(db, actor, c.leadId, quem, 'distribution');
     await db.conversation.updateMany({ where: { id: c.id, assignedToId: null }, data: { assignedToId: quem } });
@@ -207,24 +209,40 @@ export async function transferPortfolio(
   if (to !== 'distribute' && !membros.has(to)) return { ok: false, message: 'Essa pessoa não usa o CRM.' };
   const regras = readDistribution((await prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }))?.settings);
   const actor: Actor = { tenantId, userId: actorId };
-  const destino = async () => (to === 'distribute' ? pickAssignee(tenantId, { ...regras, enabled: true }) : to);
+  // Quem está passando a carteira nunca é sorteado de volta.
+  const destino = async () => (to === 'distribute' ? pickAssignee(tenantId, { ...regras, enabled: true }, new Date(), { exclude: [fromUserId] }) : to);
+  // Em lotes, até acabar a carteira ou o tempo (o resto fica para clicar de novo).
+  const prazo = Date.now() + 40_000;
+  const LOTE = 200;
 
-  const leads = await db.lead.findMany({ where: { ...OPEN_LEAD, assignedToId: fromUserId }, select: { id: true }, take: 2000 });
   let nLeads = 0;
-  for (const l of leads) {
-    const quem = await destino();
-    if (!quem || quem === fromUserId) continue;
-    const r = await assignLead(db, actor, l.id, quem, 'transfer');
-    if (r.ok) nLeads++;
+  for (let acabou = false; !acabou && Date.now() < prazo; ) {
+    const leads = await db.lead.findMany({ where: { ...OPEN_LEAD, assignedToId: fromUserId }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: LOTE });
+    if (leads.length < LOTE) acabou = true;
+    for (const l of leads) {
+      const quem = await destino();
+      if (!quem) {
+        acabou = true;
+        break;
+      }
+      const r = await assignLead(db, actor, l.id, quem, 'transfer');
+      if (r.ok) nLeads++;
+    }
   }
   // Conversas sem negócio aberto (pacientes) que estavam com a pessoa.
-  const conversas = await db.conversation.findMany({ where: { assignedToId: fromUserId }, select: { id: true }, take: 2000 });
   let nConv = 0;
-  for (const c of conversas) {
-    const quem = await destino();
-    if (!quem || quem === fromUserId) continue;
-    await db.conversation.updateMany({ where: { id: c.id }, data: { assignedToId: quem } });
-    nConv++;
+  for (let acabou = false; !acabou && Date.now() < prazo; ) {
+    const conversas = await db.conversation.findMany({ where: { assignedToId: fromUserId }, select: { id: true }, orderBy: { createdAt: 'asc' }, take: LOTE });
+    if (conversas.length < LOTE) acabou = true;
+    for (const c of conversas) {
+      const quem = await destino();
+      if (!quem) {
+        acabou = true;
+        break;
+      }
+      const { count } = await db.conversation.updateMany({ where: { id: c.id, assignedToId: fromUserId }, data: { assignedToId: quem } });
+      nConv += count;
+    }
   }
   // As tarefas abertas dos negócios passados vão junto, com o novo responsável.
   await prisma.$executeRaw`
