@@ -1,8 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Info, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import type { Tone } from '@/crm/ads-rules';
 import { formatChange } from '@/crm/ads-rules';
 import { CountUp, type NumFormat } from './charts';
+import { Hint } from './hint';
 import { glow, smoothPath } from './viz-math';
 
 /**
@@ -18,26 +19,8 @@ const accent = (color?: string, extra?: CSSProperties) => ({ ...(color ? { '--vi
 
 // ─── Dica: explica o número em uma frase (mouse, teclado e toque) ────────────
 
-/** `anchored`: a dica se alinha ao cartão em volta (que precisa ser `relative`), para não sair da tela. */
-export function Hint({ text, label, anchored = false }: { text: string; label: string; anchored?: boolean }) {
-  return (
-    <span className={`group/hint inline-flex ${anchored ? '' : 'relative'}`}>
-      <button
-        type="button"
-        aria-label={`O que é ${label}?`}
-        className="flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-      >
-        <Info className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      <span
-        role="tooltip"
-        className={`pointer-events-none absolute z-30 rounded-xl ${anchored ? 'inset-x-2 top-11' : 'right-0 top-full mt-1 w-56'} border border-border bg-popover px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-popover-foreground opacity-0 shadow-xl transition-opacity duration-150 group-focus-within/hint:opacity-100 group-hover/hint:opacity-100`}
-      >
-        {text}
-      </span>
-    </span>
-  );
-}
+// A dica abre e fecha com um toque: precisa do navegador, por isso mora em `hint.tsx`.
+export { Hint };
 
 // ─── Variação contra o período anterior ──────────────────────────────────────
 
