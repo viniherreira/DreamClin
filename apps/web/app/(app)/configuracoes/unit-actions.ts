@@ -8,6 +8,7 @@ import { composeAddress } from '@/lib/address';
 import { currentAccess } from '@/lib/guard';
 import { listUnits } from '@/lib/units';
 import { mainUnit } from '@/lib/unit-rules';
+import { podeMexerNoPapel } from '@/lib/team';
 
 /**
  * Unidades da clínica (Configurações → Clínica → Unidades) e em quais delas
@@ -153,13 +154,28 @@ export async function saveUnit(input: z.input<typeof unitSchema>): Promise<Resul
 export async function setUserUnits(userId: string, unitIds: string[]): Promise<Result> {
   const g = await guard('equipe');
   if (!g.ok) return g;
-  const user = await prisma.user.findFirst({ where: { id: userId, tenantId: g.tenantId }, select: { id: true } });
+  const user = await prisma.user.findFirst({ where: { id: userId, tenantId: g.tenantId }, select: { id: true, role: true, unitIds: true } });
   if (!user) return { ok: false, message: 'Pessoa não encontrada.' };
+  // A mesma hierarquia da troca de perfil: só o proprietário mexe no proprietário.
+  const hierarquia = podeMexerNoPapel({ atorRole: g.role, papelAtual: user.role, papelNovo: user.role });
+  if (!hierarquia.ok) return { ok: false, message: hierarquia.motivo };
   const ids = [...new Set(unitIds)];
   if (ids.length && (await prisma.clinicUnit.count({ where: { tenantId: g.tenantId, id: { in: ids } } })) !== ids.length) {
     return { ok: false, message: 'Unidade não encontrada.' };
   }
-  await prisma.user.update({ where: { id: userId }, data: { unitIds: ids } });
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { unitIds: ids } }),
+    prisma.auditLog.create({
+      data: {
+        tenantId: g.tenantId,
+        userId: g.userId,
+        action: 'USER_UNITS_CHANGED',
+        entity: 'User',
+        entityId: userId,
+        metadata: { antes: user.unitIds, depois: ids },
+      },
+    }),
+  ]);
   revalidatePath('/', 'layout');
   return { ok: true };
 }

@@ -172,6 +172,17 @@ describe.skipIf(!process.env.DATABASE_URL)('equipe e distribuição (banco)', as
     expect(t.members.find((m) => m.id === semChave.id)?.member).toBe(false);
   });
 
+  it('gestor do CRM sem acesso à equipe não muda o cargo de um administrador', async () => {
+    const admin = await mk('admin', 'ADMIN');
+    await team.updateMember(tenant.id, dona.id, bia.id, { crmRole: 'MANAGER' });
+    expect((await team.updateMember(tenant.id, bia.id, admin.id, { crmRole: 'AGENT_OWN' })).ok).toBe(false);
+    expect((await prisma.user.findUnique({ where: { id: admin.id } }))?.crmRole).toBeNull();
+    // Recebe leads continua liberado; e quem cuida da equipe muda o cargo.
+    expect(await team.updateMember(tenant.id, bia.id, admin.id, { receivesLeads: false })).toEqual({ ok: true });
+    expect(await team.updateMember(tenant.id, dona.id, admin.id, { crmRole: 'AGENT_OWN' })).toEqual({ ok: true });
+    await prisma.user.update({ where: { id: admin.id }, data: { active: false } });
+  });
+
   it('passar a carteira: negócios, conversas e tarefas abertas vão para a outra pessoa', async () => {
     const l = await createLead(db, { tenantId: tenant.id, userId: caio.id }, { name: 'Carteira', phone: '11 98765-2007' });
     if (!l.ok) throw new Error(l.message);
