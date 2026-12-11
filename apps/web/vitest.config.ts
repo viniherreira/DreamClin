@@ -16,6 +16,10 @@ export default defineConfig({
     exclude: ['**/e2e/**', '**/node_modules/**', ...(hasDb ? [] : ['**/*.db.test.ts'])],
     // Trava: banco que não é local (produção, por engano) para a suíte antes de gravar.
     setupFiles: ['./vitest.setup.ts'],
+    // Os testes de banco fazem muitas idas ao Postgres: 5 s (o padrão) estoura
+    // em máquina lenta ou no CI e deixa o PR vermelho sem erro de verdade.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
   resolve: {
     alias: {
