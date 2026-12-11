@@ -1,7 +1,24 @@
 import 'server-only';
 
-import { getTenantClient } from '@clinicaiq/db';
+import { criarAssistente, desligarLigacao, getTenantClient, guardarLigacao, prisma } from '@clinicaiq/db';
+import { flowConfig } from './config';
 import { tenantOf } from './http';
+
+/**
+ * A clínica foi ligada ou desligada pelo painel do riaflo. Falha ao criar o
+ * assistente vira erro: o riaflo entrega o aviso de novo.
+ */
+async function conexao(type: string, data: Record<string, unknown>): Promise<void> {
+  const { account_id: accountId, external_ref: externalRef } = data;
+  if (typeof accountId !== 'string' || !/^acc_[A-Za-z0-9_]{1,80}$/.test(accountId)) return;
+  if (typeof externalRef !== 'string') return;
+  const tenant = await prisma.tenant.findUnique({ where: { id: externalRef }, select: { id: true } });
+  const config = flowConfig();
+  if (!tenant || !config) return;
+  if (type === 'connection.disabled') return desligarLigacao(tenant.id, accountId);
+  await guardarLigacao(tenant.id, accountId);
+  await criarAssistente(config, { tenantId: tenant.id, accountId, masterKey: process.env.ENCRYPTION_MASTER_KEY });
+}
 
 /**
  * Avisos do Flow sobre pedidos esperando decisão. O mesmo aviso pode chegar
@@ -9,6 +26,7 @@ import { tenantOf } from './http';
  */
 export async function receive(event: Record<string, unknown>): Promise<void> {
   const data = (event.data ?? {}) as Record<string, unknown>;
+  if (event.type === 'connection.created' || event.type === 'connection.disabled') return conexao(event.type, data);
   const approvalId = data.approval_id;
   const tenantId = await tenantOf(data.external_ref);
   if (!tenantId || typeof approvalId !== 'string') return;

@@ -8,6 +8,7 @@ import { pendingFor } from '@/flow/panel';
 import { currentAccess } from '@/lib/guard';
 import { CLINIC_TZ } from '@/lib/tz';
 import { Atividade } from './_components/atividade';
+import { Desconectar } from './_components/desconectar';
 import { ListaAgentes } from './_components/lista-agentes';
 import { Pedidos } from './_components/pedidos';
 
@@ -159,6 +160,8 @@ export default async function AgentesPage({
           </Link>
         </div>
       )}
+
+      {quem.role === 'OWNER' && <Desconectar />}
     </div>
   );
 }

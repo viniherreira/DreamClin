@@ -35,6 +35,7 @@ async function call<T>(accountId: string, path: string, method = 'GET', body?: o
   } catch {
     throw new FlowIndisponivel('sem resposta');
   }
+  if (res.status === 204) return undefined as T;
   const answer = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
   if (res.ok && answer) return answer as T;
   if (res.status >= 400 && res.status < 500) throw new FlowRecusou(answer?.error?.code ?? `http_${res.status}`);
@@ -76,3 +77,7 @@ export const decide = async (
 
 export const setAgentStatus = async (accountId: string, agentId: string, status: 'active' | 'disabled', quem: Pessoa) =>
   call(accountId, `/agents/${id('agt', agentId)}`, 'PATCH', { person: person(quem), status });
+
+/** Desliga a conta desta clínica no riaflo. Só a partir do clique do proprietário. */
+export const disconnect = (accountId: string, quem: Pessoa) =>
+  call<void>(accountId, '/disconnect', 'POST', { person: person(quem) });

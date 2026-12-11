@@ -1,10 +1,11 @@
 'use server';
 
-import { getTenantClient } from '@clinicaiq/db';
+import { desligarLigacao, getTenantClient } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { centralAccess } from '@/flow/acesso';
-import { decide, FlowRecusou, setAgentStatus } from '@/flow/central';
+import { decide, disconnect, FlowRecusou, setAgentStatus } from '@/flow/central';
 import { erroDoFlow } from '@/flow/frases';
+import { currentAccess } from '@/lib/guard';
 
 export type Resposta = { ok: true } | { ok: false; erro: string };
 
@@ -47,5 +48,20 @@ export async function mudarAgente(agentId: string, status: 'active' | 'disabled'
     return falha(error);
   }
   revalidatePath('/agentes');
+  return { ok: true };
+}
+
+/** Só o proprietário. A tela navega depois: sem a ligação, /agentes deixa de existir. */
+export async function desconectar(): Promise<Resposta> {
+  const [access, quem] = await Promise.all([centralAccess(), currentAccess()]);
+  if (!access || quem?.role !== 'OWNER') return SEM_ACESSO;
+  try {
+    await disconnect(access.accountId, access.person);
+  } catch (error) {
+    // 404: o riaflo já não tinha essa conta ligada; falta desligar aqui.
+    const jaDesligada = error instanceof FlowRecusou && (error.code === 'not_found' || error.code === 'http_404');
+    if (!jaDesligada) return falha(error);
+  }
+  await desligarLigacao(access.tenantId, access.accountId, quem.userId);
   return { ok: true };
 }
