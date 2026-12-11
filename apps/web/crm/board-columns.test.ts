@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendColumn, columnTotals, LOAD_OVERLAP, mergeRefresh, nextSkip, shiftTotals } from './board-columns';
+import { appendColumn, columnTotals, dropAnchors, LOAD_OVERLAP, mergeRefresh, nextSkip, restoreCard, shiftTotals, unshiftTotals } from './board-columns';
 
 const lead = (id: string, stageId = 'a') => ({ id, stageId });
 
@@ -42,5 +42,29 @@ describe('carga do quadro por coluna', () => {
     expect(columnTotals(stats, { a: { count: -1, valueCents: -500 } }, 'a')).toEqual({ count: 5999, valueCents: 899_500 });
     expect(columnTotals(stats, {}, 'z')).toEqual({ count: 0, valueCents: 0 });
     expect(columnTotals({}, { z: { count: -1, valueCents: 0 } }, 'z').count).toBe(0);
+  });
+});
+
+describe('mover card: falha e vizinhos', () => {
+  it('desfazer a conta volta ao que era', () => {
+    const a = shiftTotals({}, 'a', 'b', 300);
+    expect(unshiftTotals(a, 'a', 'b', 300)).toEqual({ a: { count: 0, valueCents: 0 }, b: { count: 0, valueCents: 0 } });
+    expect(unshiftTotals(shiftTotals({}, 'a', null, 5), 'a', null, 5)).toEqual({ a: { count: 0, valueCents: 0 } });
+  });
+
+  it('só o card recusado volta, os outros ficam como estão agora', () => {
+    const antes = [lead('1'), lead('2'), lead('3')];
+    // "2" foi para b; enquanto isso "4" chegou.
+    const agora = [lead('1'), lead('3'), lead('4'), { id: '2', stageId: 'b' }];
+    expect(restoreCard(agora, antes, lead('2')).map((l) => `${l.id}${l.stageId}`)).toEqual(['1a', '2a', '3a', '4a']);
+    expect(restoreCard([lead('1')], [lead('1'), lead('9')], lead('9')).map((l) => l.id)).toEqual(['1', '9']);
+  });
+
+  it('vizinhos do lugar escolhido', () => {
+    const v = [{ id: 'x' }, { id: 'y' }];
+    expect(dropAnchors(v, 0)).toEqual({ beforeLeadId: 'x' });
+    expect(dropAnchors(v, 1)).toEqual({ beforeLeadId: 'y', afterLeadId: 'x' });
+    expect(dropAnchors(v, 2)).toEqual({ afterLeadId: 'y' });
+    expect(dropAnchors([], 0)).toEqual({});
   });
 });

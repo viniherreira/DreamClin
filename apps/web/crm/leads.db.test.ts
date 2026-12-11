@@ -60,6 +60,33 @@ describe.skipIf(!process.env.DATABASE_URL)('leads e tarefas (banco)', async () =
     expect(await db.leadActivity.count({ where: { leadId: a.leadId, type: 'CREATED' } })).toBe(1);
   });
 
+  it('ordem da coluna: numa gravação só, pelo índice ou pelos vizinhos que a tela mostrou', async () => {
+    const nomes = ['C1', 'C2', 'C3', 'C4'];
+    const ids: Record<string, string> = {};
+    for (const [i, n] of nomes.entries()) {
+      const r = await createLead(db, actor, { name: n, phone: `(11) 97000-000${i}`, stageId: conversa.id });
+      if (!r.ok) throw new Error(r.message);
+      ids[n] = r.leadId;
+    }
+    const ordem = async () =>
+      (await db.lead.findMany({ where: { stageId: conversa.id, wonAt: null, lostAt: null, deletedAt: null }, orderBy: { position: 'asc' } })).map((l) => [l.name, l.position]);
+    // Criados no topo: C4, C3, C2, C1.
+    expect((await moveLead(db, actor, ids.C1, { stageId: conversa.id, index: 0 })).ok).toBe(true);
+    expect(await ordem()).toEqual([['C1', 0], ['C4', 1], ['C3', 2], ['C2', 3]]);
+    // Com filtro a tela só via C1 e C2 e soltou C1 depois de C2 (índice 1 na tela).
+    // O vizinho manda: no índice 1 da coluna inteira, C1 cairia antes de C3.
+    expect((await moveLead(db, actor, ids.C1, { stageId: conversa.id, index: 1, afterLeadId: ids.C2 })).ok).toBe(true);
+    expect((await ordem()).map(([n]) => n)).toEqual(['C4', 'C3', 'C2', 'C1']);
+    expect((await moveLead(db, actor, ids.C1, { stageId: conversa.id, index: 0, beforeLeadId: ids.C4 })).ok).toBe(true);
+    expect((await moveLead(db, actor, ids.C2, { stageId: conversa.id, index: 0, beforeLeadId: ids.C4, afterLeadId: ids.C1 })).ok).toBe(true);
+    expect((await moveLead(db, actor, ids.C4, { stageId: conversa.id, afterLeadId: ids.C3 })).ok).toBe(true);
+    expect((await ordem()).map(([n]) => n)).toEqual(['C1', 'C2', 'C3', 'C4']);
+    // Sem lugar pedido, quem fica na coluna não muda de posição.
+    expect((await moveLead(db, actor, ids.C3, { stageId: conversa.id })).ok).toBe(true);
+    expect(await ordem()).toEqual([['C1', 0], ['C2', 1], ['C3', 2], ['C4', 3]]);
+    await db.lead.updateMany({ where: { id: { in: Object.values(ids) } }, data: { deletedAt: new Date() } });
+  });
+
   it('acha duplicado aberto pelo telefone, digitado de outro jeito', async () => {
     expect(await findOpenLeadByPhone(db, tenant.id, '11987650001')).toMatchObject({ name: 'Ana' });
     expect(await findOpenLeadByPhone(db, tenant.id, '11999999999')).toBeNull();
