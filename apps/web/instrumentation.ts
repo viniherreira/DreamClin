@@ -11,8 +11,9 @@ import { reportError } from './lib/observability';
  * Vai a rota como padrão (`/orcamento/[token]`), nunca o endereço de verdade:
  * o link do orçamento e os ids não saem do sistema.
  */
-export const onRequestError: Instrumentation.onRequestError = (err, request, context) => {
-  reportError(err, {
+export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
+  // Esperado pelo Next: devolver a promessa segura a função viva até o envio.
+  await reportError(err, {
     rota: context.routePath,
     tipo: context.routeType,
     metodo: request.method,

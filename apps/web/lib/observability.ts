@@ -10,11 +10,17 @@ import { buildEnvelope, parseDsn } from './sentry-envelope';
  * and `onRequestError` in `instrumentation.ts`, which catches what breaks in
  * server actions, pages and API routes.
  *
- * Safe to call from client or server, and it never throws.
+ * Safe to call from client or server, and it never throws — nor does the
+ * promise it returns reject.
+ *
+ * A promessa devolvida termina quando o envio ao Sentry termina. Numa função
+ * da Vercel, quem chama deve esperá-la (`await`) ou entregá-la ao `after()` do
+ * Next: sem isso, a função pode congelar logo depois da resposta e o envio se
+ * perde. No navegador pode ser ignorada (o `keepalive` cuida do envio).
  */
-export function reportError(error: unknown, context?: Record<string, unknown>): void {
+export function reportError(error: unknown, context?: Record<string, unknown>): Promise<void> {
   console.error('[clinicaiq]', error, context ?? '');
-  void sendToSentry(error, context).catch(() => undefined);
+  return sendToSentry(error, context).catch(() => undefined);
 }
 
 const target = parseDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
