@@ -77,7 +77,7 @@ export function AppHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6 print:hidden">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-3 sm:gap-3 sm:px-6 print:hidden">
         {/* Mobile menu + brand */}
         <button
           type="button"

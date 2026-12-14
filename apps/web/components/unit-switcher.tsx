@@ -56,7 +56,7 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
   };
 
   return (
-    <div ref={caixa} className="relative">
+    <div ref={caixa} className="relative min-w-0">
       <button
         ref={botao}
         type="button"
@@ -74,10 +74,10 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
           }
         }}
         title={atual?.name}
-        className="flex h-10 max-w-[13rem] items-center gap-2 rounded-lg border border-border bg-surface pl-2 pr-2.5 text-left transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
+        className="flex h-10 w-full max-w-[13rem] items-center gap-2 rounded-lg border border-border bg-surface pl-2 pr-2.5 text-left transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
         disabled={pending}
       >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+        <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex" aria-hidden="true">
           <Building2 className="h-4 w-4" />
         </span>
         <span className="min-w-0 leading-tight">

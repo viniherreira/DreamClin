@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 
 /** "Tem certeza?" de uma ação que apaga: foco preso na janela, Esc cancela. */
@@ -24,12 +25,21 @@ export function ConfirmDialog({
   error?: string;
   onConfirm: () => void;
 }) {
+  // Sem um Dialog.Trigger, o Radix não sabe para onde devolver o foco.
+  const abriuCom = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-[2px]" />
         <Dialog.Content
           role="alertdialog"
+          onOpenAutoFocus={() => {
+            abriuCom.current = document.activeElement as HTMLElement | null;
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (abriuCom.current?.isConnected) abriuCom.current.focus({ preventScroll: true });
+          }}
           className="fixed left-1/2 top-1/2 z-50 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-2xl focus:outline-none"
         >
           <Dialog.Title className="text-base font-semibold">{title}</Dialog.Title>
