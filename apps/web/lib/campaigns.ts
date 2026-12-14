@@ -162,7 +162,8 @@ async function runOne(c: { id: string; tenantId: string; message: string; tenant
     db.campaignRecipient.count({ where: { campaignId: c.id, status: 'FAILED' } }),
     db.campaignRecipient.count({ where: { campaignId: c.id, status: 'PENDING' } }),
   ]);
-  await db.campaign.updateMany({ where: { id: c.id }, data: { sent, failed, ...(faltam === 0 ? { status: 'DONE', finishedAt: now } : {}) } });
+  // Só em campanha aberta: uma rodada com a conta velha não muda a que já terminou.
+  await db.campaign.updateMany({ where: { id: c.id, status: 'SENDING' }, data: { sent, failed, ...(faltam === 0 ? { status: 'DONE', finishedAt: now } : {}) } });
   return enviadas;
 }
 
