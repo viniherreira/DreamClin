@@ -5,17 +5,23 @@ import { prisma, getTenantClient, decrypt } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { clinicToday } from '@/lib/tz';
+import { revalidatePath } from 'next/cache';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
+import { refreshAgendaTemplates } from '@/lib/agenda-templates-sync';
+import { campaignDelivery, campaignRoom, createCampaign, DAILY_LIMIT } from '@/lib/campaigns';
+import { campaignTexts, submitClinicTemplate, type ClinicSubmit } from '@/lib/clinic-templates-sync';
+import { activeCloudAccount } from '@/lib/cloud-account';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 
 async function requireTenant() {
   const { userId } = await auth();
   if (!userId) redirect('/sign-in');
   const tenant = await prisma.tenant.findFirst({
     where: { users: { some: { clerkUserId: userId, active: true } } },
-    select: { id: true },
+    select: { id: true, users: { where: { clerkUserId: userId }, select: { id: true }, take: 1 } },
   });
   if (!tenant) redirect('/onboarding');
-  return { tenantId: tenant.id };
+  return { tenantId: tenant.id, userId: tenant.users[0]?.id ?? null };
 }
 
 function masterKey(): string {
@@ -71,6 +77,7 @@ export async function getAudience(
   procedureId?: string,
 ): Promise<AudienceResult> {
   const { tenantId } = await requireTenant();
+  if (await capabilityBlocked(tenantId, 'campanhas')) return { patients: [], skipped: { optOut: 0, noPhone: 0, semAceite: 0 }, procedures: [] };
   const db = getTenantClient(tenantId);
 
   const today = clinicToday();
@@ -114,7 +121,7 @@ export async function getAudience(
   /**
    * Cadastrado antes de existir o aceite de campanha, ou nunca autorizou.
    *
-   * Contado à parte do opt-out porque a saída é outra: quem pediu SAIR não deve
+   * Contado à parte do opt-out porque a saída é outra: quem pediu para parar não deve
    * ser reabordado, e estes só precisam ser perguntados uma vez, no balcão.
    */
   let semAceite = 0;
@@ -161,33 +168,40 @@ export async function getAudience(
   return { patients: result, skipped: { optOut, noPhone, semAceite }, procedures };
 }
 
+// ─── Textos aprovados pela Meta ──────────────────────────────────────────────
+
+export async function submitCampaignText(text: string): Promise<ClinicSubmit> {
+  const { tenantId, userId } = await requireTenant();
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'campanhas'));
+  if (bloqueio) return { ok: false, message: bloqueio };
+  if (!(await clinicTemplatesEnabled(tenantId))) return { ok: false, message: 'O envio de campanhas pelo WhatsApp oficial chega em breve.' };
+  const r = await submitClinicTemplate(tenantId, 'CAMPAIGN', String(text).slice(0, 1000));
+  if (!r.ok) return r;
+  await getTenantClient(tenantId).auditLog.create({
+    data: { tenantId, userId, action: 'TEMPLATE_SUBMIT', entity: 'MessageTemplate', entityId: 'CAMPAIGN', metadata: { mandado: r.submitted } },
+  });
+  revalidatePath('/campanhas');
+  return r;
+}
+
 // ─── Create + send ───────────────────────────────────────────────────────────
 
 const campaignSchema = z.object({
   name: z.string().trim().min(2, 'Dê um nome à campanha.').max(80),
-  message: z
-    .string()
-    .trim()
-    .min(10, 'A mensagem está muito curta.')
-    .max(900, 'A mensagem está muito longa.'),
-  patientIds: z.array(z.string().min(1)).min(1, 'Selecione ao menos um paciente.'),
+  templateId: z.string().min(1, 'Escolha o texto da campanha.'),
+  patientIds: z.array(z.string().min(1)).min(1, 'Selecione ao menos um paciente.').max(3000),
 });
 
 export type CampaignFormState =
   | { success: true; campaignId: string; queued: number }
   | { success: false; error: string };
 
-/** Teto diário por clínica, para o volume de marketing ficar plausível. */
-const DAILY_LIMIT = 200;
-
-const CAMPAIGNS_PAUSED = 'O envio de campanhas pelo WhatsApp oficial chega em breve.';
-
 export async function createAndSendCampaign(input: {
   name: string;
-  message: string;
+  templateId: string;
   patientIds: string[];
 }): Promise<CampaignFormState> {
-  const { tenantId } = await requireTenant();
+  const { tenantId, userId } = await requireTenant();
 
   const bloqueio = await writeBlocked(tenantId);
   if (bloqueio) return { success: false, error: bloqueio };
@@ -199,10 +213,10 @@ export async function createAndSendCampaign(input: {
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? 'Dados inválidos.' };
   }
-  // As campanhas saíam pelo número pareado por QR, que não existe mais. Pela
-  // API oficial, mensagem de marketing precisa de modelo aprovado pela Meta:
-  // até essa parte ficar pronta, nada sai daqui (o histórico continua).
-  return { success: false, error: CAMPAIGNS_PAUSED };
+  const r = await createCampaign(tenantId, userId, parsed.data);
+  if (!r.ok) return { success: false, error: r.message };
+  revalidatePath('/campanhas');
+  return { success: true, campaignId: r.campaignId, queued: r.queued };
 }
 
 // ─── History ─────────────────────────────────────────────────────────────────
@@ -211,35 +225,34 @@ export async function listCampaigns() {
   const { tenantId } = await requireTenant();
   const db = getTenantClient(tenantId);
 
-  const campaigns = await db.campaign.findMany({
-    orderBy: { createdAt: 'desc' },
-    take: 30,
-    select: {
-      id: true,
-      name: true,
-      message: true,
-      status: true,
-      total: true,
-      sent: true,
-      failed: true,
-      createdAt: true,
-      finishedAt: true,
-    },
-  });
+  const enabled = await clinicTemplatesEnabled(tenantId);
+  const connected = enabled && Boolean(await activeCloudAccount(tenantId));
+  if (connected) await refreshAgendaTemplates(tenantId).catch(() => undefined);
 
-  const optedOut = await db.patient.count({ where: { whatsappOptOut: true } });
-
-  const since = new Date(Date.now() - 86400000);
-  const sentToday = await db.campaignRecipient.count({
-    where: { status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: since } },
-  });
+  const [campaigns, optedOut, sentToday, room, texts] = await Promise.all([
+    db.campaign.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { id: true, name: true, message: true, status: true, total: true, sent: true, failed: true, createdAt: true, finishedAt: true },
+    }),
+    db.patient.count({ where: { whatsappOptOut: true } }),
+    db.campaignRecipient.count({ where: { status: { in: ['SENT', 'DELIVERED', 'READ'] }, sentAt: { gte: new Date(Date.now() - 86400000) } } }),
+    campaignRoom(tenantId),
+    connected ? campaignTexts(tenantId) : [],
+  ]);
+  const entrega = await campaignDelivery(tenantId, campaigns.map((c) => c.id));
 
   return {
-    campaigns,
-    // Envio pausado até as campanhas saírem pela API oficial (ver createAndSendCampaign).
-    connected: false,
+    // O texto como a clínica escreveu, e não com {{1}}.
+    campaigns: campaigns.map((c) => ({ ...c, message: texts.find((t) => t.body === c.message)?.text ?? c.message, ...(entrega.get(c.id) ?? { delivered: 0, refused: 0, reason: null }) })),
+    /** A novidade está liberada para esta clínica. */
+    enabled,
+    /** Dá para mandar agora: liberada e com a API oficial ligada. */
+    connected,
+    texts,
     optedOut,
     sentToday,
+    room,
     dailyLimit: DAILY_LIMIT,
   };
 }

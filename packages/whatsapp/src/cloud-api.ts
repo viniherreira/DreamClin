@@ -53,6 +53,9 @@ export class CloudApiError extends Error {
   }
 }
 
+/** A pessoa parou de receber marketing desta clínica, pelo próprio WhatsApp. */
+export const META_OPT_OUT_CODE = 131050;
+
 const RATE_LIMIT = new Set([4, 80007, 130429, 131048, 131056]);
 
 /**

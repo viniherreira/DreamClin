@@ -36,6 +36,9 @@ const TEMPLATE_PT: Record<string, string> = {
   birthday_greeting: 'Aniversário',
 };
 
+/** As campanhas ficam no histórico como `campanha_<id>`. */
+const nomeDaMensagem = (t: string) => TEMPLATE_PT[t] ?? (t.startsWith('campanha_') ? 'Campanha' : t);
+
 export function WhatsAppView({ data }: Props) {
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6 lg:p-8">
@@ -94,7 +97,7 @@ export function WhatsAppView({ data }: Props) {
                       </Link>
                       {m.templateName && (
                         <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] text-muted-foreground">
-                          {TEMPLATE_PT[m.templateName] ?? m.templateName}
+                          {nomeDaMensagem(m.templateName)}
                         </span>
                       )}
                     </div>
@@ -171,13 +174,17 @@ function AutomationSettings({ initial }: { initial: WhatsAppPanelData['settings'
           checked={settings.notifyReminder}
           onChange={(v) => save({ ...settings, notifyReminder: v })}
         />
-        {/* Pela API oficial, aniversário é marketing e precisa de modelo aprovado: ainda não sai. */}
+        {/* Pela API oficial, aniversário é marketing e precisa de modelo aprovado. */}
         <Toggle
           label="Mensagem de aniversário"
-          hint="Em breve pelo WhatsApp oficial."
-          checked={false}
-          disabled
-          onChange={() => undefined}
+          hint={
+            settings.birthdayAvailable
+              ? 'No dia, por volta das 9h. O texto precisa estar aprovado pela Meta: veja em Configurações, aba Comunicação.'
+              : 'Em breve pelo WhatsApp oficial.'
+          }
+          checked={settings.birthdayAvailable && settings.notifyBirthday}
+          disabled={!settings.birthdayAvailable}
+          onChange={(v) => save({ ...settings, notifyBirthday: v })}
         />
       </div>
 

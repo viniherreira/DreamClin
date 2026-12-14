@@ -1,0 +1,77 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { getTenantClient, prisma } from '@clinicaiq/db';
+import { buildBirthdayBody } from '@clinicaiq/whatsapp';
+import { capabilityBlocked, writeBlocked } from '@/lib/access';
+import { refreshAgendaTemplates } from '@/lib/agenda-templates-sync';
+import { clinicTemplateView, submitClinicTemplate, type ClinicSubmit, type ClinicTemplateView } from '@/lib/clinic-templates-sync';
+import { DEFAULT_QUOTE_TEXT } from '@/lib/clinic-templates';
+import { activeCloudAccount } from '@/lib/cloud-account';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
+import { requireCapability } from '@/lib/guard';
+
+/**
+ * Configurações › Comunicação › Orçamento e aniversário. Mandar um texto para a
+ * Meta aprovar só acontece quando alguém da clínica clica.
+ */
+
+export interface ClinicTemplatesData {
+  quote: ClinicTemplateView & { draft: string };
+  birthday: ClinicTemplateView & { draft: string; on: boolean };
+}
+
+/** Nulo quando a novidade não está liberada ou a clínica não tem a API oficial. */
+export async function getClinicTemplates(): Promise<ClinicTemplatesData | null> {
+  const { tenantId } = await requireCapability('configuracoes');
+  if (!(await clinicTemplatesEnabled(tenantId)) || !(await activeCloudAccount(tenantId))) return null;
+  await refreshAgendaTemplates(tenantId).catch(() => undefined);
+  const [quote, birthday, sessao] = await Promise.all([
+    clinicTemplateView(tenantId, 'QUOTE_SENT'),
+    clinicTemplateView(tenantId, 'BIRTHDAY'),
+    getTenantClient(tenantId).whatsAppSession.findFirst({ select: { notifyBirthday: true, birthdayMessage: true } }),
+  ]);
+  return {
+    quote: { ...quote, draft: quote.latest?.sourceText ?? DEFAULT_QUOTE_TEXT },
+    birthday: {
+      ...birthday,
+      draft: birthday.latest?.sourceText ?? sessao?.birthdayMessage ?? buildBirthdayBody({ patientName: '{nome}', clinicName: '{clinica}' }),
+      on: sessao?.notifyBirthday ?? false,
+    },
+  };
+}
+
+async function guarda(): Promise<{ ok: true; tenantId: string; userId: string | null } | { ok: false; message: string }> {
+  const { tenantId, userId } = await requireCapability('configuracoes');
+  const bloqueio = (await writeBlocked(tenantId)) ?? (await capabilityBlocked(tenantId, 'configuracoes'));
+  if (bloqueio) return { ok: false, message: bloqueio };
+  if (!(await clinicTemplatesEnabled(tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
+  return { ok: true, tenantId, userId };
+}
+
+export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY', text: string): Promise<ClinicSubmit> {
+  const g = await guarda();
+  if (!g.ok) return g;
+  if (purpose !== 'QUOTE_SENT' && purpose !== 'BIRTHDAY') return { ok: false, message: 'Mensagem desconhecida.' };
+  const limpo = String(text).slice(0, 1000).trim();
+  const r = await submitClinicTemplate(g.tenantId, purpose, limpo);
+  if (!r.ok) return r;
+  // A tela de aniversariantes usa o mesmo texto.
+  if (purpose === 'BIRTHDAY') {
+    await prisma.whatsAppSession.upsert({ where: { tenantId: g.tenantId }, create: { tenantId: g.tenantId, birthdayMessage: limpo }, update: { birthdayMessage: limpo } });
+  }
+  await getTenantClient(g.tenantId).auditLog.create({
+    data: { tenantId: g.tenantId, userId: g.userId, action: 'TEMPLATE_SUBMIT', entity: 'MessageTemplate', entityId: purpose, metadata: { mandado: r.submitted } },
+  });
+  revalidatePath('/configuracoes');
+  return r;
+}
+
+export async function setBirthdayOn(on: boolean): Promise<{ ok: true } | { ok: false; message: string }> {
+  const g = await guarda();
+  if (!g.ok) return g;
+  await prisma.whatsAppSession.upsert({ where: { tenantId: g.tenantId }, create: { tenantId: g.tenantId, notifyBirthday: on === true }, update: { notifyBirthday: on === true } });
+  revalidatePath('/configuracoes');
+  revalidatePath('/whatsapp');
+  return { ok: true };
+}

@@ -14,6 +14,7 @@ vi.mock('./broadcasts', () => ({
   finishBroadcasts: parte('broadcastsDone'),
 }));
 vi.mock('./cloud-send', () => ({ processCloudQueue: parte('cloudSent') }));
+vi.mock('@/lib/campaigns', () => ({ runCampaigns: parte('campaigns') }));
 vi.mock('./no-channel', () => ({ settleWithoutChannel: parte('withoutChannel') }));
 vi.mock('./bot', () => ({ wakeBots: parte('botsWoken'), startNoReplyBots: parte('botsNoReply'), expireBots: parte('botsExpired') }));
 vi.mock('@/lib/cpf-hash', () => ({ fillMissingCpfHashes: parte('cpfHashes') }));
@@ -31,6 +32,7 @@ describe('runTick', () => {
     expect(calls).toEqual([
       'automations',
       'broadcastsStarted',
+      'campaigns',
       'cloudSent',
       'withoutChannel',
       'broadcastsDone',

@@ -9,6 +9,8 @@ import {
   type AudienceFilter,
   type AudienceResult,
 } from '../actions';
+import { TemplatePreview } from '@/components/clinic-template-editor';
+import type { CampaignText } from '@/lib/clinic-templates-sync';
 import { useModalFocus } from '@/components/use-modal-focus';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
@@ -19,11 +21,7 @@ const FILTERS: { id: AudienceFilter; label: string; hint: string }[] = [
   { id: 'procedimento', label: 'Fizeram um procedimento', hint: 'Escolha qual abaixo' },
 ];
 
-const EXAMPLE =
-  'Oi {nome}! 😁 Neste mês a Clínica está com clareamento a partir de R$ 399. ' +
-  'Quer agendar uma avaliação? É só responder por aqui!';
-
-export function NewCampaign({ onClose }: { onClose: () => void }) {
+export function NewCampaign({ texts, room, onClose }: { texts: CampaignText[]; room: number; onClose: () => void }) {
   const titleId = useId();
   const [filter, setFilter] = useState<AudienceFilter>('todos');
   const [procedureId, setProcedureId] = useState('');
@@ -31,7 +29,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [name, setName] = useState('');
-  const [message, setMessage] = useState('');
+  const [templateId, setTemplateId] = useState(texts[0]?.id ?? '');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const [loading, startLoad] = useTransition();
@@ -68,7 +66,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
     startSend(async () => {
       const res = await createAndSendCampaign({
         name: name.trim(),
-        message: message.trim(),
+        templateId,
         patientIds: [...selected],
       });
       if (res.success) setDone(res.queued);
@@ -76,17 +74,17 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
     });
   }
 
-  const preview = message.replace(/\{nome\}/gi, patients[0]?.name.split(' ')[0] ?? 'Maria');
-
   /** First unmet requirement, so the disabled button can explain itself. */
   const missing =
     selected.size === 0
       ? 'Selecione ao menos um paciente (passo 2).'
       : name.trim().length < 2
         ? 'Falta o nome da campanha (passo 3, primeiro campo).'
-        : message.trim().length < 10
-          ? 'Escreva a mensagem (passo 3, pelo menos 10 caracteres).'
-          : null;
+        : !templateId
+          ? 'Escolha o texto (passo 3).'
+          : selected.size > room
+            ? `Nas próximas 24 horas ainda cabem ${room} mensagens. Diminua a lista.`
+            : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
@@ -119,7 +117,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               {done} mensagem{done !== 1 ? 's' : ''} na fila
             </p>
             <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              O envio acontece aos poucos, para proteger o número da clínica. Você pode fechar esta
+              O envio acontece aos poucos, a partir do próximo minuto. Você pode fechar esta
               tela e acompanhar o progresso na lista de campanhas.
             </p>
             <button type="button" onClick={onClose} className="btn-primary btn-md mt-6">
@@ -270,36 +268,25 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
                   placeholder="Ex: Promoção de clareamento"
                   className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 />
-                <textarea
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  rows={4}
-                  maxLength={900}
-                  placeholder={EXAMPLE}
-                  aria-label="Texto da mensagem"
-                  className="mt-2 w-full rounded-md border border-border bg-background p-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                />
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    Use <code className="font-mono">{'{nome}'}</code> para o primeiro nome do paciente.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMessage(EXAMPLE)}
-                    className="font-medium text-primary hover:underline"
-                  >
-                    Usar exemplo
-                  </button>
-                </div>
-
-                {message.trim().length > 0 && (
-                  <div className="mt-3 rounded-lg border border-border bg-surface-alt p-3">
-                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                      Prévia (como o paciente vê)
-                    </p>
-                    <div className="whitespace-pre-wrap rounded-lg bg-[#dcf8c6] p-3 text-sm text-slate-900 dark:bg-emerald-900/40 dark:text-emerald-50">
-                      {preview}
-                    </div>
+                <fieldset className="mt-3">
+                  <legend className="text-xs font-medium">Texto aprovado pela Meta</legend>
+                  <div className="mt-1 space-y-2">
+                    {texts.map((t) => (
+                      <label
+                        key={t.id}
+                        className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring ${
+                          templateId === t.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-surface-alt'
+                        }`}
+                      >
+                        <input type="radio" name="texto-da-campanha" checked={templateId === t.id} onChange={() => setTemplateId(t.id)} className="mt-0.5 accent-[hsl(var(--primary))]" />
+                        <span className="line-clamp-3 min-w-0 whitespace-pre-wrap break-words">{t.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                {templateId && (
+                  <div className="mt-3">
+                    <TemplatePreview purpose="CAMPAIGN" text={texts.find((t) => t.id === templateId)?.text ?? ''} />
                   </div>
                 )}
               </section>
@@ -315,7 +302,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
               {/* A disabled button with no explanation reads as a broken screen —
                   always say which field is still missing. */}
               <p className={`text-xs ${missing ? 'text-warning' : 'text-muted-foreground'}`}>
-                {missing ?? (selected.size > 0 ? `≈ ${Math.ceil((selected.size * 20) / 60)} min de envio` : '')}
+                {missing ?? (selected.size > 0 ? `Cerca de ${Math.ceil(selected.size / 10)} min de envio` : '')}
               </p>
               <div className="flex gap-2">
                 <button type="button" onClick={onClose} className="btn-outline btn-md">

@@ -1,6 +1,7 @@
 import { decrypt, encrypt, getTenantClient, prisma } from '@clinicaiq/db';
 import { CloudApiError } from '@clinicaiq/whatsapp';
 import { activeCloudAccount, cloudClient, windowOpen, type CloudAccount } from './cloud';
+import { leadHashesForChat } from './phone';
 import { previewText } from './chat-ingest';
 import { fileNameOf, isStoredRef, readChatMedia } from './media-store';
 import { READONLY_SEND_MESSAGE, tenantReadonly } from '@/lib/tenant-standing';
@@ -188,6 +189,11 @@ export async function markOptOutByMessage(tenantId: string, externalId: string):
   });
   if (!m) return;
   await markOptOut(tenantId, { leadId: m.broadcastRecipient?.leadId ?? m.conversation.leadId, patientId: m.conversation.patientId });
+}
+
+/** A pessoa escreveu que não quer mais receber mensagens: os leads com esse número ficam marcados. */
+export async function markLeadsOptOutByPhone(tenantId: string, phone: string): Promise<void> {
+  await getTenantClient(tenantId).lead.updateMany({ where: { phoneHash: { in: leadHashesForChat(phone, tenantId) } }, data: { whatsappOptOut: true } });
 }
 
 export const META_OPT_OUT_CODE = META_OPT_OUT;

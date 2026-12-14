@@ -25,6 +25,8 @@ export async function birthdayCandidates(tenantIds: string[], today: string): Pr
     WHERE p."tenantId" = ANY(${tenantIds})
       AND p."active" = true
       AND p."deletedAt" IS NULL
+      AND p."whatsappOptOut" = false
+      AND p."birthdayMessages" = true
       AND p."birthDate" IS NOT NULL
       AND (
         (EXTRACT(MONTH FROM p."birthDate") = ${month} AND EXTRACT(DAY FROM p."birthDate") = ${day})

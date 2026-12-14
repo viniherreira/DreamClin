@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Megaphone, Plus, Send, UserX } from 'lucide-react';
 import type { listCampaigns } from '../actions';
+import { CampaignTexts } from './campaign-texts';
 import { NewCampaign } from './new-campaign';
 import { instantDateTimeBR } from '@/lib/tz';
 
@@ -21,8 +23,7 @@ export function CampaignsView({ data }: { data: Data }) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [, startTransition] = useTransition();
-
-  const remaining = Math.max(0, data.dailyLimit - data.sentToday);
+  const aprovados = data.texts.filter((t) => t.status === 'APPROVED');
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6 lg:p-8">
@@ -30,13 +31,14 @@ export function CampaignsView({ data }: { data: Data }) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Campanhas</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Envie uma mensagem para vários pacientes de uma vez, pelo WhatsApp da clínica.
+            Envie uma mensagem para vários pacientes de uma vez, pelo WhatsApp oficial da clínica.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCreating(true)}
-          disabled={!data.connected}
+          disabled={aprovados.length === 0}
+          title={data.connected && aprovados.length === 0 ? 'Primeiro, mande um texto para a Meta aprovar' : undefined}
           className="btn-primary btn-md"
         >
           <Plus className="h-4 w-4" aria-hidden="true" /> Nova campanha
@@ -47,10 +49,20 @@ export function CampaignsView({ data }: { data: Data }) {
         <div className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/40">
           <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <div>
-            <p className="font-medium text-amber-900 dark:text-amber-200">Campanhas em breve pelo WhatsApp oficial</p>
+            <p className="font-medium text-amber-900 dark:text-amber-200">
+              {data.enabled ? 'Conecte o WhatsApp oficial da clínica' : 'Campanhas em breve pelo WhatsApp oficial'}
+            </p>
             <p className="mt-1 text-amber-800 dark:text-amber-300">
-              O envio de campanhas está pausado enquanto passa para a API oficial da Meta. As campanhas
-              anteriores continuam aqui embaixo.
+              {data.enabled ? (
+                <>
+                  As campanhas saem pela API oficial da Meta.{' '}
+                  <Link href="/whatsapp" className="font-medium underline underline-offset-2">
+                    Abrir a tela WhatsApp
+                  </Link>
+                </>
+              ) : (
+                'O envio de campanhas está pausado enquanto passa para a API oficial da Meta. As campanhas anteriores continuam aqui embaixo.'
+              )}
             </p>
           </div>
         </div>
@@ -59,7 +71,7 @@ export function CampaignsView({ data }: { data: Data }) {
       {/* Usage + safety */}
       <div className="grid gap-4 sm:grid-cols-3">
         <Stat label="Enviadas hoje" value={`${data.sentToday}`} hint={`de ${data.dailyLimit} por dia`} />
-        <Stat label="Ainda pode enviar" value={`${remaining}`} hint="reinicia a cada 24h" />
+        <Stat label="Ainda pode enviar" value={`${data.room}`} hint="nas próximas 24 horas" />
         <Stat
           label="Descadastrados"
           value={`${data.optedOut}`}
@@ -69,11 +81,13 @@ export function CampaignsView({ data }: { data: Data }) {
       </div>
 
       <div className="rounded-xl border border-border bg-surface-alt/60 p-4 text-xs leading-relaxed text-muted-foreground">
-        <strong className="font-medium text-foreground">Como o envio é feito:</strong> as mensagens
-        saem espaçadas (uma a cada 12 a 28 segundos, com pausas maiores a cada 20), porque disparo em
-        massa é o que faz o WhatsApp bloquear um número. Uma campanha de 100 pessoas leva cerca de
-        40 minutos. Pode fechar a tela, o envio continua.
+        <strong className="font-medium text-foreground">Como o envio é feito:</strong> você escreve o
+        texto, a Meta aprova, e as mensagens saem aos poucos (até 20 por minuto), só para quem autorizou
+        receber promoções. Pode fechar a tela, o envio continua. A Meta cobra por mensagem de campanha,
+        direto na conta do WhatsApp da clínica.
       </div>
+
+      {data.connected && <CampaignTexts texts={data.texts} />}
 
       {/* History */}
       <section className="overflow-hidden rounded-xl border border-border bg-surface shadow-card">
@@ -120,9 +134,11 @@ export function CampaignsView({ data }: { data: Data }) {
                     </div>
                     <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                       {c.sent}/{c.total} enviadas
-                      {c.failed > 0 && ` · ${c.failed} falharam`}
+                      {c.delivered > 0 && ` · ${c.delivered} entregues`}
+                      {c.failed + c.refused > 0 && ` · ${c.failed + c.refused} falharam`}
                     </span>
                   </div>
+                  {c.reason && <p className="mt-1.5 text-xs text-destructive">{c.reason}</p>}
 
                   <p className="mt-1.5 text-[11px] text-muted-foreground">
                     {instantDateTimeBR(c.createdAt)}
@@ -146,6 +162,8 @@ export function CampaignsView({ data }: { data: Data }) {
 
       {creating && (
         <NewCampaign
+          texts={aprovados}
+          room={data.room}
           onClose={() => {
             setCreating(false);
             router.refresh();

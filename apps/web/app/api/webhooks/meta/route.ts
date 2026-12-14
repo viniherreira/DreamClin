@@ -4,7 +4,8 @@ import { accountByPhoneNumberId, accountByWabaId } from '@/lib/cloud-account';
 import { AGENDA_PAYLOADS as PAYLOADS } from '@/lib/agenda-options';
 import { applyTemplateStatus } from '@/lib/agenda-templates-sync';
 import { applyChatStatus, ingestChat } from '@/crm/chat-ingest';
-import { META_OPT_OUT_CODE, markOptOutByMessage } from '@/crm/cloud-send';
+import { META_OPT_OUT_CODE, markLeadsOptOutByPhone, markOptOutByMessage } from '@/crm/cloud-send';
+import { isStopRequest } from '@/lib/stop-request';
 import { afterInbound } from '@/crm/inbound';
 import { crmKnowsPatient } from '@/crm/agenda-mirror';
 import { getTenantModules } from '@/lib/access';
@@ -13,6 +14,8 @@ import {
   applyAppointmentResponse,
   applyMessageStatus,
   isAgendaButton,
+  optOutByMessage,
+  optOutByPhone,
   resolveAppointmentByPhone,
   resolveAppointmentByReply,
   shortAnswerStatus,
@@ -88,7 +91,10 @@ export async function POST(req: Request) {
         await applyMessageStatus(ev.id, ev.status.toLowerCase() as Lowercase<typeof ev.status>, ev.error, tenantId);
         if (t.crm) await applyChatStatus(tenantId, ev.id, ev.status, ev.error);
         // Parou de receber marketing: as próximas transmissões pulam essa pessoa.
-        if (t.crm && ev.status === 'FAILED' && ev.errorCode === META_OPT_OUT_CODE) await markOptOutByMessage(tenantId, ev.id);
+        if (ev.status === 'FAILED' && ev.errorCode === META_OPT_OUT_CODE) {
+          await optOutByMessage(tenantId, ev.id);
+          if (t.crm) await markOptOutByMessage(tenantId, ev.id);
+        }
         continue;
       }
 
@@ -112,6 +118,13 @@ export async function POST(req: Request) {
           respondeuAgenda = aplicou;
           tocouBotaoDaAgenda = aplicou && AGENDA_PAYLOADS.has(buttonReplyId ?? '');
         }
+      }
+
+      // Pediu para não receber mais: fora das campanhas, do parabéns e das transmissões.
+      // Os lembretes de consulta continuam.
+      if (ev.kind === 'message' && !ev.content.buttonId && isStopRequest(ev.content.text)) {
+        await optOutByPhone(ev.from, tenantId);
+        await markLeadsOptOutByPhone(tenantId, ev.from);
       }
 
       if (!t.crm) continue;

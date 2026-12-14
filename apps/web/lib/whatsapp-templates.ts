@@ -69,8 +69,8 @@ export interface NewTemplateInput {
 /** Problema no modelo antes de mandar para a Meta (ou null). */
 export function templateProblem(input: Pick<NewTemplateInput, 'name' | 'body' | 'examples' | 'buttons'>): string | null {
   if (!/^[a-z0-9_]{1,60}$/.test(input.name)) return 'Nome: só letras minúsculas, números e _ (ex.: retomar_contato).';
-  // O prefixo dc_ é dos avisos da agenda, que o sistema numera sozinho.
-  if (/^dc_(agendamento|lembrete)_/.test(input.name)) return 'Esse nome é dos avisos da agenda. Escolha outro.';
+  // Estes nomes o sistema numera sozinho.
+  if (/^dc_(agendamento|lembrete|orcamento|aniversario|campanha)_/.test(input.name)) return 'Esse nome é dos avisos automáticos. Escolha outro.';
   const body = input.body.trim();
   if (!body) return 'Escreva o texto do modelo.';
   if (body.length > 1024) return 'O texto passa de 1024 caracteres.';

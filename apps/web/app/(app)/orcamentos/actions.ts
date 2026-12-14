@@ -7,7 +7,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { timelineQuote } from '@/lib/timeline-hooks';
-import { quoteLinkEnabled } from '@/lib/feature-flags';
+import { clinicTemplatesEnabled, quoteLinkEnabled } from '@/lib/feature-flags';
+import { approvedClinicTemplate } from '@/lib/clinic-templates-sync';
+import { activeCloudAccount } from '@/lib/cloud-account';
 import { quoteStillValid } from '@/lib/quote-validity';
 import { siteUrl } from '@/lib/company';
 import { nationalPhone } from '@/lib/phone';
@@ -597,8 +599,34 @@ export async function markQuoteSent(id: string): Promise<{ ok: boolean; message?
   return { ok: true };
 }
 
+/** Manda o orçamento pelo WhatsApp oficial da clínica, com o texto aprovado pela Meta. */
+export async function sendQuoteOnWhatsApp(id: string): Promise<{ ok: boolean; message?: string }> {
+  const { tenantId, userId } = await requireTenant();
+  const bloqueio = await writeBlocked(tenantId);
+  if (bloqueio) return { ok: false, message: bloqueio };
+  const semAcesso = await capabilityBlocked(tenantId, 'financeiro');
+  if (semAcesso) return { ok: false, message: semAcesso };
+  const db = getTenantClient(tenantId);
+  const quote = await db.quote.findFirst({ where: { id }, select: { status: true, validUntil: true } });
+  if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
+  if ((quote.status !== 'SENT' && quote.status !== 'VIEWED') || !quoteStillValid(quote.validUntil, clinicToday())) {
+    return { ok: false, message: 'Este orçamento não pode ser enviado agora. Atualize a página.' };
+  }
+  // Dois cliques não mandam duas vezes.
+  const agora = await db.whatsAppMessage.findFirst({
+    where: { quoteId: id, status: { not: 'FAILED' }, createdAt: { gte: new Date(Date.now() - 2 * 60_000) } },
+    select: { id: true },
+  });
+  if (agora) return { ok: false, message: 'Este orçamento acabou de ser enviado.' };
+  const { dispatchQuoteMessage } = await import('@/lib/whatsapp');
+  const r = await dispatchQuoteMessage(id);
+  if (!r.success) return { ok: false, message: r.error ?? 'O envio falhou. Tente de novo.' };
+  await prisma.auditLog.create({ data: { tenantId, userId, action: 'SEND_WHATSAPP', entity: 'Quote', entityId: id } });
+  return { ok: true };
+}
+
 /** O link público e o telefone do paciente, para o bloco de enviar. Nulo com a bandeira desligada. */
-export async function getQuoteShare(id: string): Promise<{ url: string; phone: string; text: string } | null> {
+export async function getQuoteShare(id: string): Promise<{ url: string; phone: string; text: string; official: boolean } | null> {
   await requireCapability('financeiro');
   const { tenantId } = await requireTenant();
   if (!(await quoteLinkEnabled(tenantId))) return null;
@@ -617,6 +645,8 @@ export async function getQuoteShare(id: string): Promise<{ url: string; phone: s
   return {
     url: `${siteUrl()}/orcamento/${q.publicToken}`,
     phone,
+    // Com um texto aprovado pela Meta, sai direto pelo número da clínica.
+    official: Boolean(phone) && (await clinicTemplatesEnabled(tenantId)) && Boolean(await approvedClinicTemplate(tenantId, 'QUOTE_SENT')) && Boolean(await activeCloudAccount(tenantId)),
     text: `Olá, ${primeiroNome}! Aqui é da ${q.tenant.name}. Segue o seu orçamento para você ver e responder:`,
   };
 }
