@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, CalendarClock, Check, FileDown, Plus, Trash2 } from 'lucide-react';
 import { deleteQuotePayment } from '../actions';

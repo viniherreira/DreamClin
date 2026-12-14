@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowRight, BadgeCheck, Search, Unplug } from 'lucide-react';
 import Link from 'next/link';

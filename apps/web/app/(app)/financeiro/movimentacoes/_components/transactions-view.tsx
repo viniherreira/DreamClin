@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileDown, Pencil, Undo2 } from 'lucide-react';
 import { ReverseDialog } from '@/components/fin/reverse-dialog';
 import { Badge, ErrorText, Field, inputCls, Modal } from '@/components/fin/ui';

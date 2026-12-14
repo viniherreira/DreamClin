@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { createProcedure, updateProcedure } from '../actions';
 import type { ProcedureFormState } from '../actions';
 import { useModalFocus } from '@/components/use-modal-focus';

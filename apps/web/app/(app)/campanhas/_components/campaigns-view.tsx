@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Megaphone, Plus, Send, UserX } from 'lucide-react';
 import type { listCampaigns } from '../actions';

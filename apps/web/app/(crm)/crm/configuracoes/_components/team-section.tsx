@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -597,7 +598,7 @@ export function DistributionSection({
           {recebem.length === 0
             ? 'Ninguém está marcado para receber leads (Equipe e permissões).'
             : s.enabled
-              ? `Recebendo agora: ${agora.length ? agora.map((m) => m.name.split(' ')[0]).join(', ') : 'ninguém disponível — vai para todos que recebem'}.`
+              ? `Recebendo agora: ${agora.length ? agora.map((m) => m.name.split(' ')[0]).join(', ') : 'ninguém disponível, então vai para todos que recebem'}.`
               : `${recebem.length} ${recebem.length === 1 ? 'pessoa recebe' : 'pessoas recebem'} quando ligar.`}
         </p>
         {msg && (

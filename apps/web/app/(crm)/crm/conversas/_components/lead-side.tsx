@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { Archive, Ban, ExternalLink, Plus, Stethoscope } from 'lucide-react';
 import type { ChatThread } from '@/crm/conversations';

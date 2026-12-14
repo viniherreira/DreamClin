@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileDown, Plus, Undo2 } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal, MoneyInput, PercentInput, Toggle } from '@/components/fin/ui';
 import { PatientPicker } from '@/components/fin/patient-picker';
@@ -119,7 +120,7 @@ export function RenegotiationsView({ options, today, defaults, canRenegotiate, i
                   <td className="px-3 py-2 text-right tabular-nums">{formatCents(r.correctedCents)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatCents(r.discountCents)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatCents(r.newPaidCents)}</td>
-                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.undone ? '—' : formatCents(r.newOpenCents)}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{r.undone ? '-' : formatCents(r.newOpenCents)}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
                     {canRenegotiate && r.canUndo && (
                       <button type="button" onClick={() => desfazer(r)} disabled={pending} className="btn-ghost btn-sm inline-flex items-center gap-1" aria-label={`Desfazer a renegociação nº ${r.code}`}>

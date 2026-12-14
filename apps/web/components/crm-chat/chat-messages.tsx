@@ -314,11 +314,14 @@ function EventLine({ e, at }: { e: TimelineEntry; at: Date }) {
 /** Mídia da API oficial: o CRM busca na Meta na hora (nada fica guardado). */
 function MediaView({ line, label }: { line: ChatLine; label: string }) {
   const src = `/api/crm/media/${line.id}`;
-  if (line.kind === 'IMAGE' || line.kind === 'STICKER') {
+  // A Meta apaga a mídia depois de um tempo: sem isto ficava o ícone de imagem quebrada.
+  const [semImagem, setSemImagem] = useState(false);
+  if ((line.kind === 'IMAGE' || line.kind === 'STICKER') && !semImagem) {
+    const quem = line.direction === 'OUTBOUND' ? 'enviada pela clínica' : 'recebida';
     return (
       <a href={src} target="_blank" rel="noopener noreferrer" className="block focus-visible:outline-2 focus-visible:outline-ring">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={line.text ? `${label}: ${line.text}` : `${label} recebida`} loading="lazy" className="max-h-64 rounded-lg" />
+        <img src={src} alt={line.text ? `${label} ${quem}: ${line.text}` : `${label} ${quem}`} loading="lazy" onError={() => setSemImagem(true)} className="max-h-64 rounded-lg" />
       </a>
     );
   }

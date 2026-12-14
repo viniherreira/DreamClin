@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileSpreadsheet, Printer } from 'lucide-react';
 import { HideValues, money, PeriodPicker } from '@/components/fin/report-ui';
 import { Modal, PlanLock } from '@/components/fin/ui';
@@ -34,7 +35,7 @@ export function DreView({ today }: { today: Day }) {
 
   if (d && 'locked' in d) return <PlanLock what="A DRE" />;
   const v = money(mostrar);
-  const pct = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${x.toFixed(1).replace('.', ',')}%`);
+  const pct = (x: number | null) => (x == null ? '-' : `${x > 0 ? '+' : ''}${x.toFixed(1).replace('.', ',')}%`);
 
   const exportar = () => {
     if (!d || 'locked' in d) return;

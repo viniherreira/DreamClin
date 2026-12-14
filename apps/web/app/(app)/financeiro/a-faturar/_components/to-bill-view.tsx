@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Ban, Download, Receipt, Undo2, Wallet } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal } from '@/components/fin/ui';
 import { SettleDialog } from '@/components/fin/settle-dialog';
@@ -253,8 +254,8 @@ export function ToBillView({ today, options, canReceive }: { today: Day; options
                       </p>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{r.patientCents ? formatCents(r.patientCents) : '—'}</td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{r.insuranceCents ? formatCents(r.insuranceCents) : '—'}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{r.patientCents ? formatCents(r.patientCents) : '-'}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{r.insuranceCents ? formatCents(r.insuranceCents) : '-'}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
                     {canReceive &&
                       (r.billingStatus === 'NO_CHARGE' ? (

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, MoneyInput, Panel, PlanLock, useLoader } from '@/components/fin/ui';
 import { ACCOUNT_KIND_LABEL } from '@/lib/financeiro/defaults';

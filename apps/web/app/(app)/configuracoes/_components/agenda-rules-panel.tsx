@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { SLOT_OPTIONS, type AgendaRules } from '@/lib/agenda-rules';
 import { updateAgendaRules } from '../rules-actions';

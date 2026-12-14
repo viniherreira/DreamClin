@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { ArrowRight, Plus, RotateCcw } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal, MoneyInput } from '@/components/fin/ui';
 import type { FinOptions } from '@/app/(app)/financeiro/contas/_components/types';

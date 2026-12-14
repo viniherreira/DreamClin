@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { setMyAvailabilityAction } from '@/app/(crm)/crm/configuracoes/team-actions';
 
@@ -18,19 +19,19 @@ export function AvailabilityToggle({ initial }: { initial: boolean }) {
   }, [initial]);
 
   return (
-    <div className="flex items-center">
+    <div className="relative flex items-center">
       <button
         type="button"
         role="switch"
         aria-checked={on}
         disabled={pending}
-        title={erro || (on ? 'Você está recebendo leads. Toque para ficar ausente.' : 'Você está ausente. Toque para voltar a receber leads.')}
+        title={(on ? 'Você está recebendo leads. Toque para ficar ausente.' : 'Você está ausente. Toque para voltar a receber leads.')}
         onClick={() => {
           const quer = !on;
           setOn(quer);
           setErro('');
           start(async () => {
-            const r = await setMyAvailabilityAction(quer);
+            const r = await setMyAvailabilityAction(quer).catch(() => ({ ok: false as const, message: 'Não deu para trocar. Confira a internet.' }));
             if (!r.ok) {
               setOn(!quer);
               setErro(r.message);
@@ -49,9 +50,9 @@ export function AvailabilityToggle({ initial }: { initial: boolean }) {
         <span className="sr-only sm:hidden">{on ? 'Disponível' : 'Ausente'}</span>
       </button>
       {erro && (
-        <span role="alert" className="sr-only">
+        <p role="alert" className="absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg border border-destructive/40 bg-surface px-3 py-2 text-xs text-destructive shadow-lg">
           {erro}
-        </span>
+        </p>
       )}
     </div>
   );

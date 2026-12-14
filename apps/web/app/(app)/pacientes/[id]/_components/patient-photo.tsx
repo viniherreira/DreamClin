@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Camera, Trash2 } from 'lucide-react';
 import { PatientAvatar } from '../../_components/patient-avatar';
 import { removePatientPhoto, uploadPatientPhoto } from '../profile-actions';

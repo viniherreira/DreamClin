@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Search, Trash2, Loader2, Copy, ClipboardList } from 'lucide-react';
 import { createQuote, updateQuote, searchQuotePatients, type QuoteFormState } from '../actions';

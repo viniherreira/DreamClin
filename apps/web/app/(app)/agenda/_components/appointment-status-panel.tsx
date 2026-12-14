@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CalendarClock } from 'lucide-react';
 import { STATUS_CHOICES } from '@/lib/appointment-status';
 import { cancelAppointmentFull, cancelOptionsAction, rescheduleAppointmentAction, setStatusDirectAction } from '../actions';

@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Plus, Trash2 } from 'lucide-react';
 import { ErrorText, Field, inputCls, Modal, MoneyInput, PlanLock } from '@/components/fin/ui';
 import { saveFinanceContact } from '@/app/(app)/configuracoes/finance-actions';
@@ -280,7 +281,7 @@ export function NewTitleDialog({
                   <option value="">Nenhum</option>
                   {centros.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.parentId ? `— ${c.name}` : c.name}
+                      {c.parentId ? `· ${c.name}` : c.name}
                     </option>
                   ))}
                 </select>

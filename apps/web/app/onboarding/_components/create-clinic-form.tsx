@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check } from 'lucide-react';
 import { completeOnboarding } from '../actions';
 import { LogoMark } from '@/components/logo';

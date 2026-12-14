@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileDown, Plus } from 'lucide-react';
 import { Modal } from '@/components/fin/ui';
 import { WalletDialog } from '@/components/fin/wallet-dialog';

@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, ClipboardList, FileText, History, MousePointerClick, RotateCcw, Trash2, X } from 'lucide-react';
@@ -636,8 +637,8 @@ export function Odontogram({ patientId, findings, procedures, professionals, can
                         </select>
                       )}
                     </td>
-                    <td className="px-3 py-2 font-mono text-xs">{facesText(f.surfaces, f.toothNumber) || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{f.procedure ? brl(f.procedure.price) : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{facesText(f.surfaces, f.toothNumber) || '-'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{f.procedure ? brl(f.procedure.price) : <span className="text-muted-foreground">-</span>}</td>
                     {canEdit && (
                       <td className="px-3 py-2">
                         <div className="flex justify-end gap-1">

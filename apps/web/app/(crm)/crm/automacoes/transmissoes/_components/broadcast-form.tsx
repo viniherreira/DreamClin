@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Send, Users, X } from 'lucide-react';
 import { colorClasses } from '@/crm/colors';

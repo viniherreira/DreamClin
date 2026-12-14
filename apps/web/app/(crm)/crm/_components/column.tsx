@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useDroppable } from '@dnd-kit/core';
 import { Loader2, Plus } from 'lucide-react';
 import { colorClasses } from '@/crm/colors';

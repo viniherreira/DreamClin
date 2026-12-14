@@ -1,7 +1,8 @@
 'use client';
 
 import { AppointmentExtraFields, type AgendaNewOptions } from './appointment-extra-fields';
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X, Search, Loader2, Check, CalendarDays } from 'lucide-react';
 import { createAppointment, updateAppointment, searchPatients } from '../actions';

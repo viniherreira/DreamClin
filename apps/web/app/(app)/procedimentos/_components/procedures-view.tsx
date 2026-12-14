@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   getProcedure,

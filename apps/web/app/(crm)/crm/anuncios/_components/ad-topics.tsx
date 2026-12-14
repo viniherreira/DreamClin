@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import type { AdOriginRow } from '@/crm/origin';
 import { setAdTopicAction } from '../actions';
 

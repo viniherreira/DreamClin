@@ -1,6 +1,7 @@
 'use client';
 
-import { useTransition, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { PatientAvatar } from './patient-avatar';

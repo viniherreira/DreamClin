@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useModalFocus } from '@/components/use-modal-focus';
 import { getProfessionalSchedule, updateProfessionalSchedule, type ProfessionalDay } from '../actions';
 

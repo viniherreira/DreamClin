@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, useTransition } from 'react';
+import { useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Circle, ExternalLink, ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import {

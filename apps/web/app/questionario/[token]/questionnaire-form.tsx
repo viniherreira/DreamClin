@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import type { Question } from '@/lib/questionnaire';
 import { markQuestionnaireOpened, submitQuestionnaire } from './actions';

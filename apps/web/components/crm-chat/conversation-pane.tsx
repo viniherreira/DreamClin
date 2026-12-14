@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { ArrowLeft, Bot, Briefcase, Clock, FileText, Hand, Link2, Megaphone, MessageCircle, Plus, Search, Square, Stethoscope, UserRound } from 'lucide-react';
 import type { ChatLine, ChatThread } from '@/crm/conversations';
@@ -113,7 +114,7 @@ export function ConversationPane({
         retrying={retrying}
         onRetry={async (id) => {
           setRetrying(id);
-          const r = await retryChatAction(id);
+          const r = await retryChatAction(id).catch(() => ({ ok: false as const, message: 'Não deu para reenviar. Confira a internet e tente de novo.' }));
           setRetrying(null);
           setAviso(r.ok ? 'Mensagem na fila de novo.' : r.message);
           onChanged();

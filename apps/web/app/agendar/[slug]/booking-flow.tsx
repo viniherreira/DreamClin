@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState, useTransition } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { addDays, format, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Building2, CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Clock, UserRound } from 'lucide-react';

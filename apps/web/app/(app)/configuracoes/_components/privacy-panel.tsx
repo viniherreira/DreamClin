@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { instantDateTimeShortBR } from '@/lib/tz';
 import {
@@ -131,7 +132,7 @@ export function PrivacyPanel({
     setErroAcesso(null);
     setRecepcaoVe(valor);
     startTransition(async () => {
-      const r = await savePrivacySettings({ receptionSeesRecord: valor });
+      const r = await savePrivacySettings({ receptionSeesRecord: valor }).catch(() => ({ ok: false as const, message: 'Não foi possível salvar. Confira a internet e tente de novo.' }));
       if (!r.ok) {
         setRecepcaoVe(!valor);
         setErroAcesso(r.message ?? 'Não foi possível salvar.');

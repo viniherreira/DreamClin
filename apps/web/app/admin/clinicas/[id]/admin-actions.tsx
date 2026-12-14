@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import {
   extendTrialAction,
   grantComplimentaryAction,

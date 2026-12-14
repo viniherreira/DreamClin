@@ -174,13 +174,18 @@ export function ChatComposer({
     setEnviando(true);
     setErro('');
     let r: Result;
-    if (anexo && onSendMedia) {
-      const form = new FormData();
-      form.set('arquivo', anexo.file);
-      if (!audio) form.set('legenda', t);
-      r = await onSendMedia(form);
-    } else {
-      r = await onSend(t);
+    // Sem o try, uma queda de internet deixava os botões presos em "enviando".
+    try {
+      if (anexo && onSendMedia) {
+        const form = new FormData();
+        form.set('arquivo', anexo.file);
+        if (!audio) form.set('legenda', t);
+        r = await onSendMedia(form);
+      } else {
+        r = await onSend(t);
+      }
+    } catch {
+      r = { ok: false, message: 'Não deu para confirmar o envio. Confira a internet e veja se a mensagem já aparece na conversa antes de repetir.' };
     }
     setEnviando(false);
     if (!r.ok) return setErro(r.message);

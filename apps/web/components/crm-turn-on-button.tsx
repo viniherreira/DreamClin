@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { KanbanSquare } from 'lucide-react';
 import { turnOnCrmAction } from '@/app/(app)/planos/crm-actions';

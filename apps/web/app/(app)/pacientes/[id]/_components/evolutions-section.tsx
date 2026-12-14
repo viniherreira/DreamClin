@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { ClipboardList, Plus, Search, Trash2, X } from 'lucide-react';
 import { addEvolution, deleteEvolution } from '../actions';

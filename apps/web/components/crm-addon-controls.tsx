@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { turnOffCrmAction, setCrmSeatAction } from '@/app/(app)/planos/crm-actions';
 
@@ -75,7 +76,7 @@ export function CrmSeatToggle({
             const quer = e.target.checked;
             setLigada(quer);
             start(async () => {
-              const r = await setCrmSeatAction(userId, quer);
+              const r = await setCrmSeatAction(userId, quer).catch(() => ({ ok: false as const, message: 'Não foi possível salvar. Confira a internet e tente de novo.' }));
               if (!r.ok) {
                 setLigada(!quer);
                 setErro(r.message);

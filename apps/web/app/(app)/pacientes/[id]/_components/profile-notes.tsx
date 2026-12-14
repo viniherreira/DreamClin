@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CalendarDays, Pencil, Pin, PinOff } from 'lucide-react';
 import { instantDateTimeBR } from '@/lib/tz';
 import { addNoteAction, editNote, setNoteFlags } from '../profile-actions';

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileDown, Paperclip, Trash2, Undo2 } from 'lucide-react';
 import { attachmentUrl, deleteTitleAttachment, uploadTitleAttachment } from '../../fin-extra-actions';
 import { ReverseDialog } from '@/components/fin/reverse-dialog';

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDroppable, useSensor, useSensors,
@@ -153,7 +154,7 @@ export function Board({
       return [...sem.slice(0, i), novo, ...sem.slice(i)];
     });
     start(async () => {
-      const r = await moveLeadAction({ leadId: lead.id, stageId, index, lostReasonId, ...ancoras });
+      const r = await moveLeadAction({ leadId: lead.id, stageId, index, lostReasonId, ...ancoras }).catch(() => ({ ok: false as const, message: 'Confira a internet e tente de novo.' }));
       if (!r.ok) {
         // Só este card volta; o que mudou nos outros enquanto isso fica.
         setLeads((ls) => restoreCard(ls, antes, lead));
@@ -182,7 +183,7 @@ export function Board({
       setLeads((ls) => ls.filter((l) => l.id !== lead.id));
       setAjustes((a) => shiftTotals(a, lead.stageId, null, lead.valueCents ?? 0));
       start(async () => {
-        const r = await deleteLeadAction(lead.id);
+        const r = await deleteLeadAction(lead.id).catch(() => ({ ok: false as const, message: `Não foi possível excluir ${lead.name}. Confira a internet e tente de novo.` }));
         if (!r.ok) {
           setLeads(antes);
           setAjustes(ajustesAntes);

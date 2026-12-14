@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Ban, Bot, Clock, Copy, GitBranch, Pencil, Plus, Sparkles, Tag, Trash2, Users, X, Zap } from 'lucide-react';

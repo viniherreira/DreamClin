@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { X } from 'lucide-react';
 import type { FieldDef } from '@/crm/custom-fields';
 import type { BoardPerson, BoardPipeline, BoardTag, LostReasonOption } from '@/crm/types';

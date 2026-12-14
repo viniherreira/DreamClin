@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Building2, MapPin, Pencil, Phone, Plus } from 'lucide-react';
 import { saveUnit, type UnitRow } from '../unit-actions';

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check, Download, Eye, EyeOff, Filter, Plus, Repeat, X } from 'lucide-react';
 import { SettleDialog } from '@/components/fin/settle-dialog';
 import { ErrorText, Field, inputCls, Modal, MoneyInput } from '@/components/fin/ui';
@@ -346,7 +347,7 @@ export function TitlesView({
                     .filter((c) => tab === 'ALL' || c.direction === tab)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.parentId ? `— ${c.name}` : c.name}
+                        {c.parentId ? `· ${c.name}` : c.name}
                       </option>
                     ))}
                 </select>

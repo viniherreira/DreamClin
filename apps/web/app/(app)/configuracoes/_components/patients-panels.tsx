@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState, useTransition } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { ArrowDown, ArrowUp, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   archiveCustomField,
