@@ -130,7 +130,10 @@ export function AppSidebar({
   finance = false,
   patientAgenda = false,
   standing,
+  collapsed,
 }: {
+  /** O menu da clínica recolhido, como a pessoa deixou. */
+  collapsed?: boolean;
   clinicName: string;
   /** A situação do plano, no cartão da clínica. */
   standing?: { label: string; tone: 'ok' | 'warn' | 'blocked' };
@@ -160,5 +163,5 @@ export function AppSidebar({
       <CrmRail items={itens} active={ativo} counts={contagem} clinicName={clinicName} />
     );
   }
-  return <ClinicSidebar items={itens} active={ativo} clinicName={clinicName} showSwitcher={showSwitcher} clinicHome={clinicHomeFor(crmOnly)} standing={standing} />;
+  return <ClinicSidebar items={itens} active={ativo} clinicName={clinicName} showSwitcher={showSwitcher} clinicHome={clinicHomeFor(crmOnly)} standing={standing} collapsed={collapsed} />;
 }

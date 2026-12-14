@@ -6,6 +6,7 @@ import {
   subscriptionValueCents,
   trialAvailable,
   trialDaysLeft,
+  trialEndLabel,
 } from './billing';
 
 const agora = new Date('2026-10-09T12:00:00Z');
@@ -37,6 +38,14 @@ describe('teste grátis', () => {
   it('dias que faltam, arredondando para cima', () => {
     expect(trialDaysLeft({ crmEnabled: true, crmTrialEndsAt: emDias(2.2), complimentary: false }, agora)).toBe(3);
     expect(trialDaysLeft({ crmEnabled: true, crmTrialEndsAt: emDias(-1), complimentary: false }, agora)).toBeNull();
+  });
+
+  it('no último dia diz "hoje", pelo calendário da clínica', () => {
+    const de = (s: string) => new Date(s);
+    expect(trialEndLabel(de('2026-12-14T20:00:00-03:00'), de('2026-12-14T17:00:00-03:00'))).toBe('hoje');
+    // 3 horas depois, mas já é o dia seguinte em São Paulo.
+    expect(trialEndLabel(de('2026-12-15T01:00:00-03:00'), de('2026-12-14T22:00:00-03:00'))).toBe('amanhã');
+    expect(trialEndLabel(de('2026-12-17T09:00:00-03:00'), de('2026-12-14T17:00:00-03:00'))).toBe('em 3 dias');
   });
 });
 

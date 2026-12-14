@@ -22,6 +22,11 @@ export const CLINIC_GROUPS = ['Atendimento', 'Financeiro', 'Relacionamento', 'Co
 const FECHADOS_KEY = 'menu-grupos-fechados';
 const RECOLHIDO_KEY = 'menu-recolhido';
 
+/** Em cookie para o servidor já desenhar o menu do tamanho certo (app-shell.tsx). */
+function guardarRecolhido(v: boolean) {
+  document.cookie = `${RECOLHIDO_KEY}=${v ? '1' : '0'}; path=/; max-age=31536000; samesite=lax`;
+}
+
 /**
  * O menu da clínica no jeito do Clínica nas Nuvens: branco, com busca no topo,
  * grupos que abrem e fecham e o item atual pintado. Dá para recolher só nos
@@ -36,7 +41,10 @@ export function ClinicSidebar({
   showSwitcher,
   clinicHome,
   standing = { label: 'Ativo', tone: 'ok' },
+  collapsed,
 }: {
+  /** A escolha guardada no cookie. Sem cookie, vale a antiga, deste navegador. */
+  collapsed?: boolean;
   items: ClinicNavItem[];
   active: string | undefined;
   clinicName: string;
@@ -49,15 +57,19 @@ export function ClinicSidebar({
   const buscaId = useId();
   const [busca, setBusca] = useState('');
   const [fechados, setFechados] = useState<string[]>([]);
-  const [recolhido, setRecolhido] = useState(false);
+  const [recolhido, setRecolhido] = useState(collapsed ?? false);
 
   useEffect(() => {
     try {
       setFechados(JSON.parse(localStorage.getItem(FECHADOS_KEY) ?? '[]'));
-      setRecolhido(localStorage.getItem(RECOLHIDO_KEY) === '1');
+      if (collapsed === undefined && localStorage.getItem(RECOLHIDO_KEY) === '1') {
+        setRecolhido(true);
+        guardarRecolhido(true);
+      }
     } catch {
       // Sem acesso ao armazenamento do navegador: tudo aberto, menu largo.
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na primeira vez; depois vale o clique
   }, []);
 
   function alternarGrupo(g: string) {
@@ -69,12 +81,8 @@ export function ClinicSidebar({
   }
 
   function alternarRecolhido() {
-    setRecolhido((r) => {
-      try {
-        localStorage.setItem(RECOLHIDO_KEY, r ? '0' : '1');
-      } catch {}
-      return !r;
-    });
+    setRecolhido(!recolhido);
+    guardarRecolhido(!recolhido);
   }
 
   const termo = busca.trim().toLowerCase();
