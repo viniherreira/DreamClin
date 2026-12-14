@@ -530,10 +530,16 @@ export async function sendQuote(id: string): Promise<{ ok: boolean; message?: st
   const quote = await prisma.quote.findFirst({ where: { id, tenantId }, select: { status: true } });
   if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
 
-  await prisma.quote.update({
-    where: { id, tenantId },
+  if (quote.status === 'ACCEPTED') return { ok: false, message: 'Este orçamento já está aprovado. Para mudar algo, reabra antes.' };
+  if (quote.status === 'REJECTED') return { ok: false, message: 'Este orçamento foi recusado e não pode ser enviado de novo.' };
+
+  // A condição vai na gravação: se o paciente aprovar no meio tempo, o envio não
+  // desfaz a aprovação (que já virou parcela no financeiro).
+  const mudou = await prisma.quote.updateMany({
+    where: { id, tenantId, status: { in: ['DRAFT', 'SENT', 'VIEWED', 'EXPIRED'] } },
     data: { status: 'SENT', sentAt: new Date(), updatedById: userId },
   });
+  if (mudou.count === 0) return { ok: false, message: 'Este orçamento acabou de mudar. Atualize a página.' };
 
   // Best-effort WhatsApp dispatch (mock in dev).
   try {
@@ -564,10 +570,11 @@ export async function markQuoteSent(id: string): Promise<{ ok: boolean }> {
   if (!quote) return { ok: false };
   if (quote.status !== 'DRAFT') return { ok: true };
 
-  await prisma.quote.update({
-    where: { id, tenantId },
+  const mudou = await prisma.quote.updateMany({
+    where: { id, tenantId, status: 'DRAFT' },
     data: { status: 'SENT', sentAt: new Date(), updatedById: userId },
   });
+  if (mudou.count === 0) return { ok: true };
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'MARK_SENT', entity: 'Quote', entityId: id },
   });
