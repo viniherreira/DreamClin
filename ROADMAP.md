@@ -7,7 +7,7 @@ nomes de pacotes e do repositório.
 
 **Clínica**
 - [x] Pacientes: cadastro, prontuário, anamnese, odontograma por faces, arquivos, documentos com assinatura, questionário por link
-- [x] Agenda: dia, semana e mês, repetição, escalas, bloqueios, unidades, agendamento online
+- [x] Agenda: dia, semana e mês, repetição, escalas, bloqueios, unidades, lista de espera, agendamento online
 - [x] Orçamentos: PDF, contrato, recibo e link público para o paciente responder
 - [x] Financeiro completo: caixa, contas, carteira, conciliação, comissões, régua de cobrança, relatórios
 - [x] Equipe, perfis de acesso e auditoria
@@ -27,6 +27,7 @@ nomes de pacotes e do repositório.
 Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 
 - [ ] Orçamento por link na tela (`ORCAMENTO_LINK=todos`)
+- [ ] Contador das mensagens grátis do mês em Canais (`WHATSAPP_USO=todos`)
 
 ## Depende do dono
 
@@ -43,6 +44,4 @@ Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 ## Ideias para depois
 
 - Pesquisa de satisfação (NPS)
-- Aplicativo no celular (PWA)
 - Integração com convênios
-- Fila de espera inteligente
