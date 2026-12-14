@@ -5,7 +5,6 @@ import { auth, clerkClient } from '@clerk/nextjs/server';
 import { prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { z } from 'zod';
 import { PROFESSIONAL_PALETTE } from './_components/constants';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
@@ -35,6 +34,7 @@ import { deleteObject, signObject, storageEnabled, uploadObject } from '@/lib/st
 import { instantDateBR, instantDateLongBR, instantDateTimeBR } from '@/lib/tz';
 import type { ContractDocumentProps, QuoteDocumentProps, ReceiptDocumentProps } from '@clinicaiq/pdf';
 import { buildBirthdayBody } from '@clinicaiq/whatsapp';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { DEFAULT_AGENDA_TEXT, agendaText, toMetaTemplate, withButtonPrompt, type AgendaPurpose } from '@/lib/agenda-templates';
 import { AGENDA_PAYLOADS, agendaButtonsOr, checkAgendaButtons, readReminderDays, type AgendaButton } from '@/lib/agenda-options';
 import {
