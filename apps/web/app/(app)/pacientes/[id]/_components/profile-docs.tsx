@@ -9,7 +9,7 @@ import { SIGNATURE_LABEL } from '@/lib/signature';
 import { instantDateTimeBR } from '@/lib/tz';
 import { RichEditor } from '@/components/rich-editor';
 import { directUpload } from '@/components/direct-upload';
-import { ShareLink } from './share-link';
+import { ShareLink } from '@/components/share-link';
 import {
   createFolderAction,
   createUploadSessionAction,

@@ -29,6 +29,17 @@ export const whatsappUsageEnabled = cache(async (tenantId: string): Promise<bool
 });
 
 /**
+ * Bandeira do botão "Enviar ao paciente" no orçamento (link para aceitar ou
+ * recusar). Primeiro só na conta em cortesia do dono; `ORCAMENTO_LINK=todos`
+ * na Vercel libera para todas as clínicas.
+ */
+export const quoteLinkEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.ORCAMENTO_LINK === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});
+
+/**
  * Bandeira do Google Ads (conexão em Canais e a aba Google em Anúncios).
  * Primeiro só na conta em cortesia do dono; `GOOGLE_ADS=todos` na Vercel
  * libera para todas as clínicas.

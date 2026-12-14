@@ -7,9 +7,10 @@ import { acceptPublicQuote, markPublicQuoteViewed, rejectPublicQuote } from './a
 
 interface Props {
   token: string;
+  sentAt: string | null;
 }
 
-export function PublicQuoteActions({ token }: Props) {
+export function PublicQuoteActions({ token, sentAt }: Props) {
   // "Visualizado" só quando a página abre no navegador do paciente: o robô de
   // pré-visualização do WhatsApp não roda JavaScript.
   useEffect(() => {
@@ -25,7 +26,7 @@ export function PublicQuoteActions({ token }: Props) {
   function accept() {
     setError(null);
     startTransition(async () => {
-      const res = await acceptPublicQuote(token);
+      const res = await acceptPublicQuote(token, sentAt);
       if (res.ok) setResult('accepted');
       else setError(res.message ?? 'Não foi possível registrar.');
     });
@@ -34,7 +35,7 @@ export function PublicQuoteActions({ token }: Props) {
   function reject() {
     setError(null);
     startTransition(async () => {
-      const res = await rejectPublicQuote(token, reason);
+      const res = await rejectPublicQuote(token, sentAt, reason);
       if (res.ok) setResult('rejected');
       else setError(res.message ?? 'Não foi possível registrar.');
     });
@@ -47,7 +48,7 @@ export function PublicQuoteActions({ token }: Props) {
           <Check className="h-6 w-6" aria-hidden="true" />
         </div>
         <p className="font-semibold text-success">Orçamento aceito!</p>
-        <p className="mt-1 text-sm text-muted-foreground">A clínica foi notificada e entrará em contato. Obrigado!</p>
+        <p className="mt-1 text-sm text-muted-foreground">Sua resposta já está com a clínica, que vai falar com você sobre os próximos passos. Obrigado!</p>
       </div>
     );
   }

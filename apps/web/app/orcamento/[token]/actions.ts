@@ -4,6 +4,7 @@ import { prisma } from '@clinicaiq/db';
 import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { notifyCrm } from '@/crm/notify';
+import { timelineQuote } from '@/lib/timeline-hooks';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { describePayment } from '@/lib/payment-terms';
 import { quoteStillValid, quoteValidSince } from '@/lib/quote-validity';
@@ -40,6 +41,8 @@ export async function getPublicQuote(token: string) {
   return {
     number: quote.number,
     status,
+    /** Qual envio o paciente está vendo: a resposta só vale para ele. */
+    sentAt: quote.sentAt?.toISOString() ?? null,
     clinicName: quote.tenant.name,
     clinicPhone: quote.tenant.phone,
     patientName: quote.patient.name,
@@ -86,6 +89,7 @@ export async function markPublicQuoteViewed(token: string): Promise<void> {
 async function respond(
   token: string,
   decision: 'ACCEPTED' | 'REJECTED',
+  sentAt: string | null,
   reason?: string,
 ): Promise<PublicResult> {
   const h = await headers();
@@ -95,9 +99,14 @@ async function respond(
 
   const quote = await prisma.quote.findUnique({
     where: { publicToken: token },
-    select: { id: true, status: true, validUntil: true, tenantId: true, patientId: true },
+    select: { id: true, status: true, sentAt: true, validUntil: true, tenantId: true, patientId: true },
   });
   if (!quote) return { ok: false, message: 'Orçamento não encontrado.' };
+  // A clínica voltou para rascunho, ou mudou e enviou de novo, com esta página
+  // aberta: o paciente não pode aceitar um valor que ele não viu.
+  if (quote.status === 'DRAFT' || (quote.sentAt?.toISOString() ?? null) !== sentAt) {
+    return { ok: false, message: 'A clínica atualizou este orçamento. Recarregue a página para ver a versão nova.' };
+  }
   if (quote.status !== 'SENT' && quote.status !== 'VIEWED') {
     return { ok: false, message: 'Este orçamento já foi respondido.' };
   }
@@ -110,7 +119,7 @@ async function respond(
 
   // Grava só se ninguém respondeu no meio tempo (dois cliques, duas abas, a clínica aprovando junto).
   const mudou = await prisma.quote.updateMany({
-    where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] }, validUntil: { gte: quoteValidSince(hoje) } },
+    where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] }, sentAt: quote.sentAt, validUntil: { gte: quoteValidSince(hoje) } },
     data:
       decision === 'ACCEPTED'
         ? { status: 'ACCEPTED', acceptedAt: new Date() }
@@ -138,6 +147,7 @@ async function respond(
     },
   });
 
+  if (decision === 'ACCEPTED') after(() => timelineQuote(quote.tenantId, quote.id, 'quote.accepted', null, 'Paciente pelo link'));
   after(() =>
     notifyCrm(
       quote.tenantId,
@@ -150,10 +160,10 @@ async function respond(
   return { ok: true };
 }
 
-export async function acceptPublicQuote(token: string): Promise<PublicResult> {
-  return respond(token, 'ACCEPTED');
+export async function acceptPublicQuote(token: string, sentAt: string | null): Promise<PublicResult> {
+  return respond(token, 'ACCEPTED', sentAt);
 }
 
-export async function rejectPublicQuote(token: string, reason: string): Promise<PublicResult> {
-  return respond(token, 'REJECTED', reason);
+export async function rejectPublicQuote(token: string, sentAt: string | null, reason: string): Promise<PublicResult> {
+  return respond(token, 'REJECTED', sentAt, reason);
 }

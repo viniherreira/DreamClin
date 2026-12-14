@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AlertCircle, ChevronLeft } from 'lucide-react';
-import { getContractGaps, getQuote } from '../actions';
+import { getContractGaps, getQuote, getQuoteShare } from '../actions';
 import { QuoteDetailActions } from '../_components/quote-detail-actions';
 import { QuotePayments } from '../_components/quote-payments';
 import { QUOTE_STATUS, formatBRL, quoteCode } from '../_components/constants';
@@ -18,7 +18,7 @@ export default async function OrcamentoDetailPage({ params }: { params: Promise<
   await requireCapability('financeiro');
 
   const { id } = await params;
-  const [quote, gaps, methods] = await Promise.all([getQuote(id), getContractGaps(id), getReceiptMethods()]);
+  const [quote, gaps, methods, share] = await Promise.all([getQuote(id), getContractGaps(id), getReceiptMethods(), getQuoteShare(id)]);
   if (!quote) notFound();
 
   const meta = QUOTE_STATUS[quote.status] ?? QUOTE_STATUS.DRAFT;
@@ -67,7 +67,7 @@ export default async function OrcamentoDetailPage({ params }: { params: Promise<
         </p>
       </div>
 
-      <QuoteDetailActions quoteId={quote.id} status={quote.status} />
+      <QuoteDetailActions quoteId={quote.id} status={quote.status} share={share} />
 
       {gaps.length > 0 && quote.status !== 'REJECTED' && quote.status !== 'EXPIRED' && (
         <aside
