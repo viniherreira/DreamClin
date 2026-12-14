@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { subDays, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { clinicToday, wallClockTime } from '@/lib/tz';
+import { getWhatsAppHealth, type WhatsAppHealth } from '@/lib/whatsapp';
 
 async function requireTenant() {
   const { userId } = await auth();
@@ -31,6 +32,16 @@ export async function getSetupStatus() {
     db.quote.count(),
   ]);
   return { professionals, procedures, appointments, quotes };
+}
+
+/**
+ * O WhatsApp da clínica, só quando ele está ligado e parou de mandar. Quem ainda
+ * não conectou já vê o convite na agenda; aqui seria insistência.
+ */
+export async function getWhatsAppTrouble(): Promise<WhatsAppHealth | null> {
+  const { tenantId } = await requireTenant();
+  const saude = await getWhatsAppHealth(tenantId).catch(() => null);
+  return saude?.paired && saude.problem ? saude : null;
 }
 
 export async function getDashboardData() {

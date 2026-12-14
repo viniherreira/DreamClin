@@ -136,6 +136,53 @@ export interface WhatsAppHealth {
 /** Como o erro 131042 da Meta fica gravado na mensagem (`CLOUD_ERRORS`, em `@clinicaiq/whatsapp`). */
 const SEM_PAGAMENTO = 'forma de pagamento';
 
+/**
+ * Por quanto tempo depois de a pessoa escrever um aviso ainda pode sair de
+ * graça: 24 horas em geral, 72 quando ela veio de um anúncio. Vale a maior.
+ */
+const JANELA_GRATIS_MS = 72 * 3_600_000;
+
+/**
+ * Quantos avisos a Meta recusou nos últimos 7 dias por falta de forma de
+ * pagamento, ou 0 quando o problema já passou.
+ *
+ * A conta parece certa e quase nada chega. "Quase" porque o aviso para quem
+ * escreveu há pouco sai de graça e é entregue mesmo sem cartão: ele não prova
+ * nada. O problema só passou quando chegou um aviso mais novo que a Meta cobra,
+ * para alguém que não tinha escrito.
+ */
+async function semPagamento(tenantId: string): Promise<number> {
+  const recusas = await prisma.whatsAppMessage.aggregate({
+    where: { tenantId, direction: 'OUTBOUND', status: 'FAILED', errorMessage: { contains: SEM_PAGAMENTO }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+    _count: { _all: true },
+    _max: { createdAt: true },
+  });
+  const ultima = recusas._max.createdAt;
+  if (!ultima) return 0;
+
+  const entregues = await prisma.whatsAppMessage.findMany({
+    where: { tenantId, direction: 'OUTBOUND', templateName: { not: null }, status: { in: ['DELIVERED', 'READ'] }, createdAt: { gt: ultima } },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+    select: { patientId: true, createdAt: true },
+  });
+  for (const aviso of entregues) {
+    const desde = { gte: new Date(aviso.createdAt.getTime() - JANELA_GRATIS_MS), lte: aviso.createdAt };
+    const [conversa, resposta] = await Promise.all([
+      prisma.chatMessage.findFirst({
+        where: { tenantId, direction: 'INBOUND', at: desde, conversation: { tenantId, patientId: aviso.patientId } },
+        select: { id: true },
+      }),
+      prisma.whatsAppMessage.findFirst({
+        where: { tenantId, patientId: aviso.patientId, direction: 'INBOUND', createdAt: desde },
+        select: { id: true },
+      }),
+    ]);
+    if (!conversa && !resposta) return 0;
+  }
+  return recusas._count._all;
+}
+
 /** Se o WhatsApp da clínica consegue mandar agora (para a agenda avisar). */
 export async function getWhatsAppHealth(tenantId: string): Promise<WhatsAppHealth> {
   const oficial = await prisma.whatsAppCloudAccount.findUnique({
@@ -144,24 +191,12 @@ export async function getWhatsAppHealth(tenantId: string): Promise<WhatsAppHealt
   });
   if (oficial?.active) {
     if (oficial.status === 'CONNECTED') {
-      // Conectada, mas a Meta recusa os avisos por falta de forma de pagamento: a
-      // conta parece certa e nada chega. Vale enquanto nenhum aviso mais novo for entregue.
-      const recusado = await prisma.whatsAppMessage.findFirst({
-        where: { tenantId, direction: 'OUTBOUND', status: 'FAILED', errorMessage: { contains: SEM_PAGAMENTO }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      });
-      const entregueDepois =
-        recusado &&
-        (await prisma.whatsAppMessage.findFirst({
-          where: { tenantId, direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] }, createdAt: { gt: recusado.createdAt } },
-          select: { id: true },
-        }));
-      if (recusado && !entregueDepois) {
+      const recusados = await semPagamento(tenantId);
+      if (recusados) {
         return {
           paired: true,
           connected: true,
-          problem: 'Os lembretes e as confirmações não estão saindo: falta cadastrar a forma de pagamento na conta do WhatsApp da clínica, na Meta.',
+          problem: `Os lembretes e as confirmações não estão saindo (${recusados === 1 ? '1 aviso recusado' : `${recusados} avisos recusados`} nos últimos 7 dias): falta cadastrar a forma de pagamento na conta do WhatsApp da clínica, na Meta.`,
           help: { href: '/ajuda/conectar-whatsapp', label: 'Ver como resolver' },
         };
       }

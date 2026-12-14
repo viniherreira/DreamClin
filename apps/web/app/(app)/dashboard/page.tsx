@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, CalendarDays, Wallet } from 'lucide-react';
-import { getDashboardData, getSetupStatus } from './actions';
+import { WhatsAppAlert } from '@/components/whatsapp-alert';
+import { getDashboardData, getSetupStatus, getWhatsAppTrouble } from './actions';
 import { SetupChecklist, type SetupStep } from './_components/setup-checklist';
 import { currentAccess } from '@/lib/guard';
 import { can } from '@/lib/permissions';
@@ -21,8 +22,8 @@ const STATUS_META: Record<string, { label: string; dot: string; text: string }> 
 };
 
 export default async function DashboardPage() {
-  const [{ today, counts, series, quoteStats, finance, todayIso, dateLabel }, setup, acesso] =
-    await Promise.all([getDashboardData(), getSetupStatus(), currentAccess()]);
+  const [{ today, counts, series, quoteStats, finance, todayIso, dateLabel }, setup, acesso, whatsapp] =
+    await Promise.all([getDashboardData(), getSetupStatus(), currentAccess(), getWhatsAppTrouble()]);
 
   // O dashboard é a única tela que todo mundo abre, então é aqui que o caixa da
   // clínica vazava: o profissional via faturamento do mês sem ter acesso ao
@@ -62,6 +63,8 @@ export default async function DashboardPage() {
           )}
         </div>
       </header>
+
+      {whatsapp && <WhatsAppAlert health={whatsapp} className="rounded-lg border px-4 text-sm" />}
 
       <SetupChecklist steps={setupSteps} />
 
