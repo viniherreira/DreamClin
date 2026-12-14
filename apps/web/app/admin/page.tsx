@@ -262,7 +262,7 @@ export default async function AdminPage({
                           Abrir no Asaas
                         </a>
                       ) : (
-                        '—'
+                        '-'
                       )}
                     </td>
                   </tr>
@@ -330,12 +330,12 @@ export default async function AdminPage({
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">{planoDe(c)}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{c.monthlyCents === null ? '—' : brl(c.monthlyCents)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{c.monthlyCents === null ? '-' : brl(c.monthlyCents)}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{c.activeUsers}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{c.patients}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{c.appointments30d}</td>
                     <td className="px-3 py-3 text-right tabular-nums">{c.leads}</td>
-                    <td className="px-3 py-3">{c.whatsappConnected ? 'Sim' : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-3 py-3">{c.whatsappConnected ? 'Sim' : <span className="text-muted-foreground">-</span>}</td>
                     <td className="whitespace-nowrap px-5 py-3">{haQuanto(c.lastActivityAt, now)}</td>
                   </tr>
                 ))}

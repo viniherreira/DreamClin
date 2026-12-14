@@ -210,7 +210,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
               {sub ? (
                 <dl className="space-y-3 text-sm">
                   <Campo rotulo="Plano">
-                    {produto ? PRODUCT_INFO[produto].name : '—'} · {TIER_LABEL[sub.tier]}
+                    {produto ? PRODUCT_INFO[produto].name : '-'} · {TIER_LABEL[sub.tier]}
                     {situacao !== 'cortesia' && (
                       <span className="tabular-nums"> · {brl(monthlyCentsOf(sub))}/mês · plano de {termLabel(sub.termMonths)}</span>
                     )}
@@ -318,7 +318,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
                       </td>
                       <td className="py-2">{u.email}</td>
                       <td className="py-2">{ROLE_LABEL[u.role] ?? u.role}</td>
-                      <td className="py-2">{u.crmSeat ? 'Sim' : <span className="text-muted-foreground">—</span>}</td>
+                      <td className="py-2">{u.crmSeat ? 'Sim' : <span className="text-muted-foreground">-</span>}</td>
                       <td className="py-2 font-mono text-xs tabular-nums text-muted-foreground">{dataBR.format(u.createdAt)}</td>
                     </tr>
                   ))}
@@ -357,7 +357,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
                               Abrir no Asaas
                             </a>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">-</span>
                           )}
                         </td>
                       </tr>
@@ -388,7 +388,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
             {whatsapp ? (
               <dl className="space-y-3 text-sm">
                 <Campo rotulo="Número">
-                  <span className="tabular-nums">{whatsapp.displayPhone || '—'}</span>
+                  <span className="tabular-nums">{whatsapp.displayPhone || '-'}</span>
                   {whatsapp.verifiedName && <span className="block text-muted-foreground">{whatsapp.verifiedName}</span>}
                 </Campo>
                 <Campo rotulo="Situação">

@@ -90,7 +90,7 @@ export async function runReport(tenantId: string, key: ReportKey, f: ReportFilte
       for (const a of ags) porProf.set(a.professionalId, [...(porProf.get(a.professionalId) ?? []), a]);
       return {
         columns: ['Profissional', 'A confirmar', 'Confirmado pela clínica', 'Confirmado pelo paciente', 'Atendido', 'Faltou', 'Cancelado pelo paciente', 'Cancelado pela clínica', 'Total', 'Taxa de falta'],
-        rows: [...porProf.entries()].map(([id, l]) => linha(profs.find((p) => p.id === id)?.name ?? '—', l)).sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt-BR')),
+        rows: [...porProf.entries()].map(([id, l]) => linha(profs.find((p) => p.id === id)?.name ?? '-', l)).sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt-BR')),
         total: ags.length ? linha('Total', ags) : undefined,
         percentColumns: [9],
         note: 'Taxa de falta = faltas ÷ (atendidos + faltas). Cancelamento com antecedência não conta como falta.',
@@ -194,7 +194,7 @@ export async function runReport(tenantId: string, key: ReportKey, f: ReportFilte
         columns: ['Remarcado em', 'Paciente', 'Era', 'Ficou', 'Profissional antes', 'Profissional depois', 'Motivo', 'Paciente pediu', 'Por onde', 'Quem'],
         rows: rs.map((r) => {
           const p = pacs.find((x) => x.id === r.patientId);
-          return [dataHora(r.createdAt), p ? displayName(p) : '—', dataHora(r.fromStart), dataHora(r.toStart), prof(r.fromProfessionalId), prof(r.toProfessionalId), r.reason ?? '', r.patientAsked ? 'Sim' : 'Não', ORIGEM_REMARCACAO[r.source] ?? r.source, r.byUserId ? nomes.get(r.byUserId) ?? '' : 'Paciente'];
+          return [dataHora(r.createdAt), p ? displayName(p) : '-', dataHora(r.fromStart), dataHora(r.toStart), prof(r.fromProfessionalId), prof(r.toProfessionalId), r.reason ?? '', r.patientAsked ? 'Sim' : 'Não', ORIGEM_REMARCACAO[r.source] ?? r.source, r.byUserId ? nomes.get(r.byUserId) ?? '' : 'Paciente'];
         }),
         note: rs.length === 3000 ? 'Mostrando as 3.000 mais recentes.' : undefined,
       };
@@ -213,7 +213,7 @@ export async function runReport(tenantId: string, key: ReportKey, f: ReportFilte
           const p = pacs.find((x) => x.id === e.patientId);
           return [
             dataBR(e.createdAt),
-            p ? displayName(p) : '—',
+            p ? displayName(p) : '-',
             abrir(p?.phoneEncrypted, tenantId),
             e.professionalId ? profs.find((x) => x.id === e.professionalId)?.name ?? '' : 'Qualquer',
             PERIODS.find((x) => x.value === e.period)?.label ?? e.period,

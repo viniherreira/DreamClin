@@ -38,11 +38,11 @@ export function haQuanto(d: Date | null, now: Date): string {
 }
 
 export function planoDe(c: ClinicView): string {
-  if (!c.product || !c.subscription) return '—';
+  if (!c.product || !c.subscription) return '-';
   return `${PRODUCT_INFO[c.product].name} · ${TIER_LABEL[c.subscription.tier]}`;
 }
 
-export const pct = (n: number, de: number) => (de ? `${Math.round((n / de) * 100)}%` : '—');
+export const pct = (n: number, de: number) => (de ? `${Math.round((n / de) * 100)}%` : '-');
 
 export function Dot({ className }: { className: string }) {
   return <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${className}`} aria-hidden="true" />;

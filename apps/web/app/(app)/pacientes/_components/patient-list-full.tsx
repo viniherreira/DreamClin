@@ -304,8 +304,8 @@ export function PatientListFull({
                           <span className="text-muted-foreground">Não informado</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{p.phone ? formatPhone(p.phone) : '—'}</td>
-                      <td className="hidden max-w-[220px] truncate px-4 py-2.5 lg:table-cell">{p.email ?? '—'}</td>
+                      <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">{p.phone ? formatPhone(p.phone) : '-'}</td>
+                      <td className="hidden max-w-[220px] truncate px-4 py-2.5 lg:table-cell">{p.email ?? '-'}</td>
                       <td className="px-4 py-2.5">
                         <PatientStatusBadge active={p.active} />
                       </td>

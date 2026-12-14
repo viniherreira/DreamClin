@@ -181,7 +181,7 @@ export async function loadPlatformOverview(
   const nome = new Map(tenants.map((t) => [t.id, t.name]));
   const overdue: OverdueCharge[] = atrasadas.map((c) => ({
     ...c,
-    clinicName: nome.get(c.tenantId) ?? '—',
+    clinicName: nome.get(c.tenantId) ?? '-',
     daysLate: Math.max(0, Math.floor((now.getTime() - c.dueDate.getTime()) / DAY_MS)),
   }));
   const billing: BillingOverview = {
@@ -190,7 +190,7 @@ export async function loadPlatformOverview(
     receivedThisMonthCents: recebidas._sum.amountCents ?? 0,
     receivedThisMonthCount: recebidas._count._all,
     cancelledThisMonth: canceladas.flatMap((c) =>
-      c.cancelledAt ? [{ tenantId: c.tenantId, clinicName: nome.get(c.tenantId) ?? '—', cancelledAt: c.cancelledAt }] : [],
+      c.cancelledAt ? [{ tenantId: c.tenantId, clinicName: nome.get(c.tenantId) ?? '-', cancelledAt: c.cancelledAt }] : [],
     ),
   };
 
