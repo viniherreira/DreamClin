@@ -8,6 +8,7 @@ import {
   type AudienceFilter,
   type AudienceResult,
 } from '../actions';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
 const FILTERS: { id: AudienceFilter; label: string; hint: string }[] = [
@@ -45,13 +46,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
     });
   }, [filter, procedureId]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const caixaRef = useModalFocus(true, onClose);
 
   const patients = audience?.patients ?? [];
   const visible = search.trim()
@@ -94,8 +89,9 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
       <div
+        ref={caixaRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

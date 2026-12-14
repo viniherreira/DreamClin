@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { createCategory, updateCategory, deleteCategory } from '../actions';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { PROCEDURE_COLORS } from './constants';
 
 interface Category {
@@ -86,7 +87,7 @@ function CategoryRow({ category, onChanged }: { category: Category; onChanged: (
       {confirmDelete ? (
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Excluir?</span>
-          <button type="button" disabled={isPending} onClick={remove} className="rounded-md bg-destructive px-2 py-1 text-xs font-medium text-white hover:bg-destructive/90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Sim</button>
+          <button type="button" disabled={isPending} onClick={remove} className="rounded-md bg-destructive px-2 py-1 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Sim</button>
           <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-md border border-border px-2 py-1 text-xs hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Não</button>
         </div>
       ) : (
@@ -110,14 +111,7 @@ export function CategoryManager({ open, onClose, categories }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const caixaRef = useModalFocus(open, onClose);
 
   if (!open) return null;
 
@@ -145,8 +139,8 @@ export function CategoryManager({ open, onClose, categories }: Props) {
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} aria-hidden="true" />
-      <div role="dialog" aria-modal="true" aria-labelledby="cat-title" className="fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(480px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-surface shadow-xl">
+      <div className="fixed inset-0 z-40 bg-overlay" onClick={onClose} aria-hidden="true" />
+      <div ref={caixaRef} role="dialog" aria-modal="true" aria-labelledby="cat-title" className="fixed left-1/2 top-1/2 z-50 max-h-[85dvh] w-[min(480px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-surface shadow-xl">
         <div className="sticky top-0 flex items-center justify-between border-b border-border bg-surface px-5 py-4">
           <h2 id="cat-title" className="text-base font-semibold">Gerenciar categorias</h2>
           <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-md p-1.5 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">

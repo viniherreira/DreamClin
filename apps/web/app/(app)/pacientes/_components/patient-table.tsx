@@ -7,6 +7,7 @@ import { PatientAvatar } from './patient-avatar';
 import { PatientStatusBadge } from './patient-status-badge';
 import { togglePatientActive, deletePatient } from '../actions';
 import { ageFromBirth } from '@/lib/tz';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 type Patient = {
   id: string;
@@ -39,17 +40,25 @@ function DropdownMenu({ patient }: { patient: Patient }) {
 
   function handleToggle() {
     startTransition(async () => {
-      await togglePatientActive(patient.id);
-      setOpen(false);
+      try {
+        await togglePatientActive(patient.id);
+        setOpen(false);
+      } catch {
+        setErro('Não foi possível salvar. Confira a internet e tente de novo.');
+      }
     });
   }
 
   function handleDelete() {
     startTransition(async () => {
-      const r = await deletePatient(patient.id);
-      if (!r.ok) return setErro(r.message);
-      setShowConfirm(false);
-      setOpen(false);
+      try {
+        const r = await deletePatient(patient.id);
+        if (!r.ok) return setErro(r.message);
+        setShowConfirm(false);
+        setOpen(false);
+      } catch {
+        setErro('Não foi possível excluir. Confira a internet e tente de novo.');
+      }
     });
   }
 
@@ -57,7 +66,10 @@ function DropdownMenu({ patient }: { patient: Patient }) {
     <div className="relative" ref={menuRef}>
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setErro('');
+          setOpen(!open);
+        }}
         aria-label="Mais opções"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -100,6 +112,11 @@ function DropdownMenu({ patient }: { patient: Patient }) {
                 </>
               )}
             </button>
+            {erro && (
+              <p role="alert" className="px-3 py-1 text-xs text-destructive">
+                {erro}
+              </p>
+            )}
             <div className="my-1 border-t border-border" />
             <button
               role="menuitem"
@@ -117,28 +134,20 @@ function DropdownMenu({ patient }: { patient: Patient }) {
         </>
       )}
 
-      {showConfirm && (
-        <>
-          <div className="fixed inset-0 z-30 bg-black/40" onClick={() => setShowConfirm(false)} aria-hidden="true" />
-          <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="fixed left-1/2 top-1/2 z-40 w-80 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 shadow-xl">
-            <h3 id="confirm-title" className="text-sm font-semibold">Excluir paciente?</h3>
-            <p className="mt-1 text-sm text-muted-foreground">Esta ação remove o paciente da lista. Os dados são mantidos no sistema.</p>
-            {erro && (
-              <p role="alert" className="mt-2 text-sm text-destructive">
-                {erro}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowConfirm(false)} className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-surface-alt transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                Cancelar
-              </button>
-              <button type="button" disabled={isPending} onClick={handleDelete} className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-white hover:bg-destructive/90 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50">
-                {isPending ? 'Excluindo...' : 'Excluir'}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+      <ConfirmDialog
+        open={showConfirm}
+        onOpenChange={(v) => {
+          setShowConfirm(v);
+          if (!v) setOpen(false);
+        }}
+        title="Excluir paciente?"
+        description="Esta ação remove o paciente da lista. Os dados são mantidos no sistema."
+        confirmLabel="Excluir"
+        pendingLabel="Excluindo…"
+        pending={isPending}
+        error={erro}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

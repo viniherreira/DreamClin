@@ -12,6 +12,7 @@ import type { ProcedureSort } from '../actions';
 import { formatBRL, formatDuration } from './constants';
 import { ProcedureModal, type ProcedureModalData } from './procedure-modal';
 import { CategoryManager } from './category-manager';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
 interface ProcedureRow {
@@ -75,14 +76,20 @@ function RowMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [erro, setErro] = useState('');
   const [isPending, startTransition] = useTransition();
 
   function act(fn: () => Promise<unknown>) {
     startTransition(async () => {
-      await fn();
-      setOpen(false);
-      setConfirm(false);
-      onChanged();
+      setErro('');
+      try {
+        await fn();
+        setOpen(false);
+        setConfirm(false);
+        onChanged();
+      } catch {
+        setErro('Não foi possível salvar. Confira a internet e tente de novo.');
+      }
     });
   }
 
@@ -115,8 +122,13 @@ function RowMenu({
                 <><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" /><path d="m9 12 2 2 4-4" /></svg>Ativar</>
               )}
             </button>
+            {erro && (
+              <p role="alert" className="px-3 py-1 text-xs text-destructive">
+                {erro}
+              </p>
+            )}
             <div className="my-1 border-t border-border" />
-            <button role="menuitem" type="button" onClick={() => setConfirm(true)} className="flex w-full items-center gap-2 px-3 py-2 text-destructive hover:bg-destructive/10 transition-colors">
+            <button role="menuitem" type="button" onClick={() => { setErro(''); setConfirm(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-destructive hover:bg-destructive/10 transition-colors">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4h6v2" /></svg>
               Excluir
             </button>
@@ -124,21 +136,20 @@ function RowMenu({
         </>
       )}
 
-      {confirm && (
-        <>
-          <div className="fixed inset-0 z-30 bg-black/40" onClick={() => setConfirm(false)} aria-hidden="true" />
-          <div role="alertdialog" aria-modal="true" aria-labelledby={`del-${procedure.id}`} className="fixed left-1/2 top-1/2 z-40 w-80 -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 shadow-xl">
-            <h3 id={`del-${procedure.id}`} className="text-sm font-semibold">Excluir procedimento?</h3>
-            <p className="mt-1 text-sm text-muted-foreground">&ldquo;{procedure.name}&rdquo; será removido da lista. Agendamentos e orçamentos já criados são preservados.</p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirm(false)} className="rounded-md border border-border px-3 py-1.5 text-sm hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Cancelar</button>
-              <button type="button" disabled={isPending} onClick={() => act(() => deleteProcedure(procedure.id))} className="rounded-md bg-destructive px-3 py-1.5 text-sm font-medium text-white hover:bg-destructive/90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                {isPending ? 'Excluindo...' : 'Excluir'}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={(v) => {
+          setConfirm(v);
+          if (!v) setOpen(false);
+        }}
+        title="Excluir procedimento?"
+        description={<>&ldquo;{procedure.name}&rdquo; será removido da lista. Agendamentos e orçamentos já criados são preservados.</>}
+        confirmLabel="Excluir"
+        pendingLabel="Excluindo…"
+        pending={isPending}
+        error={erro}
+        onConfirm={() => act(() => deleteProcedure(procedure.id))}
+      />
     </div>
   );
 }
