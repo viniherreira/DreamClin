@@ -87,7 +87,7 @@ export function RichEditor({
               if (v) inserir(`<span style="font-size: ${v}px">${window.getSelection()?.toString() || 'texto'}</span>`);
             }}
           >
-            <option value="">—</option>
+            <option value="">Escolha</option>
             {[10, 12, 14, 16, 20, 24].map((s) => (
               <option key={s} value={s}>
                 {s}

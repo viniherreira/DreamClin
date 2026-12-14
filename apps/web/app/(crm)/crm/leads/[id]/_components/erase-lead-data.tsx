@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ShieldAlert, X } from 'lucide-react';
@@ -40,7 +41,7 @@ export function EraseLeadData({ leadId, leadName }: { leadId: string; leadName: 
 
       <Dialog.Root open={aberto} onOpenChange={setAberto}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-sm" />
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm" />
           <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-surface p-5 shadow-2xl focus:outline-none">
             <div className="flex items-start justify-between gap-3">
               <Dialog.Title className="text-base font-semibold">Apagar os dados de {leadName}?</Dialog.Title>

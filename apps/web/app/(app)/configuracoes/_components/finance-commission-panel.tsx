@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Plus, Trash2 } from 'lucide-react';
 import { ErrorText, Field, inputCls, MoneyInput, Panel, PercentInput, Toggle } from '@/components/fin/ui';
 import { financeOptions } from '../finance-actions';

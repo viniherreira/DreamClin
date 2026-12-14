@@ -49,6 +49,8 @@ const config: Config = {
           DEFAULT: 'hsl(var(--muted))',
           foreground: 'hsl(var(--muted-foreground))',
         },
+        /* Já vem com a opacidade: use só `bg-overlay`. */
+        overlay: 'hsl(var(--overlay))',
         destructive: {
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',

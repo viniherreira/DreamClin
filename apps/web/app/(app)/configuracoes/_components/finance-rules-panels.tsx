@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge, ErrorText, Field, inputBaseCls, inputCls, MoneyInput, Panel, PercentInput, Toggle, useLoader } from '@/components/fin/ui';
 import { CONTACT_KIND_LABEL, METHOD_KIND_LABEL, METHOD_KINDS } from '@/lib/financeiro/defaults';

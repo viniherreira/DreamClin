@@ -365,7 +365,7 @@ export default async function PatientPage({
           <span className="text-base font-medium text-muted-foreground"> {wallClockTime(record.stats.nextAppointment)}</span>
         </>
       ) : (
-        '—'
+        '-'
       ),
       hint: record.stats.nextAppointment ? wallDateLabel(record.stats.nextAppointment, 'EEEE') : 'nada marcado',
     },

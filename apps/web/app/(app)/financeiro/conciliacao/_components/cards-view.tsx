@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check, FastForward, RotateCcw, Upload } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal, MoneyInput, PlanLock } from '@/components/fin/ui';
 import type { ReceivableRow } from '@/fin/reconcile';
@@ -301,7 +302,7 @@ function ArquivoDialog({ rows, pending, onClose, onConfirm }: { rows: Preview; p
                 <td className="px-3 py-1.5">{r.nsu ?? ''}</td>
                 <td className="px-3 py-1.5">{r.receivableId ? r.party : 'Não encontrado'}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{formatCents(r.netCents)}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums">{r.systemNetCents != null ? formatCents(r.systemNetCents) : '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{r.systemNetCents != null ? formatCents(r.systemNetCents) : '-'}</td>
                 <td className={`px-3 py-1.5 text-right font-semibold tabular-nums ${r.diffCents ? 'text-destructive' : ''}`}>{r.diffCents ? formatCents(r.diffCents) : r.receivableId ? 'Bateu' : ''}</td>
               </tr>
             ))}

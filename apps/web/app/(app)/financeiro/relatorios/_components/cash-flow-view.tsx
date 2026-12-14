@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileSpreadsheet } from 'lucide-react';
 import { HideValues, money, PeriodPicker } from '@/components/fin/report-ui';
 import { inputCls, PlanLock, Toggle } from '@/components/fin/ui';

@@ -6,11 +6,11 @@ import { hasPeriod } from '@/crm/period';
 import { clinicToday } from '@/lib/tz';
 import { loadCrmBasics } from '@/crm/page-data';
 import { classifyPending } from '@/crm/conversations';
-import { Board } from './_components/board';
+import { Board } from '../_components/board';
 import { after } from 'next/server';
 import { backfillOriginsSometimes, originFilterOptions } from '@/crm/origin';
-import { CrmToolbar } from './_components/toolbar';
-import { PipelineEditor } from './_components/pipeline-editor';
+import { CrmToolbar } from '../_components/toolbar';
+import { PipelineEditor } from '../_components/pipeline-editor';
 
 export const metadata = { title: 'Funil' };
 

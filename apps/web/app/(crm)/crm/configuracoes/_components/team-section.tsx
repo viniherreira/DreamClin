@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -141,7 +142,7 @@ export function TeamSection({
 
       <Dialog.Root open={Boolean(pessoa)} onOpenChange={(o) => !o && setAberto(null)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-sm" />
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm" />
           <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,100vw)] flex-col border-l border-border bg-surface shadow-2xl focus:outline-none">
             {pessoa && (
               <MemberPanel
@@ -597,7 +598,7 @@ export function DistributionSection({
           {recebem.length === 0
             ? 'Ninguém está marcado para receber leads (Equipe e permissões).'
             : s.enabled
-              ? `Recebendo agora: ${agora.length ? agora.map((m) => m.name.split(' ')[0]).join(', ') : 'ninguém disponível — vai para todos que recebem'}.`
+              ? `Recebendo agora: ${agora.length ? agora.map((m) => m.name.split(' ')[0]).join(', ') : 'ninguém disponível, então vai para todos que recebem'}.`
               : `${recebem.length} ${recebem.length === 1 ? 'pessoa recebe' : 'pessoas recebem'} quando ligar.`}
         </p>
         {msg && (

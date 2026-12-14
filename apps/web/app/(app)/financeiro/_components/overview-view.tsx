@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Banknote, Landmark } from 'lucide-react';
 import { BarChart, HideValues, money, PeriodPicker, TopList } from '@/components/fin/report-ui';
 import type { Overview } from '@/fin/reports';

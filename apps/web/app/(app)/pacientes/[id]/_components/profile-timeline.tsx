@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CalendarCheck, CalendarClock, CalendarX, ClipboardList, FileText, MessageCircle, UserRound, Wallet, History } from 'lucide-react';
 import { EVENT_GROUPS, eventGroup, EVENT_TYPES, isEventType } from '@/lib/patient-events';
 import { instantDateTimeBR } from '@/lib/tz';

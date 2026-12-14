@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { saveMessageSettings, type MessageSettings } from '../actions';
 import type { AgendaTemplateView } from '@/lib/agenda-templates-sync';

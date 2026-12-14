@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google';
 import { GeistMono } from 'geist/font/mono';
 import { siteUrl } from '@/lib/company';
 import { ThemeKeeper } from '@/components/theme-keeper';
+import { ActionFailureNotice } from '@/components/action-failure-notice';
 import { SelectSizing } from '@/components/select-sizing';
 import './globals.css';
 
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeKeeper />
         <SelectSizing />
         {children}
+        <ActionFailureNotice />
       </body>
     </html>
   );

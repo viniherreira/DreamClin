@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useMemo, useState, useTransition } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import { cleanCaptureKeywords, matchCapture, type CaptureRuleLite } from '@/crm/capture-rules';

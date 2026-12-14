@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, MessageCircle, QrCode } from 'lucide-react';
 
 /**
@@ -13,8 +12,19 @@ export function ShareLink({ url, phone, text, qrOpen = false }: { url: string; p
   const [qr, setQr] = useState<string | null>(null);
   const [aberto, setAberto] = useState(qrOpen);
   const [copiado, setCopiado] = useState(false);
+  const [naoCopiou, setNaoCopiou] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (aberto && !qr) void QRCode.toDataURL(url, { margin: 1, width: 240 }).then(setQr);
+    if (!aberto || qr) return;
+    let vivo = true;
+    // A biblioteca só é baixada quando alguém abre o QR code.
+    void import('qrcode')
+      .then((m) => m.toDataURL(url, { margin: 1, width: 240 }))
+      .then((img) => vivo && setQr(img))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
   }, [aberto, qr, url]);
   const d = (phone ?? '').replace(/\D/g, '');
   const wa = d ? `https://wa.me/${d.length <= 11 ? `55${d}` : d}?text=${encodeURIComponent(`${text} ${url}`)}` : null;
@@ -24,19 +34,30 @@ export function ShareLink({ url, phone, text, qrOpen = false }: { url: string; p
         <label className="sr-only" htmlFor={`link-${url.slice(-8)}`}>
           Link
         </label>
-        <input id={`link-${url.slice(-8)}`} readOnly value={url} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface-alt/50 px-2 text-xs" onFocus={(e) => e.target.select()} />
+        <input ref={campo} id={`link-${url.slice(-8)}`} readOnly value={url} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface-alt/50 px-2 text-xs" onFocus={(e) => e.target.select()} />
         <button
           type="button"
           onClick={async () => {
-            await navigator.clipboard?.writeText(url).catch(() => undefined);
-            setCopiado(true);
-            setTimeout(() => setCopiado(false), 1500);
+            setNaoCopiou(false);
+            try {
+              await navigator.clipboard.writeText(url);
+              setCopiado(true);
+              setTimeout(() => setCopiado(false), 1500);
+            } catch {
+              campo.current?.focus();
+              setNaoCopiou(true);
+            }
           }}
           className="btn-outline btn-sm"
         >
           <Copy className="h-3.5 w-3.5" aria-hidden="true" /> {copiado ? 'Copiado' : 'Copiar'}
         </button>
       </div>
+      {naoCopiou && (
+        <p role="alert" className="text-xs text-destructive">
+          Não deu para copiar. O link está selecionado: copie por ele.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {wa && (
           <a href={wa} target="_blank" rel="noreferrer" className="btn-outline btn-sm">

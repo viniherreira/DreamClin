@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -314,8 +315,7 @@ export function BillingView({
     setError(null);
     setChoosing(tier);
     startTransition(async () => {
-      const res = await choosePlan(tier, method, product, prazo);
-      setChoosing(null);
+      const res = await choosePlan(tier, method, product, prazo).finally(() => setChoosing(null));
       if (!res.ok) {
         setError(res.error ?? 'Não foi possível trocar de plano.');
         if (res.needsDocument) {
@@ -344,8 +344,7 @@ export function BillingView({
     setError(null);
     setChoosing(tier);
     startTransition(async () => {
-      const res = await switchTrialPlan(tier, product, prazo);
-      setChoosing(null);
+      const res = await switchTrialPlan(tier, product, prazo).finally(() => setChoosing(null));
       if (!res.ok) return setError(res.error ?? 'Não foi possível trocar o plano do teste.');
       setEscolha(null);
       router.refresh();
@@ -1148,7 +1147,7 @@ function CancelarAssinatura({ data }: { data: BillingData }) {
               type="button"
               disabled={pendente}
               onClick={cancelar}
-              className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {pendente ? 'Cancelando…' : 'Sim, cancelar'}
             </button>

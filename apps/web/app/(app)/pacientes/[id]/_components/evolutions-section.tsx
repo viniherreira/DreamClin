@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { ClipboardList, Plus, Search, Trash2, X } from 'lucide-react';
 import { addEvolution, deleteEvolution } from '../actions';
@@ -285,7 +286,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
                               <button type="button" onClick={() => setConfirmDelete(null)} className="rounded border border-border px-2 py-0.5 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-ring">
                                 Não
                               </button>
-                              <button type="button" onClick={() => remove(e.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-white hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
+                              <button type="button" onClick={() => remove(e.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-destructive-foreground hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
                                 Sim
                               </button>
                             </span>

@@ -8,6 +8,8 @@
  * Spec: docs/specs/2026-10-09-crm-adicional-pago-design.md
  */
 
+import { clinicDayOf } from '@/lib/tz';
+
 export const CRM_TRIAL_DAYS = 14;
 /** Dias antes do fim do teste em que o aviso aparece. */
 export const CRM_TRIAL_WARNING_DAYS = 3;
@@ -103,4 +105,11 @@ export function subscriptionDescription(planName: string, status: CrmStatus, sea
 export function trialDaysLeft(sub: CrmSubscriptionState | null, now: Date = new Date()): number | null {
   if (crmStatus(sub, now) !== 'trial' || !sub?.crmTrialEndsAt) return null;
   return Math.ceil((sub.crmTrialEndsAt.getTime() - now.getTime()) / 86_400_000);
+}
+
+/** "hoje", "amanhã" ou "em 3 dias", pelo calendário da clínica e não por horas. */
+export function trialEndLabel(endsAt: Date, now: Date = new Date()): string {
+  const dias = Math.round((Date.parse(clinicDayOf(endsAt)) - Date.parse(clinicDayOf(now))) / 86_400_000);
+  if (dias <= 0) return 'hoje';
+  return dias === 1 ? 'amanhã' : `em ${dias} dias`;
 }

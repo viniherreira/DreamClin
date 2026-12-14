@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CalendarRange } from 'lucide-react';
 import { REPEAT_OPTIONS } from '@/lib/recurrence';
 import { wallDateBR } from '@/lib/tz';

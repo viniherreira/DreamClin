@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check, Pencil, Receipt } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal, MoneyInput } from '@/components/fin/ui';
 import type { CommissionRow } from '@/fin/commission';

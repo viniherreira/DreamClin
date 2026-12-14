@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Badge, ErrorText } from '@/components/fin/ui';
 import { formatCents } from '@/lib/financeiro/money';
 import { instantDateTimeShortBR } from '@/lib/tz';

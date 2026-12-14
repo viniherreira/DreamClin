@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Search, X } from 'lucide-react';
 import { searchPatients } from '@/app/(app)/agenda/actions';
 import { inputCls } from './ui';

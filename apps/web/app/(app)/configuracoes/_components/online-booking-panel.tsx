@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check, Copy, ExternalLink, Globe } from 'lucide-react';
 import type { OnlineBookingSettings } from '@/lib/availability';
 import { getOnlineBookingSettings, saveOnlineBookingSettings } from '../actions';

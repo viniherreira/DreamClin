@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { FilePlus2, Plus, Smile } from 'lucide-react';
 import { instantDateBR } from '@/lib/tz';
@@ -116,7 +117,7 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
                       setMarcados((m) => ({ ...m, [i.id]: v }));
                       start(async () => {
                         setErro('');
-                        const r = await togglePlanItem(i.id, v);
+                        const r = await togglePlanItem(i.id, v).catch(() => ({ ok: false as const, message: 'Não foi possível salvar. Confira a internet e tente de novo.' }));
                         if (!r.ok) {
                           setErro(r.message);
                           setMarcados((m) => ({ ...m, [i.id]: !v }));

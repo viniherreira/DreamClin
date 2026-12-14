@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Check, X } from 'lucide-react';
 import { acceptPublicQuote, markPublicQuoteViewed, rejectPublicQuote } from './actions';
 

@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { createProcedure, updateProcedure } from '../actions';
 import type { ProcedureFormState } from '../actions';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { PROCEDURE_COLORS, DURATION_SHORTCUTS } from './constants';
 
 export interface ProcedureModalData {
@@ -81,7 +83,6 @@ export function ProcedureModal({
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [showOptional, setShowOptional] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
 
   const [price, setPrice] = useState('');
   const [duration, setDuration] = useState('');
@@ -102,15 +103,7 @@ export function ProcedureModal({
     setSelectedPros(procedure?.professionalIds ?? []);
   }, [open, procedure]);
 
-  // Esc para fechar.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const dialogRef = useModalFocus(open, onClose);
 
   if (!open) return null;
 
@@ -152,7 +145,7 @@ export function ProcedureModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 z-40 bg-overlay" onClick={onClose} aria-hidden="true" />
       <div
         ref={dialogRef}
         role="dialog"
@@ -193,7 +186,7 @@ export function ProcedureModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <Field id="name" label="Nome" required error={err('name')}>
-                  <input id="name" name="name" type="text" required autoFocus defaultValue={procedure?.name ?? ''} className={inputCls} placeholder="Ex.: Limpeza de pele" aria-describedby={err('name') ? 'name-error' : undefined} aria-invalid={err('name') ? true : undefined} />
+                  <input id="name" name="name" type="text" required data-autofocus defaultValue={procedure?.name ?? ''} className={inputCls} placeholder="Ex.: Limpeza de pele" aria-describedby={err('name') ? 'name-error' : undefined} aria-invalid={err('name') ? true : undefined} />
                 </Field>
               </div>
 

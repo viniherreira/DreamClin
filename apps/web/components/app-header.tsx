@@ -14,6 +14,7 @@ import { UserMenu } from './user-menu';
 import { UnitSwitcher, type UnitChoice } from './unit-switcher';
 import { AvailabilityToggle } from './crm-availability';
 import { PatientPalette } from './patient-palette';
+import { useModalFocus } from './use-modal-focus';
 
 export function AppHeader({
   clinicName,
@@ -62,6 +63,7 @@ export function AppHeader({
   crmOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const menuRef = useModalFocus(open, () => setOpen(false));
   const pathname = usePathname();
   const router = useRouter();
   const buscaId = useId();
@@ -75,7 +77,7 @@ export function AppHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-4 sm:px-6 print:hidden">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-1.5 border-b border-border bg-surface px-3 sm:gap-3 sm:px-6 print:hidden">
         {/* Mobile menu + brand */}
         <button
           type="button"
@@ -137,6 +139,15 @@ export function AppHeader({
             />
           </form>
         )}
+        {buscaPaciente && !patientPalette && (
+          <Link
+            href="/pacientes"
+            aria-label="Buscar paciente"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+          >
+            <Search className="h-5 w-5" aria-hidden="true" />
+          </Link>
+        )}
 
         {crmAvailable !== undefined && <AvailabilityToggle initial={crmAvailable} />}
         {/* O CRM guarda o tema dele, à parte do resto (components/crm-theme.tsx). */}
@@ -157,8 +168,8 @@ export function AppHeader({
       {/* Mobile drawer */}
       {open && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} aria-hidden="true" />
-          <nav aria-label="Menu principal" className="absolute inset-y-0 left-0 flex w-64 flex-col bg-surface shadow-2xl animate-fade-in">
+          <div className="absolute inset-0 bg-overlay backdrop-blur-[2px]" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div ref={menuRef} role="dialog" aria-modal="true" aria-label="Menu" className="absolute inset-y-0 left-0 flex w-64 flex-col bg-surface shadow-2xl animate-fade-in">
             <div className="flex h-16 items-center justify-between px-5">
               <div className="flex items-center gap-2.5">
                 <Logo size="md" />
@@ -172,7 +183,8 @@ export function AppHeader({
                 <ModuleSwitcher space={space} onNavigate={() => setOpen(false)} clinicHome={clinicHomeFor(crmOnly)} />
               </div>
             )}
-            <ul className="flex-1 space-y-1 overflow-y-auto p-3">
+            <nav aria-label="Menu principal" className="flex-1 overflow-y-auto p-3">
+            <ul className="space-y-1">
               {itens.map((item) => {
                 const active = item.href === ativo;
                 const Icon = item.icon;
@@ -194,8 +206,9 @@ export function AppHeader({
                 );
               })}
             </ul>
+            </nav>
             <div className="border-t border-border px-5 py-3 text-sm text-muted-foreground">{clinicName}</div>
-          </nav>
+          </div>
         </div>
       )}
     </>

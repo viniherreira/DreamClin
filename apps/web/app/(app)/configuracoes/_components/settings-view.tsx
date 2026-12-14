@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useState, useTransition } from 'react';
+import { useActionState, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import {
   updateClinic,
@@ -796,7 +797,7 @@ function ProfessionalRow({
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-sm text-muted-foreground">Excluir?</span>
           <button type="button" onClick={() => setConfirmDelete(false)} className="rounded-md border border-border px-2.5 py-1 text-sm hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Não</button>
-          <button type="button" disabled={isPending} onClick={remove} className="rounded-md bg-destructive px-2.5 py-1 text-sm font-medium text-white hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Sim</button>
+          <button type="button" disabled={isPending} onClick={remove} className="rounded-md bg-destructive px-2.5 py-1 text-sm font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Sim</button>
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-1">

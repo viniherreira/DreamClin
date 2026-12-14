@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState, useEffect, useId, useRef, useState } from 'react';
+import { useActionState, useEffect, useId, useState } from 'react';
 import { createProfessional, updateProfessional, type ProfessionalFormState } from '../actions';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { PROFESSIONAL_PALETTE } from './constants';
 
 export interface ProfessionalModalData {
@@ -24,7 +25,6 @@ interface Props {
 export function ProfessionalModal({ open, onClose, onSuccess, professional, defaultColor }: Props) {
   const isEdit = !!professional;
   const titleId = useId();
-  const firstFieldRef = useRef<HTMLInputElement>(null);
   const [color, setColor] = useState(defaultColor);
 
   const action = isEdit
@@ -39,8 +39,6 @@ export function ProfessionalModal({ open, onClose, onSuccess, professional, defa
   useEffect(() => {
     if (open) {
       setColor(professional?.color ?? defaultColor);
-      const t = setTimeout(() => firstFieldRef.current?.focus(), 50);
-      return () => clearTimeout(t);
     }
   }, [open, professional, defaultColor]);
 
@@ -49,15 +47,7 @@ export function ProfessionalModal({ open, onClose, onSuccess, professional, defa
     if (state?.success) onSuccess();
   }, [state, onSuccess]);
 
-  // Esc to close.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const caixaRef = useModalFocus(open, onClose);
 
   if (!open) return null;
 
@@ -67,11 +57,12 @@ export function ProfessionalModal({ open, onClose, onSuccess, professional, defa
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div
-        className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-overlay backdrop-blur-[2px]"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
+        ref={caixaRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -108,7 +99,7 @@ export function ProfessionalModal({ open, onClose, onSuccess, professional, defa
               Nome <span className="text-destructive">*</span>
             </label>
             <input
-              ref={firstFieldRef}
+              data-autofocus
               id="prof-name"
               name="name"
               type="text"

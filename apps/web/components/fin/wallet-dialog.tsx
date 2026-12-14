@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CheckCircle2, FileDown } from 'lucide-react';
 import { addCreditAction, refundCreditAction } from '@/app/(app)/financeiro/f5-actions';
 import type { FinOptions } from '@/app/(app)/financeiro/contas/_components/types';

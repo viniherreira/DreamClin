@@ -117,7 +117,7 @@ function ApptTable({ rows, quick }: { rows: Appt[]; quick?: boolean }) {
                   </span>
                 </td>
                 <td className="py-2 pr-3">{PAGA[a.type] ?? a.type}</td>
-                <td className="py-2 pr-3 text-muted-foreground">{a.procedures.join(', ') || '—'}</td>
+                <td className="py-2 pr-3 text-muted-foreground">{a.procedures.join(', ') || '-'}</td>
                 {quick && (
                   <td className="py-2">
                     <AppointmentQuick id={a.id} status={a.status} day={a.startTime.toISOString().slice(0, 10)} />
@@ -278,9 +278,9 @@ export async function ProfileFull({
       <aside className="space-y-4">
         <Card title="Dados pessoais" icon={<IdCard />} action={canEdit ? <Link href={`/pacientes/${patient.id}/editar`} className="btn-ghost btn-sm">Editar</Link> : undefined}>
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Nascimento</dt><dd>{patient.birthDate ? `${wallDateBR(patient.birthDate)}${idade !== null ? ` (${idade})` : ''}` : '—'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Celular</dt><dd>{x.whatsappPhone ? formatPhone(x.whatsappPhone) : '—'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">E-mail</dt><dd className="truncate">{patient.email ?? '—'}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Nascimento</dt><dd>{patient.birthDate ? `${wallDateBR(patient.birthDate)}${idade !== null ? ` (${idade})` : ''}` : '-'}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Celular</dt><dd>{x.whatsappPhone ? formatPhone(x.whatsappPhone) : '-'}</dd></div>
+            <div className="flex justify-between gap-2"><dt className="text-muted-foreground">E-mail</dt><dd className="truncate">{patient.email ?? '-'}</dd></div>
             <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Convênio</dt><dd>{x.insurance ? x.insurance.name : 'Particular'}</dd></div>
           </dl>
         </Card>
@@ -290,7 +290,7 @@ export async function ProfileFull({
               {x.customFields.map((d) => (
                 <div key={d.id} className="flex justify-between gap-2">
                   <dt className="text-muted-foreground">{d.label}</dt>
-                  <dd className="text-right">{answerText(d, x.customAnswers[d.id]) || '—'}</dd>
+                  <dd className="text-right">{answerText(d, x.customAnswers[d.id]) || '-'}</dd>
                 </div>
               ))}
             </dl>

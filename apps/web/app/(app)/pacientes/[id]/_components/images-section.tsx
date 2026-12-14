@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, ImagePlus, Lock, Trash2, UploadCloud, X } from 'lucide-react';
@@ -244,7 +245,7 @@ export function ImagesSection({ patientId, files, storageEnabled }: Props) {
                         <button type="button" onClick={() => setConfirmDelete(null)} className="rounded border border-border px-2 py-0.5 hover:bg-surface-alt">
                           Não
                         </button>
-                        <button type="button" disabled={isDeleting} onClick={() => remove(f.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-white hover:bg-destructive/90">
+                        <button type="button" disabled={isDeleting} onClick={() => remove(f.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-destructive-foreground hover:bg-destructive/90">
                           Sim, excluir
                         </button>
                       </span>
@@ -304,7 +305,7 @@ export function ImagesSection({ patientId, files, storageEnabled }: Props) {
                       <button type="button" onClick={() => setConfirmDelete(null)} className="rounded border border-white/30 px-2 py-0.5 hover:bg-white/10">
                         Não
                       </button>
-                      <button type="button" disabled={isDeleting} onClick={() => remove(atual.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-white">
+                      <button type="button" disabled={isDeleting} onClick={() => remove(atual.id)} className="rounded bg-destructive px-2 py-0.5 font-medium text-destructive-foreground">
                         Sim
                       </button>
                     </span>

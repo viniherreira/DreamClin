@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useId, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { createBlockedSlot, type BlockFormState, type BlockedSlotDTO } from '../actions';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
 import { DateField } from '@/components/ui/date-field';
@@ -56,21 +57,15 @@ export function BlockSlotModal({
     if (state?.success) onSuccess(state.slot);
   }, [state, onSuccess]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const caixaRef = useModalFocus(open, onClose);
 
   if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
       <div
+        ref={caixaRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

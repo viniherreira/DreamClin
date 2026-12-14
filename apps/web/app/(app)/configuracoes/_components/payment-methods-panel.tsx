@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
+import { useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { DEFAULT_RECEIPT_METHODS, MAX_RECEIPT_METHODS } from '@/lib/payment-methods';

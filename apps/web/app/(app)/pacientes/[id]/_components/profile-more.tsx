@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, CreditCard, FileDown, FileText } from 'lucide-react';
+import { useModalFocus } from '@/components/use-modal-focus';
 
 /**
  * O "Mais" do cabeçalho: ficha do paciente (com as opções de impressão),
@@ -23,6 +24,7 @@ export function ProfileMore({
   const [aberto, setAberto] = useState(false);
   const [ficha, setFicha] = useState(false);
   const [op, setOp] = useState({ formato: 'pdf', cabecalho: true, rodape: true, linhas: 0, titulo: 'Ficha do paciente' });
+  const fichaRef = useModalFocus(ficha, () => setFicha(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!aberto) return;
@@ -77,8 +79,8 @@ export function ProfileMore({
       )}
       {ficha && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-foreground/40" onClick={() => setFicha(false)} aria-hidden="true" />
-          <div role="dialog" aria-modal="true" aria-labelledby="ficha-titulo" className="relative w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl">
+          <div className="absolute inset-0 bg-overlay" onClick={() => setFicha(false)} aria-hidden="true" />
+          <div ref={fichaRef} role="dialog" aria-modal="true" aria-labelledby="ficha-titulo" className="relative w-full max-w-md rounded-2xl border border-border bg-surface p-5 shadow-2xl">
             <h2 id="ficha-titulo" className="text-base font-semibold">
               Ficha do paciente
             </h2>

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Send } from 'lucide-react';
 import { Badge, ErrorText, Field, inputBaseCls, inputCls, Panel, Toggle } from '@/components/fin/ui';
 import { COLLECTION_LABEL, toCollectionTemplate, type CollectionPurpose } from '@/lib/financeiro/collection';

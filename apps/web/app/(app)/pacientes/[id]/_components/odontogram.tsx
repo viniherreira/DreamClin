@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, ClipboardList, FileText, History, MousePointerClick, RotateCcw, Trash2, X } from 'lucide-react';
@@ -636,8 +637,8 @@ export function Odontogram({ patientId, findings, procedures, professionals, can
                         </select>
                       )}
                     </td>
-                    <td className="px-3 py-2 font-mono text-xs">{facesText(f.surfaces, f.toothNumber) || '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{f.procedure ? brl(f.procedure.price) : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{facesText(f.surfaces, f.toothNumber) || '-'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{f.procedure ? brl(f.procedure.price) : <span className="text-muted-foreground">-</span>}</td>
                     {canEdit && (
                       <td className="px-3 py-2">
                         <div className="flex justify-end gap-1">
@@ -763,7 +764,7 @@ function FindingActions({
           <button type="button" onClick={() => onConfirm(false)} className="rounded border border-border px-1.5 py-0.5 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-ring">
             Não
           </button>
-          <button type="button" disabled={pending} onClick={onDelete} className="rounded bg-destructive px-1.5 py-0.5 font-medium text-white hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
+          <button type="button" disabled={pending} onClick={onDelete} className="rounded bg-destructive px-1.5 py-0.5 font-medium text-destructive-foreground hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
             Sim
           </button>
         </span>

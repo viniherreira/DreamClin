@@ -1,6 +1,8 @@
 -- Revisão de dados: índices por paciente em agendamentos, conversas e orçamentos.
 -- Banco de produção (Supabase). Só acrescenta índices; nenhum dado muda.
 --
+-- Rodado na produção em 14/12/2026: os 3 criados e válidos.
+--
 -- IMPORTANTE: CREATE INDEX CONCURRENTLY não roda dentro de transação.
 -- Rode CADA comando abaixo SEPARADO (um por vez), sem BEGIN/COMMIT em volta.
 -- Os nomes seguem o padrão do Prisma, para o schema.prisma bater com o banco.
@@ -15,7 +17,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "conversations_tenantId_patientId_idx" O
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "quotes_tenantId_patientId_idx" ON "quotes"("tenantId", "patientId");
 
 -- Conferência: devem aparecer as 3 linhas. Se um índice ficou inválido
--- (CONCURRENTLY interrompido), indisvalid aparece true: apague só ele e rode de novo.
+-- (CONCURRENTLY interrompido), indisvalid aparece false: apague só ele e rode de novo.
 SELECT i.indexname, i.tablename, x.indisvalid
 FROM pg_indexes i
 JOIN pg_class c ON c.relname = i.indexname

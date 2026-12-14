@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Eye, EyeOff, FileDown, Lock } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal, MoneyInput } from '@/components/fin/ui';
 import type { CashAlerts, CashListRow, CashView } from '@/fin/cash-read';

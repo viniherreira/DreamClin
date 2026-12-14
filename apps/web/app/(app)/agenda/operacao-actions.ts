@@ -147,7 +147,7 @@ export async function listWaitlist(opts: { history?: boolean } = {}) {
         createdAt: r.createdAt.toISOString(),
         fromDate: r.fromDate?.toISOString() ?? null,
         updatedAt: r.updatedAt.toISOString(),
-        patientName: p ? displayName(p) : '—',
+        patientName: p ? displayName(p) : '-',
         birthDate: p?.birthDate?.toISOString() ?? null,
         phone: abrir(p?.phoneEncrypted, c.tenantId),
         professionalName: profs.find((x) => x.id === r.professionalId)?.name ?? null,

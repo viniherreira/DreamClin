@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useRef, useState, useTransition } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Camera, FilePlus2, Folder, FolderPlus, Printer, Smartphone, Trash2, Upload } from 'lucide-react';
 import { DOC_KINDS, docKindLabel, isClinicalKind } from '@/lib/doc-template';
@@ -516,8 +517,8 @@ export function QuestionnairesTab({ patientId, data, phone }: { patientId: strin
                 <tr key={q.id} className="align-top">
                   <td className="py-2 pr-3">{q.name}</td>
                   <td className="py-2 pr-3 tabular-nums">{instantDateTimeBR(q.createdAt)}</td>
-                  <td className="py-2 pr-3 tabular-nums">{q.openedAt ? instantDateTimeBR(q.openedAt) : '—'}</td>
-                  <td className="py-2 pr-3 tabular-nums">{q.answeredAt ? instantDateTimeBR(q.answeredAt) : q.expired ? 'Expirou' : '—'}</td>
+                  <td className="py-2 pr-3 tabular-nums">{q.openedAt ? instantDateTimeBR(q.openedAt) : '-'}</td>
+                  <td className="py-2 pr-3 tabular-nums">{q.answeredAt ? instantDateTimeBR(q.answeredAt) : q.expired ? 'Expirou' : '-'}</td>
                   <td className="py-2">
                     {q.answers ? (
                       <button type="button" onClick={() => setVer(ver === q.id ? null : q.id)} className="btn-ghost btn-sm">
@@ -534,7 +535,7 @@ export function QuestionnairesTab({ patientId, data, phone }: { patientId: strin
                             <div key={p.id}>
                               <dt className="text-muted-foreground">{p.label}</dt>
                               <dd className="font-medium">
-                                {a ? (Array.isArray(a.v) ? a.v.join(', ') : a.v) : '—'}
+                                {a ? (Array.isArray(a.v) ? a.v.join(', ') : a.v) : '-'}
                                 {a?.obs && ` (${a.obs})`}
                               </dd>
                             </div>

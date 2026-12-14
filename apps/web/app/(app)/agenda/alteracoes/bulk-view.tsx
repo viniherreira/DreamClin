@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { clinicToday, wallClockTime, wallDateBR } from '@/lib/tz';
 import type { BulkChange } from '@/lib/bulk-change';
 import { STATUS_LABEL } from '@/lib/appointment-audit';

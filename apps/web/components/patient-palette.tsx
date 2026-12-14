@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Clock, Search, UserRound, X } from 'lucide-react';
+import { useModalFocus } from './use-modal-focus';
 import { quickSearchPatientsAction } from '@/app/(app)/pacientes/actions';
 
 /**
@@ -46,7 +48,7 @@ export function PatientPalette() {
   const [sel, setSel] = useState(0);
   const [pending, start] = useTransition();
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const caixaRef = useModalFocus(open, () => setOpen(false));
   const listId = useId();
   const pedido = useRef(0);
 
@@ -68,10 +70,6 @@ export function PatientPalette() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [abrir]);
-
-  useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
 
   useEffect(() => {
     const termo = q.trim();
@@ -110,11 +108,21 @@ export function PatientPalette() {
         <span className="flex-1 text-left">Buscar paciente…</span>
         <kbd className="rounded border border-border bg-surface px-1.5 text-[11px] font-medium">Ctrl K</kbd>
       </button>
+      {/* No celular e no tablet não há Ctrl+K nem espaço para o campo: só a lupa. */}
+      <button
+        type="button"
+        onClick={abrir}
+        aria-label="Buscar paciente"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+      >
+        <Search className="h-5 w-5" aria-hidden="true" />
+      </button>
 
       {open && (
         <div className="fixed inset-0 z-[60] flex items-start justify-center p-4 pt-[12vh]">
-          <div className="absolute inset-0 bg-foreground/40" onMouseDown={() => setOpen(false)} aria-hidden="true" />
+          <div className="absolute inset-0 bg-overlay" onMouseDown={() => setOpen(false)} aria-hidden="true" />
           <div
+            ref={caixaRef}
             role="dialog"
             aria-modal="true"
             aria-label="Buscar paciente"
@@ -123,12 +131,11 @@ export function PatientPalette() {
             <div className="flex items-center gap-2 border-b border-border px-3">
               <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <input
-                ref={inputRef}
+                data-autofocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') setOpen(false);
-                  else if (e.key === 'ArrowDown') {
+                  if (e.key === 'ArrowDown') {
                     e.preventDefault();
                     setSel((s) => Math.min(s + 1, Math.max(lista.length - 1, 0)));
                   } else if (e.key === 'ArrowUp') {

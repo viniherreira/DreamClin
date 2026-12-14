@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { CheckCircle2, FileDown, MessageCircle, Plus, Printer, ShieldQuestion, Trash2 } from 'lucide-react';
 import { receiptShare } from '@/app/(app)/financeiro/fin-extra-actions';
 import { requestRelease, releaseStatus, settleAction, settleContext, type SettleContext } from '@/app/(app)/financeiro/fin-actions';

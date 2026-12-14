@@ -119,6 +119,8 @@ export async function AppShell({
       ? { current: unidades.current.id, options: unidades.allowed.map((u) => ({ id: u.id, name: u.name, address: u.address })) }
       : null;
 
+  const menuRecolhido = (await cookies()).get('menu-recolhido')?.value;
+
   // `relative` + `overflow-clip`: os textos só para leitor de tela (sr-only, absolutos)
   // dentro das listas longas não podem esticar a página — a tela de Conversas
   // ficava com uma rolagem enorme e vazia embaixo.
@@ -135,6 +137,7 @@ export async function AppShell({
         finance={finance}
         patientAgenda={patientAgenda}
         standing={standingLabel(access)}
+        collapsed={menuRecolhido === undefined ? undefined : menuRecolhido === '1'}
       />
       <div className="flex min-w-0 flex-1 flex-col print:block">
         <AppHeader

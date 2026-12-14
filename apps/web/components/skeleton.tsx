@@ -5,9 +5,19 @@ export function Skeleton({ className = '' }: { className?: string }) {
   return <div aria-hidden="true" className={`animate-pulse rounded-md bg-surface-alt ${className}`} />;
 }
 
+/** O aviso para leitor de tela: rótulo em div comum não é lido. */
+export function LoadingLabel({ text = 'Carregando…' }: { text?: string }) {
+  return (
+    <span role="status" className="sr-only">
+      {text}
+    </span>
+  );
+}
+
 export function PageSkeleton({ cards = 4, rows = 6 }: { cards?: number; rows?: number }) {
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8" aria-busy="true" aria-label="Carregando">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <LoadingLabel />
       <div className="space-y-2">
         <Skeleton className="h-7 w-48" />
         <Skeleton className="h-4 w-72" />
@@ -37,7 +47,8 @@ export function PageSkeleton({ cards = 4, rows = 6 }: { cards?: number; rows?: n
 
 export function AgendaSkeleton() {
   return (
-    <div className="flex h-full" aria-busy="true" aria-label="Carregando agenda">
+    <div className="flex h-full">
+      <LoadingLabel text="Carregando a agenda…" />
       <div className="hidden w-60 shrink-0 space-y-4 border-r border-border bg-surface p-4 lg:block">
         <Skeleton className="h-52 rounded-xl" />
         <Skeleton className="h-40 rounded-xl" />

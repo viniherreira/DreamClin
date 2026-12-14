@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState, useTransition } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { DOC_KINDS, docKindLabel } from '@/lib/doc-template';
 import { QUESTION_TYPES, type Question } from '@/lib/questionnaire';

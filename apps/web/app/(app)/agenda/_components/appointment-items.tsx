@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { FileText, Plus, Trash2 } from 'lucide-react';
 import { MoneyInput } from '@/components/fin/ui';
 import { itemTotal } from '@/lib/financeiro/billing';

@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { Ban, Check, FileDown, Receipt, RotateCcw, Undo2, Wallet } from 'lucide-react';
 import { Badge, ErrorText, Field, inputCls, Modal } from '@/components/fin/ui';
 import { ReverseDialog } from '@/components/fin/reverse-dialog';
@@ -119,7 +120,7 @@ export function AppointmentFinanceTab({ appointmentId, today, suggestReceive, on
                     {i.quoteItemId && <span className="ml-2 text-xs text-blue-700 dark:text-blue-300">Coberto pelo orçamento{i.quoteNumber ? ` ORC-${String(i.quoteNumber).padStart(4, '0')}` : ''}</span>}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{i.quantity}</td>
-                  {d.showPrices && <td className="px-3 py-2 text-right tabular-nums">{i.quoteItemId ? '—' : formatCents(i.totalCents)}</td>}
+                  {d.showPrices && <td className="px-3 py-2 text-right tabular-nums">{i.quoteItemId ? '-' : formatCents(i.totalCents)}</td>}
                 </tr>
               ))}
             </tbody>

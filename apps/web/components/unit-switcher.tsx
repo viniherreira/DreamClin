@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Building2, Check, ChevronDown, MapPin } from 'lucide-react';
 import { chooseUnitAction } from '@/lib/unit-actions';
@@ -14,6 +15,7 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
   const router = useRouter();
   const [aberto, setAberto] = useState(false);
   const [pending, start] = useTransition();
+  const [erro, setErro] = useState('');
   const caixa = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
   const itens = useRef<(HTMLButtonElement | null)[]>([]);
@@ -35,9 +37,11 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
     setAberto(false);
     botao.current?.focus();
     if (unitId === units.current) return;
+    setErro('');
     start(async () => {
-      const r = await chooseUnitAction(unitId);
+      const r = await chooseUnitAction(unitId).catch(() => ({ ok: false }));
       if (r.ok) router.refresh();
+      else setErro('Não deu para trocar de unidade. Confira a internet e tente de novo.');
     });
   };
 
@@ -52,14 +56,17 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
   };
 
   return (
-    <div ref={caixa} className="relative">
+    <div ref={caixa} className="relative min-w-0">
       <button
         ref={botao}
         type="button"
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={`${id}-menu`}
-        onClick={() => setAberto((v) => !v)}
+        onClick={() => {
+          setErro('');
+          setAberto((v) => !v);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
@@ -67,10 +74,10 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
           }
         }}
         title={atual?.name}
-        className="flex h-10 max-w-[13rem] items-center gap-2 rounded-lg border border-border bg-surface pl-2 pr-2.5 text-left transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
+        className="flex h-10 w-full max-w-[13rem] items-center gap-2 rounded-lg border border-border bg-surface pl-2 pr-2.5 text-left transition-colors hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-60"
         disabled={pending}
       >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden="true">
+        <span className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex" aria-hidden="true">
           <Building2 className="h-4 w-4" />
         </span>
         <span className="min-w-0 leading-tight">
@@ -80,6 +87,11 @@ export function UnitSwitcher({ units }: { units: UnitChoice }) {
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${aberto ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
 
+      {erro && !aberto && (
+        <p role="alert" className="absolute right-0 top-full z-50 mt-1.5 w-64 rounded-lg border border-destructive/40 bg-surface px-3 py-2 text-xs text-destructive shadow-lg">
+          {erro}
+        </p>
+      )}
       {aberto && (
         <div
           id={`${id}-menu`}

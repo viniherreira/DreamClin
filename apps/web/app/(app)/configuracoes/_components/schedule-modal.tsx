@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useId, useState, useTransition } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useTransition } from '@/components/use-transition';
+import { useModalFocus } from '@/components/use-modal-focus';
 import { getProfessionalSchedule, updateProfessionalSchedule, type ProfessionalDay } from '../actions';
 
 interface Props {
@@ -55,14 +57,7 @@ export function ScheduleModal({ open, professionalId, professionalName, onClose,
     };
   }, [open, professionalId]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const caixaRef = useModalFocus(open, onClose);
 
   if (!open) return null;
 
@@ -84,8 +79,9 @@ export function ScheduleModal({ open, professionalId, professionalName, onClose,
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
       <div
+        ref={caixaRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
