@@ -18,6 +18,8 @@ const eslintConfig = [
     },
     rules: {
       ...jsxA11y.configs.recommended.rules,
+      // `_nome` = de propósito sem uso (ex.: tirar um campo do objeto).
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none' }],
       'jsx-a11y/anchor-is-valid': 'error',
       'jsx-a11y/no-autofocus': 'warn',
       'jsx-a11y/label-has-associated-control': [
@@ -36,6 +38,14 @@ const eslintConfig = [
           message: 'Escreva o efeito com corpo { }: o que ele devolve vira a limpeza que o React chama.',
         },
       ],
+    },
+  },
+  {
+    // O zod do app vem de lib/zod.ts, que põe as mensagens padrão em português.
+    files: ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'crm/**/*.ts', 'fin/**/*.ts', 'lib/**/*.ts'],
+    ignores: ['lib/zod.ts'],
+    rules: {
+      'no-restricted-imports': ['error', { paths: [{ name: 'zod', message: "Importe de '@/lib/zod': as mensagens padrão saem em português." }] }],
     },
   },
 ];

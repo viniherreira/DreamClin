@@ -44,7 +44,7 @@ export function CommissionsView({ today, professionals, methods, manage }: { tod
     carregar();
   }, [carregar]);
 
-  const rows = data?.rows ?? [];
+  const rows = useMemo(() => data?.rows ?? [], [data]);
   const selecionadas = rows.filter((r) => marcados.has(r.id));
   const porPessoa = useMemo(() => {
     const m = new Map<string, { nome: string; total: number; pendente: number }>();

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { prisma, Prisma } from '@clinicaiq/db';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { composeAddress } from '@/lib/address';
 import { currentAccess } from '@/lib/guard';

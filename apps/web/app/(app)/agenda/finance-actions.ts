@@ -2,7 +2,7 @@
 
 import { prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { billAppointmentTx, discardUnpaidTitleTx, noChargeTx, openTitleOf, quoteItemsFor, undoNoChargeTx, type ApptEnv } from '@/fin/appointments';
 import { appointmentBillingDetail, type AppointmentBillingDetail } from '@/fin/agenda-bridge';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';

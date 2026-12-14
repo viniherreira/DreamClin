@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
  * executar código pelo otimizador de imagem (SVG/AVIF). Todas corrigidas até
  * a 15.5.28. O `^15` do package.json aceita a versão boa, mas não a exige: o
  * lockfile segurava a antiga. Este teste é a trava.
+ *
+ * O zod antes da 4.6.6 podia esgotar a memória ao validar uma lista gigante, e
+ * ele valida formulário público (agendamento online).
  */
 
 const require = createRequire(import.meta.url);
@@ -29,5 +32,9 @@ function peloMenos(atual: [number, number, number], minimo: [number, number, num
 describe('dependências com falhas conhecidas', () => {
   it('next está na 15.5.28 ou acima', () => {
     expect(peloMenos(versao('next'), [15, 5, 28])).toBe(true);
+  });
+
+  it('zod está na 4.6.6 ou acima', () => {
+    expect(peloMenos(versao('zod'), [4, 6, 6])).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { graphVersion, metaSignupConfigured } from '@/lib/cloud-account';
 import * as oficial from '@/lib/cloud-account-admin';

@@ -225,7 +225,6 @@ export async function turnOnCrm(
   if (!sub) return { ok: false, message: 'A clínica ainda não tem um plano. Escolha um plano primeiro.' };
 
   const modo = turnOnMode(sub, now);
-  const noTesteDaClinica = modo === 'in-trial';
   const comTeste = modo === 'trial';
   const quem = await prisma.user.findFirst({ where: { id: userId, tenantId, active: true }, select: { role: true } });
 

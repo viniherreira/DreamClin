@@ -3,7 +3,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient, decrypt } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { clinicToday } from '@/lib/tz';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 

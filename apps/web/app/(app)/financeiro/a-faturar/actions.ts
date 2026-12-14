@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { billAppointmentTx, type ApptEnv } from '@/fin/appointments';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';
 import { ensureLegacyMigrated } from '@/fin/quotes';

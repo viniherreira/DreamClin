@@ -55,6 +55,8 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // Sem esta lista, o `next lint` só olha app, components e lib: crm e fin passavam sem conferência.
+  eslint: { dirs: ['app', 'components', 'crm', 'fin', 'lib'] },
   transpilePackages: ['@clinicaiq/db', '@clinicaiq/whatsapp', '@clinicaiq/pdf', '@clinicaiq/ui'],
   outputFileTracingRoot: path.join(__dirname, '../../'),
   serverExternalPackages: ['@react-pdf/renderer'],
