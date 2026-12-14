@@ -308,7 +308,7 @@ export function Inbox({
       {/* Tela pequena: o mesmo painel, por cima, pelo botão do cabeçalho da conversa. */}
       <Dialog.Root open={gaveta && Boolean(thread)} onOpenChange={setGaveta}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-sm xl:hidden" />
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm xl:hidden" />
           <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(380px,100vw)] flex-col border-l border-border bg-surface shadow-2xl focus:outline-none xl:hidden">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <Dialog.Title className="text-sm font-semibold">{thread?.conversation.lead ? 'Lead da conversa' : 'Contato da conversa'}</Dialog.Title>

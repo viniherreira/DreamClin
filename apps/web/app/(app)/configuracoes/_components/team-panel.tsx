@@ -583,7 +583,7 @@ function DialogoRemocao({
       {/* Só escurece o fundo. O clique fora é ouvido no documento, como no
           SelectField e no menu de usuário — pendurar onClick num div não
           interativo é o que a regra de acessibilidade reclama, com razão. */}
-      <div className="absolute inset-0 bg-foreground/40 backdrop-blur-[2px]" aria-hidden="true" />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-[2px]" aria-hidden="true" />
       <div
         ref={caixaRef}
         role="alertdialog"
@@ -630,7 +630,7 @@ function DialogoRemocao({
             type="button"
             disabled={pendente}
             onClick={() => onConfirmar(motivo)}
-            className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {pendente ? 'Removendo…' : 'Remover acesso'}
           </button>

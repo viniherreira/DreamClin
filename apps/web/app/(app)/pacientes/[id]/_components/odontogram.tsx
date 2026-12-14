@@ -763,7 +763,7 @@ function FindingActions({
           <button type="button" onClick={() => onConfirm(false)} className="rounded border border-border px-1.5 py-0.5 hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-ring">
             Não
           </button>
-          <button type="button" disabled={pending} onClick={onDelete} className="rounded bg-destructive px-1.5 py-0.5 font-medium text-white hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
+          <button type="button" disabled={pending} onClick={onDelete} className="rounded bg-destructive px-1.5 py-0.5 font-medium text-destructive-foreground hover:bg-destructive/90 focus-visible:outline-2 focus-visible:outline-ring">
             Sim
           </button>
         </span>

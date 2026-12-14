@@ -72,6 +72,7 @@ const TEXT_PAIRS: [string, string][] = [
   ['link', 'card'],
   ['link', 'background'],
   ['rail-foreground', 'rail'],
+  ['destructive-foreground', 'destructive'],
 ];
 
 /** `text-primary` como texto. No CRM ele vira `--link` (globals.css). */

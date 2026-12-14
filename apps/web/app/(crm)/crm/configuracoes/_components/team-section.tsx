@@ -141,7 +141,7 @@ export function TeamSection({
 
       <Dialog.Root open={Boolean(pessoa)} onOpenChange={(o) => !o && setAberto(null)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-sm" />
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-sm" />
           <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-[min(720px,100vw)] flex-col border-l border-border bg-surface shadow-2xl focus:outline-none">
             {pessoa && (
               <MemberPanel

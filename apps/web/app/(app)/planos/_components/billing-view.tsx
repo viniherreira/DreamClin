@@ -1148,7 +1148,7 @@ function CancelarAssinatura({ data }: { data: BillingData }) {
               type="button"
               disabled={pendente}
               onClick={cancelar}
-              className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="rounded-md bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               {pendente ? 'Cancelando…' : 'Sim, cancelar'}
             </button>

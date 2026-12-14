@@ -51,6 +51,10 @@
     --destructive: 0 72% 44%;
     --destructive-foreground: 0 0% 100%;
 
+    /* O escurecido atrás das janelas. Escuro em todo tema: com o --foreground,
+       que é claro no escuro, a tela clareava em vez de apagar. */
+    --overlay: 217 55% 13% / 0.45;
+
     --success: 142 71% 35%;
     --success-foreground: 0 0% 100%;
 
@@ -104,8 +108,11 @@
     --muted: 220 32% 14%;
     --muted-foreground: 215 15% 66%;
 
-    --destructive: 0 72% 57%;
-    --destructive-foreground: 0 0% 100%;
+    /* Como o teal: no escuro o vermelho clareia e o texto do botão fica escuro. */
+    --destructive: 0 74% 62%;
+    --destructive-foreground: 0 60% 8%;
+
+    --overlay: 220 60% 3% / 0.65;
 
     --success: 142 65% 42%;
     --success-foreground: 0 0% 100%;
@@ -512,7 +519,7 @@
     @apply btn text-muted-foreground hover:bg-surface-alt hover:text-foreground;
   }
   .btn-danger {
-    @apply btn bg-destructive text-white shadow-sm hover:bg-destructive/90 active:scale-[0.98];
+    @apply btn bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 active:scale-[0.98];
   }
   .btn-sm { @apply h-8 px-3 text-xs; }
   .btn-md { @apply h-10 px-4; }
