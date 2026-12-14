@@ -1,0 +1,91 @@
+# Cópia de segurança do banco, todo dia às 3h17 (Brasília).
+#
+# Fica parada até os segredos existirem (passo a passo em
+# docs/COPIA-DE-SEGURANCA.md). A cópia sai daqui trancada com senha e vai para
+# um depósito particular. Nunca use "artifacts" do GitHub para isso: em
+# repositório público qualquer pessoa baixa.
+name: Cópia de segurança
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copia-de-seguranca
+
+jobs:
+  copia:
+    name: Copiar, conferir e guardar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LIGADO: ${{ secrets.BACKUP_DATABASE_URL != '' && secrets.BACKUP_SENHA != '' && secrets.BACKUP_S3_ENDPOINT != '' && secrets.BACKUP_S3_BUCKET != '' && secrets.BACKUP_S3_KEY_ID != '' && secrets.BACKUP_S3_KEY != '' }}
+
+    # Onde a cópia é restaurada para conferir; some com a máquina no fim.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Está ligada?
+        if: env.LIGADO != 'true'
+        run: echo "::notice::Cópia de segurança desligada. Faltam segredos, veja docs/COPIA-DE-SEGURANCA.md."
+
+      - if: env.LIGADO == 'true'
+        uses: actions/checkout@v4
+
+      # A mesma versão do banco de produção (17).
+      - name: Ferramentas do Postgres 17
+        if: env.LIGADO == 'true'
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Copiar, conferir e trancar
+        if: env.LIGADO == 'true'
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_SENHA: ${{ secrets.BACKUP_SENHA }}
+          CONFERIR_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: bash scripts/copia-de-seguranca.sh fazer "$RUNNER_TEMP/copia.gpg"
+
+      - name: Guardar no depósito
+        if: env.LIGADO == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_KEY }}
+          ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          # Depósitos que não são da Amazon não aceitam a conferência nova da ferramenta.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          host="${ENDPOINT#https://}"; host="${host%/}"
+          # s3.us-east-005.backblazeb2.com vira us-east-005
+          regiao="$(echo "$host" | sed -nE 's/^s3\.([a-z0-9-]+)\..*/\1/p')"
+          export AWS_DEFAULT_REGION="${regiao:-auto}"
+          hoje="$(TZ=America/Sao_Paulo date +%F)"
+          guarda() {
+            aws s3api put-object --endpoint-url "https://$host" --bucket "$BUCKET" \
+              --key "$1" --body "$RUNNER_TEMP/copia.gpg" >/dev/null 2>&1 \
+              || { echo "::error::Não consegui guardar a cópia no depósito. Confira os segredos BACKUP_S3_*."; exit 1; }
+          }
+          guarda "diaria/dreamclin-$hoje.gpg"
+          # A do dia 1 fica guardada por mais tempo.
+          if [ "${hoje##*-}" = "01" ]; then guarda "mensal/dreamclin-$hoje.gpg"; fi
+          echo "Cópia de $hoje guardada."
