@@ -15,6 +15,19 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
   const quote = await getPublicQuote(token);
   if (!quote) notFound();
 
+  // Rascunho: a clínica está montando ou ajustando, então itens e valores não aparecem.
+  if (quote.status === 'DRAFT') {
+    return (
+      <main className="flex min-h-[100dvh] items-center justify-center bg-background px-4 py-8">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-center shadow-sm">
+          <h1 className="text-lg font-semibold">{quote.clinicName}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">A clínica está ajustando este orçamento. Assim que ficar pronto, ele aparece neste mesmo link.</p>
+          {quote.clinicPhone && <p className="mt-4 text-xs text-muted-foreground">{quote.clinicPhone}</p>}
+        </div>
+      </main>
+    );
+  }
+
   // Data de parede: no fuso do navegador do paciente ela voltaria um dia.
   const validUntil = wallDateBR(quote.validUntil);
   const discountAmount = quote.subtotal - quote.total;
@@ -98,7 +111,7 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
 
         {/* Action / status */}
         {actionable ? (
-          <PublicQuoteActions token={token} />
+          <PublicQuoteActions token={token} sentAt={quote.sentAt} />
         ) : quote.status === 'ACCEPTED' ? (
           <div className="rounded-xl border border-success/30 bg-success/10 p-5 text-center">
             <p className="font-semibold text-success">✓ Você aceitou este orçamento</p>

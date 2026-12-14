@@ -1,12 +1,16 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
-import { prisma, getTenantClient, Prisma } from '@clinicaiq/db';
+import { decrypt, prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import type { ContractDocumentProps, QuoteDocumentProps } from '@clinicaiq/pdf';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { timelineQuote } from '@/lib/timeline-hooks';
+import { quoteLinkEnabled } from '@/lib/feature-flags';
+import { quoteStillValid } from '@/lib/quote-validity';
+import { siteUrl } from '@/lib/company';
+import { nationalPhone } from '@/lib/phone';
 import { z } from 'zod';
 import { addDays } from 'date-fns';
 import { capabilityToken } from '@/lib/tokens';
@@ -556,31 +560,65 @@ export async function sendQuote(id: string): Promise<{ ok: boolean; message?: st
   return { ok: true };
 }
 
-/** Transitions a DRAFT quote to SENT (no message dispatch) — used when the
- *  clinic shares the public link/PDF manually instead of sending via WhatsApp. */
-export async function markQuoteSent(id: string): Promise<{ ok: boolean }> {
+/**
+ * O orçamento vai para o paciente pelo link: o rascunho vira "Enviado" e a
+ * página pública passa a aceitar resposta. Não manda mensagem: a clínica copia o
+ * link ou abre o WhatsApp dela com o texto pronto.
+ */
+export async function markQuoteSent(id: string): Promise<{ ok: boolean; message?: string }> {
   const { tenantId, userId } = await requireTenant();
 
   const bloqueio = await writeBlocked(tenantId);
-  if (bloqueio) return { ok: false };
+  if (bloqueio) return { ok: false, message: bloqueio };
 
   const semAcesso = await capabilityBlocked(tenantId, 'financeiro');
-  if (semAcesso) return { ok: false };
-  const quote = await prisma.quote.findFirst({ where: { id, tenantId }, select: { status: true } });
-  if (!quote) return { ok: false };
+  if (semAcesso) return { ok: false, message: semAcesso };
+  if (!(await quoteLinkEnabled(tenantId))) return { ok: false, message: 'O envio por link ainda não está liberado para esta clínica.' };
+  const quote = await prisma.quote.findFirst({ where: { id, tenantId }, select: { status: true, validUntil: true } });
+  if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
+  if (quote.status === 'ACCEPTED' || quote.status === 'REJECTED') return { ok: false, message: 'Este orçamento já foi respondido. Atualize a página.' };
+  // Vencido, o paciente abriria o link e só leria que expirou.
+  if (quote.status === 'EXPIRED' || !quoteStillValid(quote.validUntil, clinicToday())) {
+    return { ok: false, message: 'A validade deste orçamento já passou. Edite a data antes de enviar.' };
+  }
   if (quote.status !== 'DRAFT') return { ok: true };
 
   const mudou = await prisma.quote.updateMany({
     where: { id, tenantId, status: 'DRAFT' },
     data: { status: 'SENT', sentAt: new Date(), updatedById: userId },
   });
-  if (mudou.count === 0) return { ok: true };
+  if (mudou.count === 0) return { ok: false, message: 'Este orçamento acabou de mudar. Atualize a página.' };
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'MARK_SENT', entity: 'Quote', entityId: id },
   });
+  after(() => timelineQuote(tenantId, id, 'quote.sent', userId));
   revalidatePath('/orcamentos');
   revalidatePath(`/orcamentos/${id}`);
   return { ok: true };
+}
+
+/** O link público e o telefone do paciente, para o bloco de enviar. Nulo com a bandeira desligada. */
+export async function getQuoteShare(id: string): Promise<{ url: string; phone: string; text: string } | null> {
+  await requireCapability('financeiro');
+  const { tenantId } = await requireTenant();
+  if (!(await quoteLinkEnabled(tenantId))) return null;
+  const q = await prisma.quote.findFirst({
+    where: { id, tenantId },
+    select: { publicToken: true, patient: { select: { name: true, phoneEncrypted: true } }, tenant: { select: { name: true } } },
+  });
+  if (!q) return null;
+  let phone = '';
+  try {
+    phone = nationalPhone(decrypt(q.patient.phoneEncrypted, process.env.ENCRYPTION_MASTER_KEY ?? '', tenantId));
+  } catch {
+    // Sem telefone legível, fica o link para copiar e o QR code.
+  }
+  const primeiroNome = q.patient.name.trim().split(/\s+/)[0] ?? '';
+  return {
+    url: `${siteUrl()}/orcamento/${q.publicToken}`,
+    phone,
+    text: `Olá, ${primeiroNome}! Aqui é da ${q.tenant.name}. Segue o seu orçamento para você ver e responder:`,
+  };
 }
 
 // ─── Pagamentos do orçamento ───────────────────────────────────────────────────
@@ -768,8 +806,11 @@ export async function acceptQuote(id: string): Promise<{ ok: boolean; message?: 
   return { ok: true };
 }
 
-/** Undo an approval — sends the quote back to DRAFT so it drops out of the
- *  financial totals and can be edited again. */
+/**
+ * Volta o orçamento para rascunho, para editar e enviar de novo. Aprovado: sai
+ * dos totais do financeiro. Enviado, visto, vencido ou recusado: o link deixa de
+ * aceitar resposta até a clínica enviar outra vez.
+ */
 export async function reopenQuote(id: string): Promise<{ ok: boolean; message?: string }> {
   const { tenantId, userId } = await requireTenant();
 
@@ -780,23 +821,27 @@ export async function reopenQuote(id: string): Promise<{ ok: boolean; message?: 
   if (semAcesso) return { ok: false, message: semAcesso };
   const quote = await prisma.quote.findFirst({
     where: { id, tenantId },
-    select: { patientId: true },
+    select: { patientId: true, status: true },
   });
   if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
 
-  // Só reabre o que está aprovado.
+  if (quote.status === 'DRAFT') return { ok: false, message: 'Este orçamento já está em rascunho.' };
+
+  // Só se a situação ainda é a que a gente leu: o paciente pode responder pelo link no meio tempo.
   const mudou = await prisma.quote.updateMany({
-    where: { id, tenantId, status: 'ACCEPTED' },
-    data: { status: 'DRAFT', acceptedAt: null, updatedById: userId },
+    where: { id, tenantId, status: quote.status },
+    data: { status: 'DRAFT', sentAt: null, viewedAt: null, acceptedAt: null, rejectedAt: null, rejectReason: null, updatedById: userId },
   });
-  if (mudou.count === 0) return { ok: false, message: 'Só um orçamento aprovado pode ser reaberto.' };
+  if (mudou.count === 0) return { ok: false, message: 'Este orçamento acabou de mudar. Atualize a página.' };
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'REOPEN', entity: 'Quote', entityId: id },
   });
-  // Financeiro completo: as parcelas que ainda não receberam nada são canceladas.
-  const fin = await bridge(tenantId);
-  if (fin) await bridgeQuoteReopened(fin, id);
-  after(() => notifyCrm(tenantId, { type: 'quote.reopened', patientId: quote.patientId, quoteId: id }));
+  if (quote.status === 'ACCEPTED') {
+    // Financeiro completo: as parcelas que ainda não receberam nada são canceladas.
+    const fin = await bridge(tenantId);
+    if (fin) await bridgeQuoteReopened(fin, id);
+    after(() => notifyCrm(tenantId, { type: 'quote.reopened', patientId: quote.patientId, quoteId: id }));
+  }
 
   revalidatePath('/orcamentos');
   revalidatePath(`/orcamentos/${id}`);
