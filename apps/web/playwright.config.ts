@@ -17,7 +17,7 @@ export default defineConfig({
   // muitos testes em paralelo ele engasga e ações passam do tempo sem nada
   // estar quebrado.
   workers: process.env.CI ? 1 : 2,
-  reporter: 'html',
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'html',
   // Em `next dev`, a primeira chamada de cada tela ou server action compila na
   // hora e pode levar vários segundos. Com os 5s/30s padrão, a primeira
   // execução numa máquina fria falhava sem nada estar quebrado.
@@ -28,11 +28,11 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   projects: [
-    // Páginas públicas: não precisam de banco semeado nem de conta no Clerk.
+    // Páginas públicas e telas do paciente: não precisam de conta no Clerk.
     {
       name: 'publico',
-      // Só o e2e/a11y.spec.ts da raiz: o e2e/crm/a11y.spec.ts precisa de login.
-      testMatch: /e2e[\\/]a11y\.spec\.ts$/,
+      // Só os da raiz: o e2e/crm/a11y.spec.ts precisa de login.
+      testMatch: /e2e[\\/](a11y|paciente)\.spec\.ts$/,
       use: { ...devices['Desktop Chrome'] },
     },
     // Semeia a clínica de teste e faz login uma vez; os projetos logados
@@ -49,7 +49,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm dev',
+    // No GitHub o build já foi feito no passo anterior: testa o site como ele vai ao ar.
+    command: process.env.CI ? 'pnpm start' : 'pnpm dev',
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     // O primeiro build do Turbopack numa máquina fria passa fácil do minuto.
