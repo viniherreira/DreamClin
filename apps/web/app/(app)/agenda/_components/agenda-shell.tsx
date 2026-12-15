@@ -7,6 +7,7 @@ import { format, addDays, addMonths, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, LayoutGrid, Columns2, CalendarDays, Loader2, Lock, FileBarChart, AlertTriangle, List, Printer } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { WhatsAppAlert } from '@/components/whatsapp-alert';
 import { DatePickerButton } from '@/components/ui/date-field';
 import { MiniCalendar } from './mini-calendar';
 import { ProfessionalFilter } from './professional-filter';
@@ -388,21 +389,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
               </p>
             );
           })()}
-          {data.whatsappHealth?.problem && (
-            <div
-              role="status"
-              className="flex shrink-0 flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200 sm:px-4"
-            >
-              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1">{data.whatsappHealth.problem}</span>
-              <Link
-                href={data.whatsappHealth.help?.href ?? '/whatsapp'}
-                className="shrink-0 font-medium underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                {data.whatsappHealth.help?.label ?? (data.whatsappHealth.paired ? 'Reconectar' : 'Conectar')}
-              </Link>
-            </div>
-          )}
+          {data.whatsappHealth && <WhatsAppAlert health={data.whatsappHealth} className="shrink-0 border-b px-3 text-xs sm:px-4" />}
 
           {/* Grid / empty state. `isolate`: as camadas da grade (cabeçalhos fixos) ficam
               aqui dentro e não passam por cima do menu da unidade no topo. */}
