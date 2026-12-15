@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
-import { saveMessageSettings, type MessageSettings } from '../actions';
+import { saveMessageSettings, type MessageSettings } from '../message-actions';
 import type { AgendaTemplateView } from '@/lib/agenda-templates-sync';
 import {
   AGENDA_BUTTON_MAX,

@@ -23,7 +23,7 @@ const PASTAS = ['app', 'components', 'crm', 'fin', 'lib'];
 
 const CONFERIDAS: Record<string, number> = {
   'app/(app)/agenda/actions.ts': 2,
-  'app/(app)/configuracoes/actions.ts': 3,
+  'app/(app)/configuracoes/team-actions.ts': 3,
   'app/(app)/configuracoes/agenda-config-actions.ts': 1,
   'app/(app)/configuracoes/unit-actions.ts': 2,
   'app/(app)/crm-indisponivel/page.tsx': 1,

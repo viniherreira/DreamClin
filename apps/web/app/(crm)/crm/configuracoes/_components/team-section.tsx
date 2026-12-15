@@ -12,7 +12,7 @@ import { DISTRIBUTION_MODE_INFO, type DistributionMode, type DistributionSetting
 import type { TeamMember } from '@/crm/team';
 import { initials } from '@/crm/format';
 import { CrmSeatToggle } from '@/components/crm-addon-controls';
-import { updateTeamRole } from '@/app/(app)/configuracoes/actions';
+import { updateTeamRole } from '@/app/(app)/configuracoes/team-actions';
 import { distributeUnassignedAction, saveDistributionAction, transferPortfolioAction, updateMemberAction } from '../team-actions';
 
 const PERFIL: Record<string, string> = {

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { renderContractPdf, renderQuotePdf, renderReceiptPdf } from '@clinicaiq/pdf';
-import { getSampleDocument } from '../../actions';
+import { getSampleDocument } from '../../document-actions';
 
 export const runtime = 'nodejs';
 

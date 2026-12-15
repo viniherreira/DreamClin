@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { Check, Copy, ExternalLink, Globe } from 'lucide-react';
 import type { OnlineBookingSettings } from '@/lib/availability';
-import { getOnlineBookingSettings, saveOnlineBookingSettings } from '../actions';
+import { getOnlineBookingSettings, saveOnlineBookingSettings } from '../clinic-actions';
 
 type Loaded = Awaited<ReturnType<typeof getOnlineBookingSettings>>;
 

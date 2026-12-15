@@ -4,14 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Check, Copy } from 'lucide-react';
-import {
-  inviteTeamMember,
-  removeTeamMember,
-  revokeInvite,
-  updateTeamRole,
-  type PendingInvite,
-  type TeamMember,
-} from '../actions';
+import { inviteTeamMember, removeTeamMember, revokeInvite, updateTeamRole, type PendingInvite, type TeamMember } from '../team-actions';
 import { consequenciasDaRemocao } from '@/lib/team';
 import type { Role } from '@/lib/permissions';
 import { SelectField } from '@/components/select-field';
