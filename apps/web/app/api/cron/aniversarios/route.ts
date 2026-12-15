@@ -3,6 +3,7 @@ import { prisma } from '@clinicaiq/db';
 import { dispatchBirthdayMessage } from '@/lib/whatsapp';
 import { clinicToday } from '@/lib/tz';
 import { bearerMatches } from '@/lib/bearer';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { readonlyTenants } from '@/lib/tenant-standing';
 import { birthdayCandidates } from '@/lib/birthday-candidates';
 import { reportError } from '@/lib/observability';
@@ -16,9 +17,8 @@ function authorized(req: Request): boolean {
 }
 
 /**
- * Daily birthday job. Only clinics that paired their own WhatsApp line and
- * switched the automation on are considered — Meta would reject a non-
- * transactional greeting without an approved template.
+ * O parabéns do dia. Só entram clínicas com a API oficial ligada, a mensagem de
+ * aniversário ligada e um texto de aniversário aprovado pela Meta.
  */
 export async function GET(req: Request) {
   if (!authorized(req)) {
@@ -27,10 +27,18 @@ export async function GET(req: Request) {
 
   const today = clinicToday(); // yyyy-MM-dd in the clinic timezone
 
-  const conectadas = await prisma.whatsAppSession.findMany({
-    where: { status: 'CONNECTED', notifyBirthday: true },
+  const inicio = Date.now();
+  const aprovados = await prisma.messageTemplate.findMany({
+    where: {
+      purpose: 'BIRTHDAY',
+      status: 'APPROVED',
+      tenant: { whatsappSession: { notifyBirthday: true }, whatsappCloudAccount: { active: true } },
+    },
     select: { tenantId: true },
+    distinct: ['tenantId'],
   });
+  const conectadas: { tenantId: string }[] = [];
+  for (const t of aprovados) if (await clinicTemplatesEnabled(t.tenantId)) conectadas.push(t);
   // Clínica em só leitura (teste acabou sem plano, fatura vencida) não manda parabéns.
   const semPlano = await readonlyTenants(conectadas.map((t) => t.tenantId));
   const tenants = conectadas.filter((t) => !semPlano.has(t.tenantId));
@@ -45,8 +53,14 @@ export async function GET(req: Request) {
 
   let sent = 0;
   let failed = 0;
+  let late = 0;
   let primeiroErro: unknown = null;
   for (const patient of birthdayToday) {
+    // A função tem 60 segundos: para antes, para a resposta sair com as contas certas.
+    if (Date.now() - inicio > 45_000) {
+      late++;
+      continue;
+    }
     try {
       const res = await dispatchBirthdayMessage(patient.id);
       if (res.success) sent++;
@@ -59,9 +73,10 @@ export async function GET(req: Request) {
       primeiroErro ??= err;
     }
   }
+  if (late > 0) primeiroErro ??= new Error('parabéns: não deu tempo de mandar todos');
   // Um aviso só por rodada (não um por paciente), com o primeiro erro e as contas.
-  if (failed > 0) {
-    after(reportError(primeiroErro, { cron: 'aniversarios', etapa: 'envio', falhas: failed, enviados: sent }));
+  if (failed > 0 || late > 0) {
+    after(reportError(primeiroErro, { cron: 'aniversarios', etapa: 'envio', falhas: failed, enviados: sent, semTempo: late }));
   }
 
   return NextResponse.json({
@@ -71,5 +86,6 @@ export async function GET(req: Request) {
     candidates: birthdayToday.length,
     sent,
     failed,
+    late,
   });
 }

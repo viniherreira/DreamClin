@@ -50,3 +50,13 @@ export const googleAdsEnabled = cache(async (tenantId: string): Promise<boolean>
   return Boolean(sub?.complimentary);
 });
 
+/**
+ * Bandeira dos modelos oficiais de orçamento, aniversário e campanhas. Primeiro
+ * só na conta em cortesia do dono; `WHATSAPP_MODELOS=todos` na Vercel libera
+ * para todas as clínicas.
+ */
+export const clinicTemplatesEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.WHATSAPP_MODELOS === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});

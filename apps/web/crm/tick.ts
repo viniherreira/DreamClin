@@ -3,6 +3,7 @@ import { finishBroadcasts, startDueBroadcasts } from './broadcasts';
 import { processCloudQueue } from './cloud-send';
 import { settleWithoutChannel } from './no-channel';
 import { runDueAutomations } from './stage-automations';
+import { runCampaigns } from '@/lib/campaigns';
 import { fillMissingCpfHashes } from '@/lib/cpf-hash';
 import { reencryptWithCurrentKey } from '@/lib/key-rotation';
 import { reportError } from '@/lib/observability';
@@ -34,7 +35,9 @@ export async function runTick(now: Date = new Date()) {
   const automations = await step('automations', () => runDueAutomations(now, { budgetMs: 10_000 }));
   // Tempo de cada parte: a função tem 60 segundos no total.
   const broadcastsStarted = await step('broadcastsStarted', () => startDueBroadcasts(now, 10_000));
-  const cloudSent = await step('cloudSent', () => processCloudQueue(now, { budgetMs: 30_000 }));
+  // Campanhas da clínica (Pacientes), na mesma batida do relógio.
+  const campaigns = await step('campaigns', () => runCampaigns(now, { budgetMs: 6_000 }));
+  const cloudSent = await step('cloudSent', () => processCloudQueue(now, { budgetMs: 25_000 }));
   const withoutChannel = await step('withoutChannel', () => settleWithoutChannel(now));
   const broadcastsDone = await step('broadcastsDone', () => finishBroadcasts(now));
   // Robôs com hora marcada ("sem resposta", pausa) antes de expirar os parados.
@@ -48,6 +51,7 @@ export async function runTick(now: Date = new Date()) {
   return {
     automations,
     broadcastsStarted,
+    campaigns,
     cloudSent,
     withoutChannel,
     broadcastsDone,

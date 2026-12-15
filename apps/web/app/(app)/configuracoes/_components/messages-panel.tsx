@@ -214,7 +214,7 @@ interface Campo {
   variaveis: typeof VARIAVEIS_AGENDAMENTO;
 }
 
-export function MessagesPanel({ settings }: { settings: MessageSettings }) {
+export function MessagesPanel({ settings, birthdayElsewhere = false }: { settings: MessageSettings; birthdayElsewhere?: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
@@ -245,7 +245,7 @@ export function MessagesPanel({ settings }: { settings: MessageSettings }) {
   const mudarBotao = (aviso: 'created' | 'reminder') => (payload: AgendaPayload, patch: Partial<{ on: boolean; text: string }>) =>
     setBotoes((b) => ({ ...b, [aviso]: { ...b[aviso], [payload]: { ...b[aviso][payload], ...patch } } }));
 
-  const campos: Campo[] = [
+  const todos: Campo[] = [
     {
       id: 'created',
       titulo: 'Ao marcar a consulta',
@@ -274,6 +274,8 @@ export function MessagesPanel({ settings }: { settings: MessageSettings }) {
       variaveis: VARIAVEIS_ANIVERSARIO,
     },
   ];
+  // O aniversário mudou para o bloco dos textos aprovados pela Meta, logo abaixo.
+  const campos = birthdayElsewhere ? todos.filter((c) => c.id !== 'birthday') : todos;
 
   function salvar() {
     setErro(null);
