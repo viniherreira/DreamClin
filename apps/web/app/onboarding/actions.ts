@@ -11,7 +11,7 @@ import { trialEndFrom } from '@/lib/subscription';
 import { DEFAULT_CHOICE, modulesOf, parseProduct, parseTier, productAvailable } from '@/lib/products';
 import { MIN_TERM, parseTerm } from '@/lib/terms';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 
 const schema = z.object({
   name: z.string().min(2, 'Nome deve ter ao menos 2 caracteres').max(100),

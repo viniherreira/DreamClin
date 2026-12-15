@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { cashMoveTx, closeCashTx, openCashTx, type CashEnv } from '@/fin/cash';
 import { unbilledAttended } from '@/fin/appointments';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';

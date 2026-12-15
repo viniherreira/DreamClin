@@ -13,7 +13,7 @@ import { clinicDateAt, clinicLocalToInstant, clinicNowWall, instantToClinicLocal
 import { DEFAULT_PIPELINES, DEFAULT_STAGES } from './defaults';
 import type { StageLike } from './pipeline';
 
-const stages: StageLike[] = DEFAULT_STAGES.map((s, i) => ({ id: s.name, name: s.name, order: s.order, role: s.role }));
+const stages: StageLike[] = DEFAULT_STAGES.map((s) => ({ id: s.name, name: s.name, order: s.order, role: s.role }));
 
 function ctx(stageId: string, over: Partial<AutomationContext> = {}, lead: Partial<AutomationContext['lead']> = {}) {
   return {

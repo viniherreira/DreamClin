@@ -3,7 +3,7 @@
 import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { timelineAppointment } from '@/lib/timeline-hooks';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { prisma, encrypt, decrypt, Prisma } from '@clinicaiq/db';
 import { addDays, format, parseISO } from 'date-fns';
 import {
@@ -214,7 +214,7 @@ const bookingSchema = z.object({
   name: z.string().trim().min(3, 'Escreva o nome completo.').max(120),
   phone: z.string().trim().refine((v) => /^\d{10,11}$/.test(v.replace(/\D/g, '')), 'WhatsApp com DDD, ex.: (11) 98765-4321.'),
   email: z.union([z.literal(''), z.string().trim().email('E-mail inválido.')]).optional(),
-  consent: z.literal(true, { errorMap: () => ({ message: 'É preciso concordar com o uso dos dados para agendar.' }) }),
+  consent: z.literal(true, { error: 'É preciso concordar com o uso dos dados para agendar.' }),
   /** Campo escondido: gente não preenche, robô preenche. */
   website: z.string().max(0).optional(),
 });

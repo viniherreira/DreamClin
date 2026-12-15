@@ -11,7 +11,7 @@ import { quoteLinkEnabled } from '@/lib/feature-flags';
 import { quoteStillValid } from '@/lib/quote-validity';
 import { siteUrl } from '@/lib/company';
 import { nationalPhone } from '@/lib/phone';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { addDays } from 'date-fns';
 import { capabilityToken } from '@/lib/tokens';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
@@ -302,7 +302,7 @@ const quoteSchema = z.object({
   patientId: z.string().min(1, 'Selecione um paciente'),
   professionalId: z.string().max(60).optional().or(z.literal('')),
   discountType: z.enum(['PERCENT', 'FIXED']).default('PERCENT'),
-  discountValue: z.coerce.number({ invalid_type_error: 'Confira o valor do desconto.' }).finite('Confira o valor do desconto.').min(0, 'O desconto não pode ser negativo.').default(0),
+  discountValue: z.coerce.number({ error: 'Confira o valor do desconto.' }).finite('Confira o valor do desconto.').min(0, 'O desconto não pode ser negativo.').default(0),
   validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data de validade inválida'),
   paymentMethod: z
     .string()

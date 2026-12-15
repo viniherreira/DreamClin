@@ -5,7 +5,7 @@ import { prisma, getTenantClient, decrypt, type Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import {
   startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, parseISO,
 } from 'date-fns';

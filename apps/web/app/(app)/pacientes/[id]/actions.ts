@@ -6,7 +6,7 @@ import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient, type Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { storageEnabled, uploadObject, signObject, deleteObject } from '@/lib/storage';
 import { contentMatchesType, fileHead } from '@/lib/file-sniff';
 import { capabilityBlocked, hasCapability, writeBlocked } from '@/lib/access';

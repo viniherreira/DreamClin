@@ -5,7 +5,7 @@ import { prisma, getTenantClient, encrypt, decrypt, Prisma } from '@clinicaiq/db
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { capabilityBlocked, hasCapability, writeBlocked } from '@/lib/access';
 import { activeFilterCount, patientFiltersWhere, type PatientFilters } from '@/lib/patient-filters';
 import { clinicToday } from '@/lib/tz';

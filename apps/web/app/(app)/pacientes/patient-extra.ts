@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { decrypt, encrypt, getTenantClient, prisma, type Prisma } from '@clinicaiq/db';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import {
   BLOOD_TYPES,
   CONTACT_KINDS,
