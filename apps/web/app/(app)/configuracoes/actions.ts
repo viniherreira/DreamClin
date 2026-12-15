@@ -5,7 +5,7 @@ import { auth, clerkClient } from '@clerk/nextjs/server';
 import { prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { PROFESSIONAL_PALETTE } from './_components/constants';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { can, isRole, type Role } from '@/lib/permissions';
@@ -34,6 +34,7 @@ import { deleteObject, signObject, storageEnabled, uploadObject } from '@/lib/st
 import { instantDateBR, instantDateLongBR, instantDateTimeBR } from '@/lib/tz';
 import type { ContractDocumentProps, QuoteDocumentProps, ReceiptDocumentProps } from '@clinicaiq/pdf';
 import { buildBirthdayBody } from '@clinicaiq/whatsapp';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { DEFAULT_AGENDA_TEXT, agendaText, toMetaTemplate, withButtonPrompt, type AgendaPurpose } from '@/lib/agenda-templates';
 import { AGENDA_PAYLOADS, agendaButtonsOr, checkAgendaButtons, readReminderDays, type AgendaButton } from '@/lib/agenda-options';
 import {
@@ -1290,13 +1291,14 @@ export async function saveMessageSettings(
   // Vazio (ou igual ao padrão) volta a ser nulo: nulo quer dizer "usa o padrão",
   // e string vazia mandaria mensagem em branco para o paciente.
   const proprio = (texto: string, padrao: string) => (texto && texto !== padrao ? texto : null);
+  const aniversarioNaTela = !(conta && (await clinicTemplatesEnabled(tenantId)));
   const valores = {
     notifyOnCreate: d.notifyOnCreate,
     notifyReminder: d.notifyReminder,
-    notifyBirthday: d.notifyBirthday,
+    // Com os textos oficiais, o aniversário é salvo no bloco dele (clinic-template-actions.ts).
+    ...(aniversarioNaTela ? { notifyBirthday: d.notifyBirthday, birthdayMessage: d.birthdayMessage || null } : {}),
     createdMessage: proprio(d.createdMessage, DEFAULT_AGENDA_TEXT.APPOINTMENT_CREATED),
     reminderMessage: proprio(d.reminderMessage, DEFAULT_AGENDA_TEXT.APPOINTMENT_REMINDER),
-    birthdayMessage: d.birthdayMessage || null,
     reminderDays,
     createdButtons: botoes.APPOINTMENT_CREATED.map((b) => ({ payload: b.payload, text: b.text })),
     reminderButtons: botoes.APPOINTMENT_REMINDER.map((b) => ({ payload: b.payload, text: b.text })),

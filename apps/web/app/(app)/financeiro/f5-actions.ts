@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';
 import { ensureLegacyMigrated } from '@/fin/quotes';
 import { correctedFor, renegotiateTx, renegotiationList, RenegAbort, undoRenegotiationTx, type RenegEnv } from '@/fin/renegotiation';

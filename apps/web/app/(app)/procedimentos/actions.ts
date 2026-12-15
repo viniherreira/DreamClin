@@ -4,7 +4,7 @@ import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 

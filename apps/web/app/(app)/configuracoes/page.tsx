@@ -12,6 +12,7 @@ import {
   getDocumentSettings,
   getWhatsAppTemplates,
 } from './actions';
+import { getClinicTemplates } from './clinic-template-actions';
 import { Suspense } from 'react';
 import { SettingsView } from './_components/settings-view';
 import { listUnitsForSettings } from './unit-actions';
@@ -64,6 +65,7 @@ export default async function ConfiguracoesPage() {
       cloudAccountSummary(clinic.id),
       getWhatsAppTemplates(),
     ]);
+  const clinicTemplates = await getClinicTemplates();
   const apiOficial = oficial?.active && oficial.status === 'CONNECTED';
 
   return (
@@ -79,6 +81,7 @@ export default async function ConfiguracoesPage() {
       audit={audit}
       invites={invites}
       messages={messages}
+      clinicTemplates={clinicTemplates}
       templates={modelos}
       documents={documents}
       podeEquipe={podeEquipe}

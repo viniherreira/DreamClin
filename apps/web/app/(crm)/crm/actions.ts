@@ -2,7 +2,7 @@
 
 import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { parseFieldInput } from '@/crm/custom-fields';
 import { setLeadFields } from '@/crm/lead-fields';
 import { guardCrmAction } from '@/crm/guard';
@@ -37,7 +37,7 @@ const newLeadSchema = z.object({
   /** Criar mesmo havendo um lead aberto com o mesmo telefone. */
   force: z.boolean().optional(),
   /** Campos personalizados: { [fieldId]: valor }. */
-  fields: z.record(z.unknown()).optional(),
+  fields: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type NewLeadForm = z.input<typeof newLeadSchema>;

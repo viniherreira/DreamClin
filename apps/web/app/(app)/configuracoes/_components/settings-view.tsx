@@ -38,6 +38,8 @@ import type {
   TeamMember,
 } from '../actions';
 import { MessagesPanel } from './messages-panel';
+import { ClinicTemplatesPanel } from './clinic-templates-panel';
+import type { ClinicTemplatesData } from '../clinic-template-actions';
 import { WhatsAppTemplates } from '@/components/whatsapp-templates';
 import type { TemplateRow } from '@/lib/whatsapp-templates';
 import { createWhatsAppTemplate, syncWhatsAppTemplates } from '../actions';
@@ -84,6 +86,8 @@ interface Props {
   rules: { agenda: AgendaRules; paymentMethods: string[] };
   invites: PendingInvite[];
   messages: MessageSettings;
+  /** Orçamento e aniversário pela API oficial. Nulo enquanto não está liberado. */
+  clinicTemplates: ClinicTemplatesData | null;
   /** Modelos da API oficial (aba Modelos do WhatsApp). */
   templates: { templates: TemplateRow[]; connected: boolean };
   documents: DocumentSettings;
@@ -119,6 +123,7 @@ export function SettingsView({
   rules,
   invites,
   messages,
+  clinicTemplates,
   templates,
   documents,
   privacy,
@@ -229,7 +234,7 @@ export function SettingsView({
       id: 'comunicacao',
       group: 'Comunicação',
       label: 'WhatsApp e mensagens',
-      panel: <CommunicationPanel whatsapp={whatsapp} messages={messages} />,
+      panel: <CommunicationPanel whatsapp={whatsapp} messages={messages} clinicTemplates={clinicTemplates} />,
     },
     {
       id: 'modelos',
@@ -303,9 +308,11 @@ const STATUS_WHATSAPP: Record<string, { texto: string; tom: string }> = {
 function CommunicationPanel({
   whatsapp,
   messages,
+  clinicTemplates,
 }: {
   whatsapp: { status: string; phoneNumber: string | null; official?: boolean };
   messages: MessageSettings;
+  clinicTemplates: ClinicTemplatesData | null;
 }) {
   const s = STATUS_WHATSAPP[whatsapp.status] ?? {
     texto: 'Não configurado',
@@ -354,13 +361,14 @@ function CommunicationPanel({
         )}
       </section>
 
-      <MessagesPanel settings={messages} />
+      <MessagesPanel settings={messages} birthdayElsewhere={clinicTemplates !== null} />
+
+      {clinicTemplates && <ClinicTemplatesPanel data={clinicTemplates} />}
 
       <section className="rounded-xl border border-border bg-surface p-5 shadow-card">
         <h2 className="text-base font-semibold">Campanhas</h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Vão só para quem autorizou receber promoções na ficha, e saem devagar para o número da
-          clínica não ser bloqueado. O texto é escrito a cada campanha.
+          Vão só para quem autorizou receber promoções na ficha. A Meta aprova o texto antes do envio.
         </p>
         <Link
           href="/campanhas"

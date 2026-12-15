@@ -270,12 +270,21 @@ describe.skipIf(!process.env.DATABASE_URL)('avisos da agenda pela API oficial (b
     const saude = await getWhatsAppHealth(tenant.id);
     expect(saude.problem).toMatch(/não estão saindo/);
     expect(saude.help?.href).toBe('/ajuda/conectar-whatsapp');
-    // Um aviso mais novo entregue: o cartão foi cadastrado, o alerta some.
-    const novo = await prisma.whatsAppMessage.create({
-      data: { tenantId: tenant.id, patientId: paciente.id, direction: 'OUTBOUND', templateName: 'x', content: 'x', status: 'DELIVERED', createdAt: new Date(Date.now() + 1000) },
-    });
+    // Este paciente escreveu há pouco: o aviso para ele sai de graça e não prova
+    // que o cartão foi cadastrado. O alerta continua.
+    const aviso = { tenantId: tenant.id, direction: 'OUTBOUND' as const, templateName: 'x', content: 'x', status: 'DELIVERED' as const, createdAt: new Date(Date.now() + 1000) };
+    const escreveu = await prisma.whatsAppMessage.create({ data: { tenantId: tenant.id, patientId: paciente.id, direction: 'INBOUND', content: 'oi', status: 'DELIVERED' } });
+    const gratis = await prisma.whatsAppMessage.create({ data: { ...aviso, patientId: paciente.id } });
+    expect((await getWhatsAppHealth(tenant.id)).problem).toMatch(/não estão saindo/);
+    // Nem uma resposta solta da clínica, que não é aviso.
+    const solta = await prisma.whatsAppMessage.create({ data: { ...aviso, templateName: null, patientId: paciente.id } });
+    expect((await getWhatsAppHealth(tenant.id)).problem).toMatch(/não estão saindo/);
+    // Chegou um aviso para quem não tinha escrito: esse a Meta cobrou. O alerta some.
+    const quieto = await prisma.patient.create({ data: { tenantId: tenant.id, controlNumber: 987654, name: 'Paciente Quieto', phoneEncrypted: 'x', lgpdConsentAt: new Date() } });
+    const pago = await prisma.whatsAppMessage.create({ data: { ...aviso, patientId: quieto.id } });
     expect((await getWhatsAppHealth(tenant.id)).problem).toBeNull();
-    await prisma.whatsAppMessage.delete({ where: { id: novo.id } });
+    await prisma.whatsAppMessage.deleteMany({ where: { id: { in: [escreveu.id, gratis.id, solta.id, pago.id] } } });
+    await prisma.patient.delete({ where: { id: quieto.id } });
   });
 
   it('lista de modelos: os da agenda em uso primeiro, marcados', async () => {

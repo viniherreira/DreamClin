@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { prisma } from '@clinicaiq/db';
 import { effectiveStatus, parseFilters, parseListParams } from '@/crm/board-data';
 import { bulkSummary, resolveTargets, runBulk, type BulkAction } from '@/crm/bulk';
@@ -21,13 +21,13 @@ const actionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('addTag'), tagId: z.string().min(1) }),
   z.object({ type: z.literal('removeTag'), tagId: z.string().min(1) }),
   z.object({ type: z.literal('task'), text: z.string().trim().min(1, 'Escreva a tarefa.').max(300), dueLocal: z.string(), assignedToId: z.string().nullable() }),
-  z.object({ type: z.literal('field'), fieldId: z.string().min(1), value: z.unknown() }),
+  z.object({ type: z.literal('field'), fieldId: z.string().min(1), value: z.unknown().optional() }),
   z.object({ type: z.literal('lose'), lostReasonId: z.string().min(1, 'Escolha o motivo da perda.') }),
   z.object({ type: z.literal('delete') }),
 ]);
 
 const inputSchema = z.object({
-  target: z.union([z.object({ ids: z.array(z.string()).max(2000) }), z.object({ search: z.record(z.string()) })]),
+  target: z.union([z.object({ ids: z.array(z.string()).max(2000) }), z.object({ search: z.record(z.string(), z.string()) })]),
   action: actionSchema,
 });
 

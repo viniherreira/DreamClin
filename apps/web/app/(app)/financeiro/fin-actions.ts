@@ -4,7 +4,7 @@ import { recordPatientEvent } from '@/lib/patient-timeline';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { notifyCrm } from '@/crm/notify';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import type { Prisma } from '@clinicaiq/db';
 import { openCashOf } from '@/fin/cash';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';

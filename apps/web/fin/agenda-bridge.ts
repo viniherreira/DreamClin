@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { prisma } from '@clinicaiq/db';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { BILLING_LABEL, billingFromProcedure, type BillingStatus } from '@/lib/financeiro/billing';
 import { dateToDay, type Day } from '@/lib/financeiro/dates';
 import { toCents } from '@/lib/financeiro/money';

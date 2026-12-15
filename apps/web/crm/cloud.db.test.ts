@@ -13,7 +13,6 @@ describe.skipIf(!process.env.DATABASE_URL)('API oficial (banco)', async () => {
   const { activeCloudAccount, sealToken } = await import('./cloud');
   const { sendViaCloud, processCloudQueue } = await import('./cloud-send');
   const { writeChatMessage, loadThread, WINDOW_CLOSED_MESSAGE } = await import('./conversations');
-  const key = process.env.ENCRYPTION_MASTER_KEY!;
 
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const tenant = await prisma.tenant.create({ data: { clerkOrgId: `cloud_${suffix}`, name: 'Oficial', slug: `cloud-${suffix}` } });

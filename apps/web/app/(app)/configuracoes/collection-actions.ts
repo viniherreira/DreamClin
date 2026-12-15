@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { prisma, type Prisma } from '@clinicaiq/db';
 import { collectionHistory, collectionTemplateViews, submitCollectionTemplate, type CollectionTemplateView, type DispatchRow } from '@/fin/collection';
 import { finRead, finWrite } from '@/fin/guard';

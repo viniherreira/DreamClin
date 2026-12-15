@@ -142,7 +142,8 @@ describe.skipIf(!process.env.DATABASE_URL)('transmissões (banco)', async () => 
     expect(await b.broadcastStats(db, bc.id)).toEqual({ total: 4, skipped: 2, waiting: 0, sent: 1, delivered: 1, read: 1, failed: 1, replied: 1 });
 
     await db.broadcast.updateMany({ where: { id: bc.id }, data: { startedAt: new Date(Date.now() - 60_000) } });
-    expect(await b.finishBroadcasts()).toBeGreaterThanOrEqual(1);
+    // Sem conferir quantas fechou: outro teste pode rodar a mesma rotina neste banco e fechar esta antes.
+    await b.finishBroadcasts();
     expect((await db.broadcast.findFirst({ where: { id: bc.id } }))?.status).toBe('DONE');
   });
 

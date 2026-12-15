@@ -6,13 +6,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Pencil, Download, Trash2, CheckCircle2, RotateCcw, FileSignature, Send } from 'lucide-react';
 import { ShareLink } from '@/components/share-link';
-import { acceptQuote, reopenQuote, deleteQuote, markQuoteSent } from '../actions';
+import { acceptQuote, reopenQuote, deleteQuote, markQuoteSent, sendQuoteOnWhatsApp } from '../actions';
 
 interface Props {
   quoteId: string;
   status: string;
   /** Link público; nulo quando o envio por link não está liberado. */
-  share: { url: string; phone: string; text: string } | null;
+  share: { url: string; phone: string; text: string; official: boolean } | null;
 }
 
 export function QuoteDetailActions({ quoteId, status, share }: Props) {
@@ -21,6 +21,7 @@ export function QuoteDetailActions({ quoteId, status, share }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [mandado, setMandado] = useState(false);
 
   const isDraft = status === 'DRAFT';
   const isAccepted = status === 'ACCEPTED';
@@ -48,6 +49,15 @@ export function QuoteDetailActions({ quoteId, status, share }: Props) {
       }
       setEnviando(true);
       router.refresh();
+    });
+  }
+
+  function mandarPeloWhatsApp() {
+    startTransition(async () => {
+      setErro('');
+      const r = await sendQuoteOnWhatsApp(quoteId);
+      if (r.ok) setMandado(true);
+      else setErro(r.message ?? 'O envio falhou. Tente de novo.');
     });
   }
 
@@ -151,6 +161,16 @@ export function QuoteDetailActions({ quoteId, status, share }: Props) {
           <p className="text-sm text-muted-foreground">
             O paciente abre o link, vê os itens e o valor, e aceita ou recusa. A resposta aparece aqui no orçamento.
           </p>
+          {share.official && (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={mandarPeloWhatsApp} disabled={isPending || mandado} className="btn-primary btn-md">
+                <Send className="h-4 w-4" aria-hidden="true" /> {mandado ? 'Enviado' : 'Mandar pelo WhatsApp da clínica'}
+              </button>
+              <p aria-live="polite" className="text-sm text-muted-foreground">
+                {mandado ? 'A mensagem saiu do número da clínica. Acompanhe a entrega na tela WhatsApp.' : 'Ou mande você mesmo:'}
+              </p>
+            </div>
+          )}
           <ShareLink url={share.url} phone={share.phone} text={share.text} />
         </section>
       )}

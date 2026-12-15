@@ -4,9 +4,10 @@ import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
-import { z } from 'zod';
+import { z } from '@/lib/zod';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { graphVersion, metaSignupConfigured } from '@/lib/cloud-account';
+import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import * as oficial from '@/lib/cloud-account-admin';
 
 async function requireTenant() {
@@ -39,6 +40,8 @@ export interface WhatsAppPanelData {
     notifyReminder: boolean;
     notifyBirthday: boolean;
     birthdayMessage: string;
+    /** O parabéns já pode ser ligado (textos oficiais liberados). */
+    birthdayAvailable: boolean;
   };
   stats: { sent: number; failed: number; last7d: number };
   recent: {
@@ -110,6 +113,7 @@ export async function getWhatsAppPanel(): Promise<WhatsAppPanelData> {
       notifyReminder: session.notifyReminder,
       notifyBirthday: session.notifyBirthday,
       birthdayMessage: session.birthdayMessage ?? '',
+      birthdayAvailable: Boolean(conta?.active) && (await clinicTemplatesEnabled(tenantId)),
     },
     stats: { sent, failed, last7d },
     recent: recent.map((m) => ({
@@ -192,13 +196,13 @@ export async function saveWhatsAppSettings(
   if (!parsed.success) return { success: false, error: 'Dados inválidos.' };
 
   await ensureSession(tenantId);
+  // A tela só manda o liga/desliga; o texto do parabéns é editado em Configurações.
   await prisma.whatsAppSession.updateMany({
     where: { tenantId },
     data: {
       notifyOnCreate: parsed.data.notifyOnCreate,
       notifyReminder: parsed.data.notifyReminder,
       notifyBirthday: parsed.data.notifyBirthday,
-      birthdayMessage: parsed.data.birthdayMessage || null,
     },
   });
 

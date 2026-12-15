@@ -29,6 +29,7 @@ export {
   CloudApi,
   CloudApiError,
   DEFAULT_GRAPH_VERSION,
+  META_OPT_OUT_CODE,
   countTemplateVariables,
   describeGraphError,
   describeDeliveryError,

@@ -9,6 +9,7 @@ import {
   buildAppointmentCreatedBody,
   buildAppointmentConfirmationBody,
   buildQuoteSentBody,
+  firstName,
   renderAppointmentTemplate,
   appointmentTemplateParams,
   quoteTemplateParams,
@@ -25,6 +26,9 @@ import { siteUrl } from './company';
 import { activeCloudAccount, cloudClient, type CloudAccount } from './cloud-account';
 import { agendaParams, fillMetaBody, withButtonPrompt, type AgendaPurpose } from './agenda-templates';
 import { approvedAgendaTemplate } from './agenda-templates-sync';
+import { clinicParams, type ClinicKey, type ClinicPurpose } from './clinic-templates';
+import { approvedClinicTemplate } from './clinic-templates-sync';
+import { clinicTemplatesEnabled } from './feature-flags';
 import { statusesBefore } from './message-status';
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -66,9 +70,12 @@ function friendlyError(code: string): string {
       'WhatsApp não encontrado neste número. Confira o cadastro (DDD + 9 dígitos, ex: 11 99999-9999)',
     'patient-without-phone': 'Paciente sem telefone cadastrado',
     'not-configured': 'Não enviada: o WhatsApp da clínica ainda não está conectado. Conecte o número na tela WhatsApp',
-    'birthday-unavailable': 'Não enviada: a mensagem de aniversário ainda não sai pela API oficial do WhatsApp',
+    'birthday-unavailable': 'Não enviada: o texto de aniversário ainda não foi aprovado pela Meta',
     'quote-unavailable':
-      'Não enviado pelo WhatsApp: o orçamento ainda não sai pela API oficial. Mande o link pela conversa do paciente',
+      'Não enviado pelo WhatsApp: o texto do orçamento ainda não foi aprovado pela Meta. Mande o link pela conversa do paciente',
+    'patient-opted-out': 'Não enviada: o paciente não quer receber esse tipo de mensagem',
+    'patient-deleted': 'Paciente excluído',
+    'send-failed': 'O envio falhou. Tente de novo',
     'automation-disabled': 'Envio desligado nas configurações',
     'invalid-number': 'Número de telefone inválido',
     'empty-body': 'Mensagem vazia',
@@ -136,6 +143,53 @@ export interface WhatsAppHealth {
 /** Como o erro 131042 da Meta fica gravado na mensagem (`CLOUD_ERRORS`, em `@clinicaiq/whatsapp`). */
 const SEM_PAGAMENTO = 'forma de pagamento';
 
+/**
+ * Por quanto tempo depois de a pessoa escrever um aviso ainda pode sair de
+ * graça: 24 horas em geral, 72 quando ela veio de um anúncio. Vale a maior.
+ */
+const JANELA_GRATIS_MS = 72 * 3_600_000;
+
+/**
+ * Quantos avisos a Meta recusou nos últimos 7 dias por falta de forma de
+ * pagamento, ou 0 quando o problema já passou.
+ *
+ * A conta parece certa e quase nada chega. "Quase" porque o aviso para quem
+ * escreveu há pouco sai de graça e é entregue mesmo sem cartão: ele não prova
+ * nada. O problema só passou quando chegou um aviso mais novo que a Meta cobra,
+ * para alguém que não tinha escrito.
+ */
+async function semPagamento(tenantId: string): Promise<number> {
+  const recusas = await prisma.whatsAppMessage.aggregate({
+    where: { tenantId, direction: 'OUTBOUND', status: 'FAILED', errorMessage: { contains: SEM_PAGAMENTO }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+    _count: { _all: true },
+    _max: { createdAt: true },
+  });
+  const ultima = recusas._max.createdAt;
+  if (!ultima) return 0;
+
+  const entregues = await prisma.whatsAppMessage.findMany({
+    where: { tenantId, direction: 'OUTBOUND', templateName: { not: null }, status: { in: ['DELIVERED', 'READ'] }, createdAt: { gt: ultima } },
+    orderBy: { createdAt: 'desc' },
+    take: 10,
+    select: { patientId: true, createdAt: true },
+  });
+  for (const aviso of entregues) {
+    const desde = { gte: new Date(aviso.createdAt.getTime() - JANELA_GRATIS_MS), lte: aviso.createdAt };
+    const [conversa, resposta] = await Promise.all([
+      prisma.chatMessage.findFirst({
+        where: { tenantId, direction: 'INBOUND', at: desde, conversation: { tenantId, patientId: aviso.patientId } },
+        select: { id: true },
+      }),
+      prisma.whatsAppMessage.findFirst({
+        where: { tenantId, patientId: aviso.patientId, direction: 'INBOUND', createdAt: desde },
+        select: { id: true },
+      }),
+    ]);
+    if (!conversa && !resposta) return 0;
+  }
+  return recusas._count._all;
+}
+
 /** Se o WhatsApp da clínica consegue mandar agora (para a agenda avisar). */
 export async function getWhatsAppHealth(tenantId: string): Promise<WhatsAppHealth> {
   const oficial = await prisma.whatsAppCloudAccount.findUnique({
@@ -144,24 +198,12 @@ export async function getWhatsAppHealth(tenantId: string): Promise<WhatsAppHealt
   });
   if (oficial?.active) {
     if (oficial.status === 'CONNECTED') {
-      // Conectada, mas a Meta recusa os avisos por falta de forma de pagamento: a
-      // conta parece certa e nada chega. Vale enquanto nenhum aviso mais novo for entregue.
-      const recusado = await prisma.whatsAppMessage.findFirst({
-        where: { tenantId, direction: 'OUTBOUND', status: 'FAILED', errorMessage: { contains: SEM_PAGAMENTO }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      });
-      const entregueDepois =
-        recusado &&
-        (await prisma.whatsAppMessage.findFirst({
-          where: { tenantId, direction: 'OUTBOUND', status: { in: ['DELIVERED', 'READ'] }, createdAt: { gt: recusado.createdAt } },
-          select: { id: true },
-        }));
-      if (recusado && !entregueDepois) {
+      const recusados = await semPagamento(tenantId);
+      if (recusados) {
         return {
           paired: true,
           connected: true,
-          problem: 'Os lembretes e as confirmações não estão saindo: falta cadastrar a forma de pagamento na conta do WhatsApp da clínica, na Meta.',
+          problem: `Os lembretes e as confirmações não estão saindo (${recusados === 1 ? '1 aviso recusado' : `${recusados} avisos recusados`} nos últimos 7 dias): falta cadastrar a forma de pagamento na conta do WhatsApp da clínica, na Meta.`,
           help: { href: '/ajuda/conectar-whatsapp', label: 'Ver como resolver' },
         };
       }
@@ -527,11 +569,12 @@ export async function dispatchQuoteMessage(quoteId: string): Promise<SendMessage
       publicToken: true,
       total: true,
       validUntil: true,
-      patient: { select: { id: true, name: true, phoneEncrypted: true } },
+      patient: { select: { id: true, name: true, phoneEncrypted: true, deletedAt: true } },
       tenant: { select: { name: true } },
     },
   });
   if (!quote) return { success: false, error: 'quote-not-found' };
+  if (quote.patient.deletedAt) return { success: false, error: 'patient-deleted' };
 
   const phone = safeDecrypt(quote.patient.phoneEncrypted, quote.tenantId);
   if (!phone) return { success: false, error: 'patient-without-phone' };
@@ -545,9 +588,31 @@ export async function dispatchQuoteMessage(quoteId: string): Promise<SendMessage
   };
   const body = buildQuoteSentBody(quoteData);
 
-  // Pela API oficial, mensagem que a clínica começa precisa de modelo aprovado,
-  // e o orçamento ainda não tem um: fica registrado por que não saiu.
-  const outcome: ProviderOutcome = (await activeCloudAccount(quote.tenantId))
+  // Pela API oficial, mensagem que a clínica começa precisa de modelo aprovado.
+  // Sem um, fica registrado por que não saiu.
+  const oficial = await activeCloudAccount(quote.tenantId);
+  const pronta = oficial
+    ? await clinicMessage(quote.tenantId, 'QUOTE_SENT', {
+        nome: firstName(quoteData.patientName),
+        clinica: quoteData.clinicName,
+        valor: quoteData.totalLabel,
+        validade: quoteData.validUntilLabel,
+        link: quoteData.link,
+      })
+    : null;
+  if (pronta) {
+    const r = await sendApprovedTemplate({
+      ...pronta,
+      tenantId: quote.tenantId,
+      patientId: quote.patient.id,
+      quoteId: quote.id,
+      historyName: WHATSAPP_TEMPLATES.quoteSent,
+      to: normalizeBrazilPhone(phone),
+      freeWhenOpen: true,
+    });
+    return { success: r.ok, error: r.error };
+  }
+  const outcome: ProviderOutcome = oficial
     ? { kind: 'skip', error: 'quote-unavailable' }
     : await resolveProvider(quote.tenantId, 'onCreate');
   if (outcome.kind === 'skip') {
@@ -586,20 +651,46 @@ export async function dispatchQuoteMessage(quoteId: string): Promise<SendMessage
 // ─── Outbound: birthdays ─────────────────────────────────────────────────────
 
 /**
- * A mensagem de aniversário. Saía só pelo número da clínica pareado por QR; pela
- * API oficial ela é marketing e precisa de um modelo aprovado, que ainda não
- * existe. Até lá não sai nada (e a tela WhatsApp não deixa ligar).
+ * O parabéns, pelo modelo que a clínica mandou a Meta aprovar. Para a Meta é
+ * marketing: não vai para quem pediu para não receber mensagens nem para quem
+ * desmarcou o parabéns na ficha. Sem modelo aprovado, não sai nada.
  */
 export async function dispatchBirthdayMessage(patientId: string): Promise<SendMessageResult> {
   const patient = await prisma.patient.findUnique({
     where: { id: patientId },
-    select: { tenantId: true, active: true, deletedAt: true },
+    select: {
+      tenantId: true,
+      name: true,
+      socialName: true,
+      phoneEncrypted: true,
+      active: true,
+      deletedAt: true,
+      whatsappOptOut: true,
+      birthdayMessages: true,
+      tenant: { select: { name: true } },
+    },
   });
   if (!patient || !patient.active || patient.deletedAt) {
     return { success: false, error: 'patient-unavailable' };
   }
   if (!(await automationEnabled(patient.tenantId, 'birthday'))) return { success: false, error: 'automation-disabled' };
-  return { success: false, error: 'birthday-unavailable' };
+  if (patient.whatsappOptOut || !patient.birthdayMessages) return { success: false, error: 'patient-opted-out' };
+  const phone = safeDecrypt(patient.phoneEncrypted, patient.tenantId);
+  const to = phone && normalizeBrazilPhone(phone);
+  if (!to) return { success: false, error: 'patient-without-phone' };
+  const pronta = await clinicMessage(patient.tenantId, 'BIRTHDAY', { nome: firstName(patient.socialName || patient.name), clinica: patient.tenant.name });
+  if (!pronta) return { success: false, error: 'birthday-unavailable' };
+  const r = await sendApprovedTemplate({ ...pronta, tenantId: patient.tenantId, patientId, historyName: WHATSAPP_TEMPLATES.birthday, to });
+  return { success: r.ok, error: r.error };
+}
+
+/** O modelo aprovado deste aviso com os valores já no lugar, ou null (chave desligada ou nada aprovado). */
+async function clinicMessage(tenantId: string, purpose: ClinicPurpose, data: Partial<Record<ClinicKey, string>>) {
+  if (!(await clinicTemplatesEnabled(tenantId))) return null;
+  const t = await approvedClinicTemplate(tenantId, purpose);
+  if (!t) return null;
+  const params = clinicParams(t.varKeys, data);
+  return { templateName: t.name, language: t.language, params, content: fillMetaBody(t.body, params) };
 }
 
 // ─── Inbound: patient responses (webhook) ────────────────────────────────────
@@ -739,6 +830,12 @@ export async function applyAppointmentResponse(
   return true;
 }
 
+/** A Meta recusou um envio nosso porque a pessoa parou de receber marketing: marca o paciente. */
+export async function optOutByMessage(tenantId: string, externalId: string): Promise<void> {
+  const m = await prisma.whatsAppMessage.findFirst({ where: { tenantId, externalId, direction: 'OUTBOUND' }, select: { patientId: true } });
+  if (m) await prisma.patient.updateMany({ where: { id: m.patientId, tenantId }, data: { whatsappOptOut: true } });
+}
+
 /**
  * Marks the patient behind a phone number as opted out of campaigns. Phones are
  * encrypted at rest, so we decrypt the tenant's patients to find the match —
@@ -800,7 +897,7 @@ export async function applyMessageStatus(
   });
 }
 
-// ─── Outbound: régua de cobrança (financeiro completo) ───────────────────────
+// ─── Outbound: modelos aprovados (cobrança, orçamento, aniversário, campanha) ─
 
 export interface CollectionSend {
   tenantId: string;
@@ -814,26 +911,50 @@ export interface CollectionSend {
   content: string;
 }
 
+export interface TemplateSend extends CollectionSend {
+  quoteId?: string;
+  /** Como a mensagem aparece no histórico. Sem isto, o nome do modelo. */
+  historyName?: string;
+  /** Conversa aberta (paciente escreveu nas últimas 24 horas): vai como mensagem comum, que não paga modelo. */
+  freeWhenOpen?: boolean;
+}
+
 /**
- * Manda um aviso da régua de cobrança pelo modelo aprovado e deixa a linha no
- * histórico do WhatsApp (enviada, entregue, lida ou falhou, com o motivo).
- * Devolve o id da linha do histórico.
+ * Manda um modelo aprovado e deixa a linha no histórico do WhatsApp (enviada,
+ * entregue, lida ou falhou, com o motivo). Devolve o id da linha do histórico.
  */
-export async function sendCollectionTemplate(m: CollectionSend): Promise<{ ok: boolean; messageId: string | null; error?: string }> {
+export async function sendApprovedTemplate(m: TemplateSend): Promise<{ ok: boolean; messageId: string | null; error?: string; code?: number }> {
+  const entry = { tenantId: m.tenantId, patientId: m.patientId, quoteId: m.quoteId, templateName: m.historyName ?? m.templateName, content: m.content };
   const account = await activeCloudAccount(m.tenantId);
   if (!account) {
-    await recordSkip('not-configured', { tenantId: m.tenantId, patientId: m.patientId, templateName: m.templateName, content: m.content });
+    await recordSkip('not-configured', entry);
     return { ok: false, messageId: null, error: 'not-configured' };
   }
-  const rowId = await openOutboxRow({ tenantId: m.tenantId, patientId: m.patientId, templateName: m.templateName, content: m.content });
+  const rowId = await openOutboxRow(entry);
   if (!rowId) return { ok: false, messageId: null, error: 'outbox-write-failed' };
   let result: SendMessageResult;
+  let code: number | undefined;
   try {
-    const r = await cloudClient(account).sendTemplate(m.to, m.templateName, m.language, m.params);
+    const api = cloudClient(account);
+    let r: { id: string } | null = null;
+    if (m.freeWhenOpen) {
+      const { patientWindowOpen } = await import('@/crm/agenda-mirror');
+      if (await patientWindowOpen(m.tenantId, m.to, m.patientId).catch(() => false)) {
+        r = await api.sendText(m.to, m.content).catch((e) => {
+          if (e instanceof CloudApiError && e.windowClosed) return null;
+          throw e;
+        });
+      }
+    }
+    r ??= await api.sendTemplate(m.to, m.templateName, m.language, m.params);
     result = { success: true, messageId: r.id };
   } catch (e) {
+    if (e instanceof CloudApiError) code = e.code;
     result = { success: false, error: e instanceof CloudApiError ? e.userMessage : 'send-failed' };
   }
   await closeAttempt(rowId, result);
-  return { ok: result.success, messageId: rowId, error: result.success ? undefined : result.error };
+  return { ok: result.success, messageId: rowId, error: result.success ? undefined : friendlyError(result.error ?? 'send-failed'), code };
 }
+
+/** O aviso da régua de cobrança (financeiro completo). */
+export const sendCollectionTemplate = (m: CollectionSend) => sendApprovedTemplate(m);
