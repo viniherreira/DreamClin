@@ -157,11 +157,11 @@ async function runOne(c: { id: string; tenantId: string; message: string; tenant
     }
   }
 
-  const [sent, failed, faltam] = await Promise.all([
-    db.campaignRecipient.count({ where: { campaignId: c.id, status: 'SENT' } }),
-    db.campaignRecipient.count({ where: { campaignId: c.id, status: 'FAILED' } }),
-    db.campaignRecipient.count({ where: { campaignId: c.id, status: 'PENDING' } }),
-  ]);
+  // Uma consulta só: em três, uma mensagem de outra rodada saía entre "enviadas" e
+  // "faltam", e a campanha terminava com uma a menos na conta.
+  const contas = await db.campaignRecipient.groupBy({ by: ['status'], where: { campaignId: c.id }, _count: { _all: true } });
+  const conta = (status: string) => contas.find((x) => x.status === status)?._count._all ?? 0;
+  const [sent, failed, faltam] = [conta('SENT'), conta('FAILED'), conta('PENDING')];
   // Só em campanha aberta: uma rodada com a conta velha não muda a que já terminou.
   await db.campaign.updateMany({ where: { id: c.id, status: 'SENDING' }, data: { sent, failed, ...(faltam === 0 ? { status: 'DONE', finishedAt: now } : {}) } });
   return enviadas;

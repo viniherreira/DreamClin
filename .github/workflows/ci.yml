@@ -1,5 +1,5 @@
 # Confere todo PR e todo push na develop e na main: tipos, lint, testes (os de
-# banco inclusive) e o build do app.
+# banco inclusive), o build do app e as telas que o paciente abre sem login.
 #
 # Os *.db.test.ts rodam contra um Postgres descartável, criado pelo próprio
 # job (serviço "postgres" abaixo) e apagado no fim. Nenhum segredo de verdade
@@ -24,7 +24,9 @@ permissions:
 jobs:
   check:
     name: Typecheck, lint, testes e build
-    runs-on: ubuntu-latest
+    # Versão fixa: o "latest" muda sozinho e o navegador dos testes de tela
+    # (Playwright) só aceita as versões que já conhece.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:
@@ -49,6 +51,12 @@ jobs:
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/clinicaiq_test?schema=public
       # Chave só de teste: a mesma que os testes usam quando não há nenhuma.
       ENCRYPTION_MASTER_KEY: unit-test-master-key-not-a-real-secret
+      # Chaves de mentira do Clerk. "pk_live_" + base64 de "clerk.ci.test$": com uma
+      # "pk_test_" o Clerk manda todo visitante para o site dele antes de abrir a página,
+      # e os testes de tela não passariam da primeira.
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuY2kudGVzdCQ=
+      CLERK_SECRET_KEY: sk_live_mentira
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
 
     steps:
       - uses: actions/checkout@v4
@@ -81,11 +89,14 @@ jobs:
       - name: Testes (unitários e de banco)
         run: pnpm test
 
-      # Build com chaves de mentira: só confere que o app compila.
+      # Build com chaves de mentira: confere que o app compila e serve aos testes de tela.
       - name: Build do app
         run: pnpm --filter @clinicaiq/web build
-        env:
-          # "pk_test_" + base64 de "ci.clerk.accounts.dev$": formato válido, chave inexistente.
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2kuY2xlcmsuYWNjb3VudHMuZGV2JA
-          CLERK_SECRET_KEY: sk_test_ci_chave_de_mentira
-          NEXT_PUBLIC_APP_URL: http://localhost:3000
+
+      # O que o paciente abre sem login (site, orçamento, questionário, agendamento).
+      # As telas da clínica precisam de uma conta no Clerk e ficam de fora.
+      - name: Navegador dos testes de tela
+        run: pnpm --filter @clinicaiq/web exec playwright install --with-deps chromium
+
+      - name: Testes de tela (páginas do paciente)
+        run: pnpm --filter @clinicaiq/web exec playwright test --project=publico

@@ -2,7 +2,9 @@
 
 Dois grupos:
 
-- **publico** (`a11y.spec.ts`): só a landing page. Roda sem banco e sem Clerk.
+- **publico** (`a11y.spec.ts` e `paciente.spec.ts`): o site e o que o paciente abre sem
+  login (orçamento, questionário, agendamento online). Precisa de banco, não do Clerk.
+  Roda no GitHub a cada PR.
 - **logado** (`regressao/`): agenda e orçamentos de verdade, com login. Precisa
   de banco, do Clerk de desenvolvimento e de uma conta de teste.
 
