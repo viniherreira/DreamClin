@@ -158,6 +158,7 @@ export async function ProfileFull({
   extras,
   aba,
   anamnesisAlerts,
+  aestheticAlerts,
   anamnesisMissing,
   clinical,
   finance,
@@ -180,9 +181,11 @@ export async function ProfileFull({
   extras: ProfileExtras;
   aba?: string;
   anamnesisAlerts: { key: string; texto: string; detalhe?: string }[];
+  /** Contraindicações da última ficha de avaliação estética. */
+  aestheticAlerts: { key: string; text: string }[];
   anamnesisMissing: boolean;
   /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
-  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; planBadge: number; evolutions: number; files: number };
+  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number } | null; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
@@ -224,6 +227,7 @@ export async function ProfileFull({
 
   const alertas = [
     ...anamnesisAlerts.map((a) => ({ key: a.key, text: `${a.texto}${a.detalhe ? `: ${a.detalhe}` : ''}` })),
+    ...aestheticAlerts.map((a) => ({ key: `estetica-${a.key}`, text: a.text })),
     ...x.highlights.map((h) => ({ key: h.id, text: `${h.label}: ${h.text}` })),
   ];
   const a = x.attendance;
@@ -418,6 +422,12 @@ export async function ProfileFull({
       tabs: [
         ...(clinical.odontograma ? [{ id: 'odontograma', label: 'Odontograma', badge: clinical.planBadge, locked: !x.canSeeRecord, content: clinical.odontograma }] : []),
         { id: 'anamnese', label: 'Anamnese', badge: anamnesisAlerts.length, alert: anamnesisAlerts.length > 0, locked: !x.canSeeRecord, content: clinical.anamnese },
+        ...(clinical.estetica
+          ? [
+              { id: 'avaliacao-estetica', label: 'Ficha de avaliação', badge: aestheticAlerts.length, alert: aestheticAlerts.length > 0, content: clinical.estetica.avaliacao },
+              { id: 'mapa-aplicacao', label: 'Mapa de aplicação', badge: clinical.estetica.rascunhos, content: clinical.estetica.mapa },
+            ]
+          : []),
         { id: 'evolucoes', label: 'Evoluções', badge: clinical.evolutions, locked: !x.canSeeRecord, content: clinical.evolucoes },
         { id: 'imagens', label: 'Imagens', badge: clinical.files, locked: !x.canSeeRecord, content: clinical.imagens },
         ...(docs && x.canSeeRecord

@@ -34,6 +34,7 @@ import { agendaFinance, AgendaAbort } from '@/fin/agenda-bridge';
 import { timelineAppointment } from '@/lib/timeline-hooks';
 import { appointmentSnapshot, auditAppointment, auditAppointmentDeleted, loadAppointmentAudit } from '@/lib/appointment-audit-server';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { assessmentAlerts } from '@/lib/aesthetic-server';
 import { appointmentBadges, type Badge } from '@/lib/agenda-view';
 import { displayName } from '@/lib/patient-name';
 import { highlightedAnswers, priorityLabel, readCustomAnswers } from '@/lib/patient-fields';
@@ -1043,6 +1044,8 @@ export async function getAppointmentDetail(id: string) {
   const p = appointment.patient;
   // Paciente e agenda novos: nome social, observações marcadas "aparece na agenda" e respostas destacadas.
   const novo = await pacienteAgendaEnabled(tenantId);
+  // Contraindicação da ficha de avaliação estética: só para quem vê o prontuário.
+  const contraindicacoes = await assessmentAlerts(tenantId, patientId);
   const [notasAgenda, campos] = novo
     ? await Promise.all([
         db.patientNote.findMany({ where: { patientId, showInAgenda: true }, orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }], take: 5, select: { id: true, content: true } }),
@@ -1063,7 +1066,7 @@ export async function getAppointmentDetail(id: string) {
     },
     lastVisit: ultimo ? { at: ultimo.startTime, professional: ultimo.professional.name } : null,
     agendaNotes: notasAgenda,
-    alerts: novo ? highlightedAnswers(campos, readCustomAnswers(p.customFields)).map((h) => `${h.label}: ${h.text}`) : [],
+    alerts: [...contraindicacoes.map((c) => c.text), ...(novo ? highlightedAnswers(campos, readCustomAnswers(p.customFields)).map((h) => `${h.label}: ${h.text}`) : [])],
     priority: novo && p.priority ? priorityLabel(p.priorityType) : null,
     /** Paciente e agenda novos: a aba Auditoria. */
     audit: novo,

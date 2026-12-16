@@ -55,6 +55,11 @@ import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { loadProfileExtras } from './profile-data';
 import { ProfileFull } from './_components/profile-full';
 import { docsOverview } from './docs-actions';
+import { contraindicationAlerts } from '@/lib/aesthetic';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
+import { loadAesthetic } from './aesthetic-data';
+import { AssessmentSection } from './_components/assessment-section';
+import { MapSection } from './_components/map-section';
 
 export const metadata = { title: 'Ficha do paciente' };
 
@@ -393,12 +398,15 @@ export default async function PatientPage({
 
   // Paciente e agenda novos (spec 2026-11-18, F2): o perfil com abas agrupadas.
   if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
-    const [extras, modules, podeExportar, docs] = await Promise.all([
+    const temEstetica = record.canSeeRecord && (await hasAestheticTools(acesso.tenantId));
+    const [extras, modules, podeExportar, docs, estetica] = await Promise.all([
       loadProfileExtras(acesso.tenantId, patient.id),
       getTenantModules(acesso.tenantId),
       hasCapability(acesso.tenantId, 'pacientes_exportar'),
       docsOverview(patient.id),
+      temEstetica ? loadAesthetic(acesso.tenantId, patient.id) : null,
     ]);
+    const contra = contraindicationAlerts(estetica?.assessments[0]?.contraindications);
     const travado = <Locked what="ao prontuário" />;
     const financeiro = fin?.can('fin_ver') ? (
       <PatientFinancePanel patient={{ id: patient.id, name: patient.name }} options={finOpcoes} today={clinicToday()} advanced={finAvancado} />
@@ -436,12 +444,18 @@ export default async function PatientPage({
         extras={extras}
         aba={aba}
         anamnesisAlerts={alertas}
+        aestheticAlerts={contra}
         anamnesisMissing={!record.anamnesis}
         clinical={{
           odontograma: !temOdontograma ? null : record.canSeeRecord ? <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
           anamnese: record.canSeeRecord ? <AnamnesisSection patientId={patient.id} initial={record.anamnesis} /> : travado,
           evolucoes: record.canSeeRecord ? <EvolutionsSection patientId={patient.id} evolutions={record.evolutions} professionals={record.professionals} /> : travado,
           imagens: record.canSeeRecord ? <ImagesSection patientId={patient.id} files={record.files} storageEnabled={record.storageEnabled} /> : travado,
+          estetica: estetica && {
+            avaliacao: <AssessmentSection patientId={patient.id} assessments={estetica.assessments} professionals={record.professionals} />,
+            mapa: <MapSection patientId={patient.id} data={estetica} professionals={record.professionals} />,
+            rascunhos: estetica.maps.filter((m) => m.status === 'DRAFT').length,
+          },
           planBadge: plano.length,
           evolutions: record.evolutions.length,
           files: record.files.length,
