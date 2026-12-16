@@ -33,10 +33,13 @@ export function AppHeader({
   crmManager,
   crmAvailable,
   patientPalette = false,
+  products = false,
   finance = false,
 }: {
   /** Paciente e agenda novos: a busca vira a janela do Ctrl+K. */
   patientPalette?: boolean;
+  /** Mostra Produtos e lotes no menu (clínica de estética). */
+  products?: boolean;
   /** Financeiro completo: o menu do celular mostra os mesmos itens da lateral. */
   finance?: boolean;
   /** É Gestor no CRM: o menu do celular mostra o mesmo que a lateral. */
@@ -69,7 +72,7 @@ export function AppHeader({
   const buscaId = useId();
   const [busca, setBusca] = useState('');
   // O menu do celular precisa esconder exatamente o mesmo que a lateral.
-  const itens = navFor(role, space, crmOnly, crmManager, finance, patientPalette);
+  const itens = navFor(role, space, crmOnly, crmManager, finance, patientPalette, products);
   const ativo = activeHref(itens, pathname);
   const atual = itens.find((i) => i.href === ativo);
   // A busca rápida de paciente, como a do topo do Clínica nas Nuvens: Enter abre a lista filtrada.

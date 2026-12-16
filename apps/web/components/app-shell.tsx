@@ -9,7 +9,8 @@ import { AppHeader } from '@/components/app-header';
 import { SegmentProvider } from '@/components/segment-provider';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 import { planScreens, type Space } from '@/components/module-switcher';
-import { getTenantAccess, getTenantModules } from '@/lib/access';
+import { getTenantAccess, getTenantModules, hasCapability } from '@/lib/access';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
 import { standingLabel } from '@/lib/subscription';
 import { can } from '@/lib/permissions';
 import { effectiveRights } from '@/lib/crm-rights';
@@ -89,6 +90,7 @@ export async function AppShell({
   const crmOnly = !modules.clinic;
   const finance = space === 'clinic' && (await financeEnabled(tenant.id));
   const patientAgenda = space === 'clinic' && (await pacienteAgendaEnabled(tenant.id));
+  const products = space === 'clinic' && !crmOnly && (await hasAestheticTools(tenant.id)) && (await hasCapability(tenant.id, 'prontuario'));
 
   const entraNoCrm = modules.crm && seat && can(role, 'crm');
   // Cada plano vê só o que comprou (ver planScreens).
@@ -138,6 +140,7 @@ export async function AppShell({
         crmManager={crmManager}
         finance={finance}
         patientAgenda={patientAgenda}
+        products={products}
         standing={standingLabel(access)}
         collapsed={menuRecolhido === undefined ? undefined : menuRecolhido === '1'}
       />
@@ -160,6 +163,7 @@ export async function AppShell({
           crmAvailable={shownSpace === 'crm' && entraNoCrm ? (me?.crmAvailable ?? true) : undefined}
           patientPalette={patientAgenda}
           finance={finance}
+          products={products}
         />
         <div className="print:hidden">
           <SubscriptionBanner access={access} canManage={can(me?.role, 'planos')} />
