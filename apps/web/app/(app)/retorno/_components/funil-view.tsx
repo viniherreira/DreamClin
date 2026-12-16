@@ -353,8 +353,8 @@ function Vazio({
         ) : emDia > 0 ? (
           <>
             {emDia} {emDia === 1 ? 'paciente está' : 'pacientes estão'} em dia. Retorno leva tempo
-            para amadurecer: uma limpeza feita hoje só vence daqui a seis meses, e uma manutenção de
-            aparelho daqui a um mês.
+            para amadurecer: uma limpeza feita hoje só vence daqui a seis meses, e uma
+            manutenção mensal, daqui a um mês.
           </>
         ) : (
           'Ninguém venceu, ninguém está devendo e ninguém sumiu.'

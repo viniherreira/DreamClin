@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -60,6 +61,7 @@ const REUSO = [
 
 /** Configurações › Geral: como as conversas novas viram negócio (o "Iniciando conversas" do Kommo). */
 export function GeneralSection({ initial }: { initial: CrmPrefs }) {
+  const { t } = useSegment();
   const id = useId();
   const s = useSalvar(initial);
   return (
@@ -97,7 +99,7 @@ export function GeneralSection({ initial }: { initial: CrmPrefs }) {
         <span>
           <span className="block text-sm font-semibold">Tags automáticas</span>
           <span className="block text-xs text-muted-foreground">
-            O negócio ganha a tag dos procedimentos que a pessoa citou na conversa ou no anúncio (implante, clareamento, aparelho…). O
+            O negócio ganha a tag dos procedimentos que a pessoa citou na conversa ou no anúncio ({t('procedimentos_exemplo')}…). O
             primeiro procedimento cadastrado na clínica vira o interesse do negócio. De qual anúncio veio fica na origem do lead, não em tag.
           </span>
         </span>

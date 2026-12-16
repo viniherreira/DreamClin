@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -245,6 +246,7 @@ function gemeaDe(t: Tag, tags: Tag[]): Tag | null {
 }
 
 function Tags({ tags, pending, agir }: { tags: Tag[]; pending: boolean; agir: Agir }) {
+  const { t } = useSegment();
   const [nova, setNova] = useState({ name: '', color: 'violet' });
   const juntar = (de: Tag, para: Tag) => {
     const n = `${de.leads} ${de.leads === 1 ? 'lead' : 'leads'}`;
@@ -330,7 +332,7 @@ Os ${n} de "${de.name}" passam para "${para.name}", e "${de.name}" deixa de exis
       >
         <div className="min-w-40 flex-1">
           <label htmlFor="cfg-nova-tag" className="block text-xs font-medium text-muted-foreground">Nova tag</label>
-          <input id="cfg-nova-tag" value={nova.name} onChange={(e) => setNova((n) => ({ ...n, name: e.target.value }))} placeholder="implante, vip…" className={`${inputCls} mt-1`} />
+          <input id="cfg-nova-tag" value={nova.name} onChange={(e) => setNova((n) => ({ ...n, name: e.target.value }))} placeholder={`${t('procedimento_exemplo').toLowerCase()}, vip…`} className={`${inputCls} mt-1`} />
         </div>
         <ColorSelect value={nova.color} label="Cor da nova tag" onChange={(v) => setNova((n) => ({ ...n, color: v }))} />
         <button type="submit" disabled={pending || !nova.name.trim()} className="btn-primary btn-md inline-flex items-center gap-1.5">

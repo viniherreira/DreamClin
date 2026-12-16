@@ -1,6 +1,8 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
+import { serviceLabel } from '@/lib/document-content';
+import { tenantSegment } from '@/lib/segment-server';
 import { prisma, getTenantClient } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
 import type { ReceiptDocumentProps } from '@clinicaiq/pdf';
@@ -255,7 +257,7 @@ export async function getReceiptData(paymentId: string): Promise<ReceiptDocument
       }
     : undefined;
   const registro = signer?.registration ?? clinic.technicalRegistration ?? '';
-  const servico = /\bCRO\b/i.test(registro) ? 'tratamento odontológico' : 'serviços prestados';
+  const servico = serviceLabel(registro, await tenantSegment(tenantId));
   const amount = Number(payment.amount);
 
   return {

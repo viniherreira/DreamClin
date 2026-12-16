@@ -35,7 +35,7 @@ export type AgendaKey = (typeof AGENDA_KEYS)[number];
 
 const EXEMPLOS: Record<AgendaKey, string> = {
   nome: 'Ana',
-  clinica: 'Clínica Sorriso',
+  clinica: 'Clínica Bem-Estar',
   data: 'quinta-feira, 28/05',
   hora: '14:30',
   profissional: 'Dra. Paula',

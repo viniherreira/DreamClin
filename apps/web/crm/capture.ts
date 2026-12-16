@@ -75,9 +75,9 @@ export interface CaptureRuleInput {
 
 export async function saveCaptureRule(db: TenantPrismaClient, tenantId: string, input: CaptureRuleInput): Promise<Result> {
   const name = input.name.trim().slice(0, 60);
-  if (!name) return { ok: false, message: 'Dê um nome à regra (ex.: Implante).' };
+  if (!name) return { ok: false, message: 'Dê um nome à regra (ex.: Avaliação).' };
   const keywords = cleanCaptureKeywords(input.keywords);
-  if (keywords.length === 0) return { ok: false, message: 'Escreva pelo menos uma palavra (ex.: implante).' };
+  if (keywords.length === 0) return { ok: false, message: 'Escreva pelo menos uma palavra (ex.: avaliação).' };
   const tagIds = [...new Set(input.tagIds)];
   const pipelineId = input.pipelineId || null;
   const source = input.source && SOURCES.includes(input.source) ? input.source : null;

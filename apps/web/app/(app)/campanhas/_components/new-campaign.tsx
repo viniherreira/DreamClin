@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { Loader2, Search, X } from 'lucide-react';
 import {
@@ -22,6 +23,7 @@ const FILTERS: { id: AudienceFilter; label: string; hint: string }[] = [
 ];
 
 export function NewCampaign({ texts, room, onClose }: { texts: CampaignText[]; room: number; onClose: () => void }) {
+  const { t } = useSegment();
   const titleId = useId();
   const [filter, setFilter] = useState<AudienceFilter>('todos');
   const [procedureId, setProcedureId] = useState('');
@@ -265,7 +267,7 @@ export function NewCampaign({ texts, room, onClose }: { texts: CampaignText[]; r
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={80}
-                  placeholder="Ex: Promoção de clareamento"
+                  placeholder={`Ex: ${t('promocao_exemplo')}`}
                   className="mt-1 h-10 w-full rounded-md border border-border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 />
                 <fieldset className="mt-3">

@@ -86,7 +86,7 @@ export function readReminderDays(raw: unknown): number[] {
 
 const EXEMPLO: Record<string, string> = {
   nome: 'Ana',
-  clinica: 'Clínica Sorriso',
+  clinica: 'Clínica Bem-Estar',
   data: 'quinta-feira, 28/05',
   hora: '14:30',
   profissional: 'Dra. Paula',

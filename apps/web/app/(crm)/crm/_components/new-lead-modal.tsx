@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -37,6 +38,7 @@ export function NewLeadModal({
   /** Colunas do funil aberto: o lead entra na primeira. Sem elas, no funil principal. */
   stages?: BoardStage[];
 }) {
+  const { t } = useSegment();
   const entrada = stages?.[0];
   const [form, setForm] = useState({
     name: '',
@@ -182,7 +184,7 @@ export function NewLeadModal({
                 <label htmlFor="novo-lead-title" className={labelCls}>
                   Negócio <span className="text-xs font-normal text-muted-foreground">(opcional)</span>
                 </label>
-                <input id="novo-lead-title" placeholder="Implante, clareamento…" value={form.title} onChange={(e) => set('title')(e.target.value)} className={inputCls} {...campo('title')} />
+                <input id="novo-lead-title" placeholder={`Ex.: ${t('procedimentos_exemplo')}`} value={form.title} onChange={(e) => set('title')(e.target.value)} className={inputCls} {...campo('title')} />
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

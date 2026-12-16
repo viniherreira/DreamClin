@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Send, Users, X } from 'lucide-react';
@@ -100,6 +101,7 @@ export function BroadcastForm({
   /** O público veio da busca de leads ("Transmissão para estes leads"). */
   fromSearch?: boolean;
 }) {
+  const seg = useSegment();
   const id = useId();
   const router = useRouter();
   const [nome, setNome] = useState('');
@@ -221,7 +223,7 @@ export function BroadcastForm({
       <div className="min-w-0 space-y-6">
         <div>
           <label htmlFor={`${id}-nome`} className="block text-xs font-medium text-muted-foreground">Nome (só para a equipe)</label>
-          <input id={`${id}-nome`} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} placeholder="Promoção de clareamento de outubro" className={`${inputCls} mt-1`} />
+          <input id={`${id}-nome`} value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} placeholder={`${seg.t('promocao_exemplo')} de outubro`} className={`${inputCls} mt-1`} />
         </div>
 
         <section aria-labelledby={`${id}-publico`} className="space-y-5 rounded-xl border border-border bg-surface p-4 sm:p-5">
@@ -455,7 +457,7 @@ export function BroadcastForm({
               id={`${id}-busca`}
               value={aud.search}
               onChange={(e) => set('search', e.target.value.slice(0, 80))}
-              placeholder="Ex.: clareamento"
+              placeholder={`Ex.: ${seg.t('tratamento_exemplo')}`}
               className={`${inputCls} mt-1.5 max-w-sm`}
             />
           </div>
@@ -510,7 +512,7 @@ export function BroadcastForm({
                 onChange={(e) => setTexto(e.target.value)}
                 rows={4}
                 maxLength={1000}
-                placeholder="Oi {nome}! Em outubro o clareamento está com 20% de desconto. Quer agendar uma avaliação?"
+                placeholder={`Oi {nome}! Em outubro, ${seg.t('tratamento_exemplo')} está com 20% de desconto. Quer agendar uma avaliação?`}
                 className="w-full rounded-lg border border-border bg-background p-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
               <p className="text-xs text-muted-foreground">Sem a API oficial, as mensagens são só simuladas (desenvolvimento).</p>
