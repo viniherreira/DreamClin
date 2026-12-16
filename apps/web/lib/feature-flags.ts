@@ -60,3 +60,18 @@ export const clinicTemplatesEnabled = cache(async (tenantId: string): Promise<bo
   const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
+
+/**
+ * Bandeira do tipo de clínica (Odontologia ou Estética, spec 2026-12-15). A
+ * troca em Configurações aparece primeiro só na conta em cortesia do dono;
+ * `TIPO_DE_CLINICA=todos` na Vercel libera para todas e liga a pergunta no
+ * cadastro. O tipo já gravado vale sempre, com ou sem a bandeira.
+ */
+export const clinicTypeEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (clinicTypeAtSignUp()) return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});
+
+/** No cadastro ainda não existe clínica: só a liberação geral conta. */
+export const clinicTypeAtSignUp = (): boolean => process.env.TIPO_DE_CLINICA === 'todos';
