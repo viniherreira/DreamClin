@@ -11,6 +11,8 @@ const brl = (cents: number) =>
 
 /** Cada estágio tem cor própria porque a recepcionista lê a coluna, não o texto. */
 const TOM: Record<string, string> = {
+  REVISAO: 'bg-teal-100 text-teal-900 dark:bg-teal-950 dark:text-teal-200',
+  PACOTE: 'bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200',
   DEVENDO: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
   ATRASADO: 'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200',
   VENCIDO: 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200',
@@ -18,7 +20,9 @@ const TOM: Record<string, string> = {
   SUMIDO: 'bg-surface-alt text-muted-foreground',
 };
 
-const ORDEM_FUNIL: Estagio[] = ['DEVENDO', 'ATRASADO', 'VENCIDO', 'A_VENCER', 'SUMIDO'];
+/** Só aparecem quando há alguém: nem toda clínica usa revisão ou vende pacote. */
+const SO_COM_GENTE: Estagio[] = ['REVISAO', 'PACOTE'];
+const ORDEM_FUNIL: Estagio[] = ['REVISAO', 'PACOTE', 'DEVENDO', 'ATRASADO', 'VENCIDO', 'A_VENCER', 'SUMIDO'];
 
 export function FunilView({ data }: { data: FunilData }) {
   const [estagio, setEstagio] = useState<Estagio | 'TODOS'>('TODOS');
@@ -58,7 +62,7 @@ export function FunilView({ data }: { data: FunilData }) {
           hint="orçamento aprovado em aberto"
           destaque
         />
-        {ORDEM_FUNIL.map((e) => (
+        {ORDEM_FUNIL.filter((e) => !SO_COM_GENTE.includes(e) || (data.porEstagio[e] ?? 0) > 0).map((e) => (
           <Cartao
             key={e}
             rotulo={ESTAGIO_LABEL[e]}
@@ -381,7 +385,7 @@ function Vazio({
           {semRecorrencia}{' '}
           {semRecorrencia === 1 ? 'procedimento está' : 'procedimentos estão'} sem periodicidade
           configurada. É ela que faz o paciente aparecer nesta fila quando vencer.{' '}
-          <Link href="/configuracoes#atendimento" className="underline">
+          <Link href="/procedimentos" className="underline">
             Configurar agora
           </Link>
         </p>

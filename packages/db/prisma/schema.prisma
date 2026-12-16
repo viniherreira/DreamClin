@@ -241,6 +241,11 @@ model Tenant {
   uploadSessions         UploadSession[]
   questionnaires         Questionnaire[]
   questionnaireRequests  QuestionnaireRequest[]
+  patientPackages        PatientPackage[]
+  packageSessions        PackageSession[]
+  beforeAfterPhotos      BeforeAfterPhoto[]
+  imageConsents          ImageConsent[]
+  returnNotices          ReturnNotice[]
 
   @@map("tenants")
 }
@@ -413,6 +418,10 @@ model Patient {
   conversations        Conversation[]
   financialTitles      FinancialTitle[]
   walletEntries        WalletEntry[]
+  packages             PatientPackage[]
+  beforeAfterPhotos    BeforeAfterPhoto[]
+  imageConsents        ImageConsent[]
+  returnNotices        ReturnNotice[]
 
   @@unique([tenantId, controlNumber])
   @@index([tenantId])
@@ -485,6 +494,8 @@ model TreatmentPlanItem {
   procedureId String?
   description String
   teeth       Int[]     @default([])
+  /// Região do corpo ou do rosto (clínica de estética): "Testa, glabela".
+  region      String?
   quantity    Int       @default(1)
   priceCents  Int       @default(0)
   doneAt      DateTime?
@@ -888,8 +899,9 @@ model PatientDocument {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  tenant     Tenant             @relation(fields: [tenantId], references: [id])
-  signatures SignatureRequest[]
+  tenant        Tenant             @relation(fields: [tenantId], references: [id])
+  signatures    SignatureRequest[]
+  imageConsents ImageConsent[]
 
   @@index([tenantId, patientId, createdAt(sort: Desc)])
   @@map("patient_documents")
@@ -956,6 +968,8 @@ model UploadSession {
   token       String   @unique
   expiresAt   DateTime
   uploads     Int      @default(0)
+  /// Fotos de antes e depois pelo celular: { appointmentId, procedureId }. Nulo = anexo comum.
+  beforeAfter Json?
   createdById String?
   createdAt   DateTime @default(now())
 
@@ -1192,6 +1206,15 @@ model Procedure {
   /// Quantos dias além do vencimento ainda contam como normal. Passou disso, a
   /// pessoa está atrasada de verdade.
   recurrenceGraceDays    Int? @default(120)
+  /// Revisão depois do atendimento (toxina: 15 dias). O paciente entra no Retorno nessa data.
+  reviewAfterDays        Int?
+
+  /// Pacote que o orçamento sugere para este procedimento ("Laser, 10 sessões").
+  /// Nulo em `packageSessions` = não é vendido em pacote.
+  packageSessions       Int?
+  packagePrice          Decimal? @db.Decimal(10, 2)
+  packageValidityMonths Int?
+  packageIntervalDays   Int?
 
   active      Boolean   @default(true)
   deletedAt   DateTime?
@@ -1379,6 +1402,11 @@ model QuoteItem {
   discountPercent Decimal? @default(0) @db.Decimal(5, 2)
   total           Decimal  @db.Decimal(10, 2)
 
+  /// Item vendido como pacote: quantas sessões cada unidade dá. Nulo = item comum.
+  packageSessions       Int?
+  packageValidityMonths Int?
+  packageIntervalDays   Int?
+
   quote     Quote      @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   procedure Procedure? @relation(fields: [procedureId], references: [id])
 
@@ -1526,8 +1554,9 @@ model PatientFile {
   createdById   String?
   createdAt     DateTime @default(now())
 
-  tenant  Tenant  @relation(fields: [tenantId], references: [id])
-  patient Patient @relation(fields: [patientId], references: [id])
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  patient     Patient           @relation(fields: [patientId], references: [id])
+  beforeAfter BeforeAfterPhoto?
 
   @@index([tenantId, patientId, createdAt(sort: Desc)])
   @@map("patient_files")
@@ -3603,4 +3632,123 @@ model GoogleAdClick {
   @@unique([tenantId, code])
   @@index([tenantId, createdAt])
   @@map("google_ad_clicks")
+}
+
+// ─── Estética 2 e retornos (F3, spec 2026-12-15) ─────────────────────────────
+
+/// Pacote de sessões que nasceu de um item de orçamento aprovado. As sessões
+/// feitas não ficam aqui: são os agendamentos atendidos que apontam para o mesmo
+/// item do orçamento (`AppointmentItem.quoteItemId`), mais as lançadas à mão.
+model PatientPackage {
+  id           String    @id @default(cuid())
+  tenantId     String
+  patientId    String
+  quoteId      String
+  quoteItemId  String    @unique
+  procedureId  String?
+  name         String
+  sessions     Int
+  /// Valor de uma sessão, para a produção e a comissão de cada atendimento.
+  sessionPrice Decimal   @db.Decimal(10, 2)
+  intervalDays Int?
+  boughtOn     DateTime  @db.Date
+  expiresOn    DateTime? @db.Date
+  /// A regra da clínica no dia da venda: faltar gasta a sessão?
+  missConsumes Boolean   @default(false)
+  /// O orçamento foi reaberto: o pacote deixou de valer.
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  patient Patient          @relation(fields: [patientId], references: [id])
+  adjusts PackageSession[]
+
+  @@index([tenantId, patientId])
+  @@index([tenantId, quoteId])
+  @@map("patient_packages")
+}
+
+/// Sessão lançada à mão (feita antes do DreamClin ou fora da agenda).
+model PackageSession {
+  id          String   @id @default(cuid())
+  tenantId    String
+  packageId   String
+  quantity    Int      @default(1)
+  doneOn      DateTime @db.Date
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  tenant  Tenant         @relation(fields: [tenantId], references: [id])
+  package PatientPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, packageId])
+  @@map("package_sessions")
+}
+
+/// O que faz de um anexo uma foto de antes e depois: o ângulo, o atendimento e o procedimento.
+model BeforeAfterPhoto {
+  id            String   @id @default(cuid())
+  tenantId      String
+  patientId     String
+  fileId        String   @unique
+  appointmentId String
+  procedureId   String?
+  /// FRENTE, DIR_45, ESQ_45, PERFIL_DIR, PERFIL_ESQ ou LIVRE.
+  angle         String
+  /// Nome do ângulo livre ("Abdômen de frente").
+  angleLabel    String?
+  takenOn       DateTime @db.Date
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id])
+  patient Patient     @relation(fields: [patientId], references: [id])
+  file    PatientFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId, takenOn])
+  @@map("before_after_photos")
+}
+
+/// Consentimento de uso de imagem, assinado pelo fluxo de assinatura. Vale
+/// quando o documento está assinado e o paciente não retirou.
+model ImageConsent {
+  id          String    @id @default(cuid())
+  tenantId    String
+  patientId   String
+  /// CLINICAL (uso clínico) ou DISCLOSURE (rede social, site).
+  kind        String
+  documentId  String
+  revokedAt   DateTime?
+  revokedById String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  patient  Patient         @relation(fields: [patientId], references: [id])
+  document PatientDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, patientId])
+  @@index([documentId])
+  @@map("image_consents")
+}
+
+/// Lembrete de retorno que já saiu pelo WhatsApp: um por paciente, procedimento e data.
+model ReturnNotice {
+  id          String   @id @default(cuid())
+  tenantId    String
+  patientId   String
+  procedureId String
+  /// REVIEW (revisão) ou REPEAT (hora de repetir).
+  kind        String
+  dueOn       DateTime @db.Date
+  sent        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@unique([tenantId, patientId, procedureId, kind, dueOn])
+  @@map("return_notices")
 }

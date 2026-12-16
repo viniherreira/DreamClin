@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { listQuoteProcedures, listQuoteProfessionals, defaultValidUntil, getQuotePatient, planQuoteItems, treatmentPlanQuoteItems } from '../actions';
 import { QuoteBuilder } from '../_components/quote-builder';
+import { currentAccess } from '@/lib/guard';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
 
 export const metadata = { title: 'Novo orçamento' };
 
@@ -12,6 +14,7 @@ export default async function NovoOrcamentoPage({
   searchParams: Promise<{ patientId?: string; plano?: string; planoId?: string }>;
 }) {
   const sp = await searchParams;
+  const acesso = await currentAccess();
   const [procedures, professionals, validUntil, patient, plano] = await Promise.all([
     listQuoteProcedures(),
     listQuoteProfessionals(),
@@ -50,6 +53,7 @@ export default async function NovoOrcamentoPage({
         today={clinicToday()}
         initialPatient={patient ?? undefined}
         initialItems={plano.length ? plano : undefined}
+        sellsPackages={acesso ? await hasAestheticTools(acesso.tenantId) : false}
       />
     </div>
   );

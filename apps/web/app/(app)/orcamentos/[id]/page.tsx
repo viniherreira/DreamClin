@@ -7,6 +7,7 @@ import { QuotePayments } from '../_components/quote-payments';
 import { QUOTE_STATUS, formatBRL, quoteCode } from '../_components/constants';
 import { requireCapability } from '@/lib/guard';
 import { describePayment } from '@/lib/payment-terms';
+import { itemPackageText } from '@/lib/packages';
 import { getReceiptMethods } from '@/lib/clinic-settings';
 import { clinicDayOf, clinicToday, instantDateBR, instantDateTimeShortBR, wallDateBR } from '@/lib/tz';
 
@@ -114,6 +115,7 @@ export default async function OrcamentoDetailPage({ params }: { params: Promise<
                 <td className="px-4 py-3">
                   <span className="font-medium">{it.name}</span>
                   {it.description && <span className="block text-xs text-muted-foreground">{it.description}</span>}
+                  {it.packageSessions && <span className="block text-xs text-muted-foreground">{itemPackageText(it)}</span>}
                 </td>
                 <td className="px-4 py-3 text-center tabular-nums">{it.quantity}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{formatBRL(it.unitPrice)}</td>

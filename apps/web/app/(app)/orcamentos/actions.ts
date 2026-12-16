@@ -37,6 +37,9 @@ import { valorPorExtenso } from '@/lib/extenso';
 import { clinicToday, instantDateBR, instantDateLongBR, instantDateTimeBR, wallDateBR } from '@/lib/tz';
 import { facesText, isKind, KINDS } from '@/lib/odontogram';
 import { computeQuoteTotals, quoteDiscountError, readDiscountValue } from '@/lib/quote-totals';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
+import { itemPackageText, MAX_PACKAGE_INTERVAL, MAX_PACKAGE_MONTHS, MAX_PACKAGE_SESSIONS, readPackageTerms } from '@/lib/packages';
+import { cancelPackagesTx, createPackagesTx, packageBlocksQuoteChange } from '@/lib/packages-server';
 
 // ─── Auth ──────────────────────────────────────────────────────────────────────
 
@@ -223,11 +226,17 @@ export async function listQuoteProcedures() {
       maxDiscountPercent: true,
       durationMinutes: true,
       internalCode: true,
+      packageSessions: true,
+      packagePrice: true,
+      packageValidityMonths: true,
+      packageIntervalDays: true,
       category: { select: { name: true } },
     },
   });
-  return procedures.map(({ category, ...p }) => ({
+  const vendePacote = await hasAestheticTools(tenantId);
+  return procedures.map(({ category, packageSessions, packagePrice, packageValidityMonths, packageIntervalDays, ...p }) => ({
     ...p,
+    package: vendePacote && packageSessions ? { sessions: packageSessions, price: packagePrice != null ? Number(packagePrice) : null, months: packageValidityMonths, intervalDays: packageIntervalDays } : null,
     category: category?.name ?? null,
     basePrice: Number(p.basePrice),
     maxDiscountPercent: p.maxDiscountPercent != null ? Number(p.maxDiscountPercent) : null,
@@ -289,7 +298,7 @@ export async function treatmentPlanQuoteItems(patientId: string, planId: string)
   const itens = await db.treatmentPlanItem.findMany({
     where: { planId, plan: { patientId }, doneAt: null },
     orderBy: { order: 'asc' },
-    select: { id: true, procedureId: true, description: true, quantity: true, priceCents: true },
+    select: { id: true, procedureId: true, description: true, region: true, quantity: true, priceCents: true },
   });
   const procs = await db.procedure.findMany({
     where: { id: { in: itens.map((i) => i.procedureId).filter((x): x is string => Boolean(x)) } },
@@ -302,7 +311,7 @@ export async function treatmentPlanQuoteItems(patientId: string, planId: string)
       key: `plano-${i.id}`,
       procedureId: p?.id ?? null,
       name: (p?.name ?? i.description).slice(0, 160),
-      description: p && i.description !== p.name ? i.description.slice(0, 160) : '',
+      description: (i.region || (p && i.description !== p.name ? i.description : '')).slice(0, 160),
       unitPrice: i.priceCents / 100,
       quantity: i.quantity,
       discountPercent: 0,
@@ -330,6 +339,10 @@ const itemSchema = z.object({
   unitPrice: z.coerce.number().min(0),
   quantity: z.coerce.number().int().min(1).max(999),
   discountPercent: z.coerce.number().min(0).max(100).default(0),
+  /** Item vendido como pacote de sessões. */
+  packageSessions: z.coerce.number().int().min(2, 'O pacote tem pelo menos 2 sessões').max(MAX_PACKAGE_SESSIONS).nullable().optional(),
+  packageValidityMonths: z.coerce.number().int().min(1).max(MAX_PACKAGE_MONTHS).nullable().optional(),
+  packageIntervalDays: z.coerce.number().int().min(1).max(MAX_PACKAGE_INTERVAL).nullable().optional(),
 });
 
 const quoteSchema = z.object({
@@ -397,6 +410,18 @@ function termsData(data: z.infer<typeof quoteSchema>) {
   };
 }
 
+/**
+ * Os campos de pacote de cada item. Pacote é da clínica de estética: nas outras,
+ * o que vier da tela é ignorado e o item é um item comum.
+ */
+async function packageFields(tenantId: string) {
+  const vende = await hasAestheticTools(tenantId);
+  return (it: z.infer<typeof itemSchema>) => {
+    const p = vende ? readPackageTerms(it) : null;
+    return { packageSessions: p?.sessions ?? null, packageValidityMonths: p?.months ?? null, packageIntervalDays: p?.intervalDays ?? null };
+  };
+}
+
 export async function createQuote(
   _prev: QuoteFormState | null,
   formData: FormData,
@@ -427,6 +452,7 @@ export async function createQuote(
   });
   if (foreign) return { success: false, errors: {}, message: refErrorMessage(foreign) };
 
+  const pacote = await packageFields(tenantId);
   const criar = (number: number) => prisma.quote.create({
     data: {
       tenantId,
@@ -454,6 +480,7 @@ export async function createQuote(
           quantity: it.quantity,
           discountPercent: it.discountPercent,
           total: lines[i],
+          ...pacote(it),
         })),
       },
     },
@@ -516,6 +543,7 @@ export async function updateQuote(
   });
   if (foreign) return { success: false, errors: {}, message: refErrorMessage(foreign) };
 
+  const pacote = await packageFields(tenantId);
   await prisma.$transaction([
     prisma.quoteItem.deleteMany({ where: { quoteId: id } }),
     prisma.quote.update({
@@ -540,6 +568,7 @@ export async function updateQuote(
             quantity: it.quantity,
             discountPercent: it.discountPercent,
             total: lines[i],
+            ...pacote(it),
           })),
         },
       },
@@ -846,9 +875,14 @@ export async function acceptQuote(id: string): Promise<{ ok: boolean; message?: 
   if (quote.status === 'REJECTED') return { ok: false, message: 'Este orçamento foi recusado e não pode ser aprovado.' };
 
   // Só muda se ninguém aprovou no meio tempo: aprovar de novo não pode trocar a data da aprovação.
-  const mudou = await prisma.quote.updateMany({
-    where: { id, tenantId, status: { in: ['DRAFT', 'SENT', 'VIEWED', 'EXPIRED'] } },
-    data: { status: 'ACCEPTED', acceptedAt: new Date(), rejectedAt: null, rejectReason: null, updatedById: userId },
+  // O pacote de sessões nasce junto: aprovado sem pacote deixaria a sessão ser cobrada de novo.
+  const mudou = await prisma.$transaction(async (tx) => {
+    const r = await tx.quote.updateMany({
+      where: { id, tenantId, status: { in: ['DRAFT', 'SENT', 'VIEWED', 'EXPIRED'] } },
+      data: { status: 'ACCEPTED', acceptedAt: new Date(), rejectedAt: null, rejectReason: null, updatedById: userId },
+    });
+    if (r.count) await createPackagesTx(tx, tenantId, id);
+    return r;
   });
   if (mudou.count === 0) return { ok: false, message: 'Este orçamento acabou de mudar. Atualize a página.' };
   await prisma.auditLog.create({
@@ -888,6 +922,8 @@ export async function reopenQuote(id: string): Promise<{ ok: boolean; message?: 
   if (!quote) return { ok: false, message: 'Orçamento não encontrado' };
 
   if (quote.status === 'DRAFT') return { ok: false, message: 'Este orçamento já está em rascunho.' };
+  const usado = await packageBlocksQuoteChange(prisma, tenantId, id);
+  if (usado) return { ok: false, message: usado };
 
   // Só se a situação ainda é a que a gente leu: o paciente pode responder pelo link no meio tempo.
   const mudou = await prisma.quote.updateMany({
@@ -899,6 +935,7 @@ export async function reopenQuote(id: string): Promise<{ ok: boolean; message?: 
     data: { tenantId, userId, action: 'REOPEN', entity: 'Quote', entityId: id },
   });
   if (quote.status === 'ACCEPTED') {
+    await cancelPackagesTx(prisma, tenantId, id);
     // Financeiro completo: as parcelas que ainda não receberam nada são canceladas.
     const fin = await bridge(tenantId);
     if (fin) await bridgeQuoteReopened(fin, id);
@@ -931,6 +968,8 @@ export async function deleteQuote(id: string): Promise<{ ok: true } | { ok: fals
     select: { patientId: true },
   });
   if (!quote) return { ok: false, message: 'Orçamento não encontrado. Atualize a página.' };
+  const usado = await packageBlocksQuoteChange(prisma, tenantId, id);
+  if (usado) return { ok: false, message: usado };
 
   // Financeiro completo: orçamento com pagamento não se exclui (estorna primeiro);
   // sem pagamento, os títulos em aberto são cancelados junto.
@@ -944,6 +983,7 @@ export async function deleteQuote(id: string): Promise<{ ok: true } | { ok: fals
   // orphaned and still counted in the financial totals. Remove them together.
   await prisma.$transaction([
     prisma.payment.deleteMany({ where: { quoteId: id, tenantId } }),
+    prisma.patientPackage.deleteMany({ where: { quoteId: id, tenantId } }),
     prisma.quote.delete({ where: { id, tenantId } }),
   ]);
   await prisma.auditLog.create({
@@ -1002,7 +1042,7 @@ async function loadQuoteForDocument(id: string) {
       : undefined,
     items: quote.items.map((it) => ({
       name: it.name,
-      description: it.description ?? undefined,
+      description: [it.description, itemPackageText(it)].filter(Boolean).join('. ') || undefined,
       quantity: it.quantity,
       unitPrice: Number(it.unitPrice),
       discountPercent: Number(it.discountPercent ?? 0),

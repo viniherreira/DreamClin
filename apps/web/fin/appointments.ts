@@ -2,11 +2,13 @@ import 'server-only';
 
 import { Prisma, type TenantPrismaClient } from '@clinicaiq/db';
 import { itemTotal, startBlocked, type Billing } from '@/lib/financeiro/billing';
-import { competenceOf, dateToDay, isDay, type Day } from '@/lib/financeiro/dates';
+import { competenceOf, dateToDay, dayBR, isDay, type Day } from '@/lib/financeiro/dates';
 import { SYSTEM_CATEGORY } from '@/lib/financeiro/defaults';
 import type { InstallmentInterval } from '@/lib/financeiro/installments';
 import { fromCents, toCents } from '@/lib/financeiro/money';
 import type { FinanceSettings } from '@/lib/financeiro/settings';
+import { coveringPackage, loadPackages, lockPackagesTx } from '@/lib/packages-server';
+import { packageFree, sessionPriceCents, validOn } from '@/lib/packages';
 import { billingFor, ensureItemsTx, refreshBillingTx } from './billing-sync';
 import { generateCommissionsTx, refreshPendingCommissionsTx } from './commission';
 import { categoryId } from './setup';
@@ -39,16 +41,22 @@ export interface ItemInput {
   discountCents: number;
   /** Item de um orçamento aprovado do paciente: não gera cobrança nova. */
   quoteItemId?: string | null;
+  /** A pessoa escolheu cobrar à parte: não usa a sessão do pacote do paciente. */
+  charge?: boolean;
 }
 
 export const MAX_ITEMS = 30;
 
-/** O que ainda falta executar de cada item dos orçamentos aprovados do paciente ("Trazer do orçamento"). */
+/**
+ * O que ainda falta executar de cada item dos orçamentos aprovados do paciente ("Trazer do orçamento").
+ * Item vendido como pacote conta por sessão: o preço é o de uma sessão, e o que
+ * já foi feito vem do pacote (com a falta que gasta sessão e o lançado à mão).
+ */
 export async function quoteItemsFor(db: Db, tenantId: string, patientId: string, exceptAppointmentId?: string | null) {
   const orcamentos = await db.quote.findMany({
     where: { tenantId, patientId, status: 'ACCEPTED' },
     orderBy: { number: 'desc' },
-    select: { id: true, number: true, items: { select: { id: true, procedureId: true, name: true, quantity: true, unitPrice: true, total: true } } },
+    select: { id: true, number: true, items: { select: { id: true, procedureId: true, name: true, quantity: true, unitPrice: true, total: true, packageSessions: true } } },
   });
   const ids = orcamentos.flatMap((q) => q.items.map((i) => i.id));
   if (!ids.length) return [];
@@ -59,24 +67,56 @@ export async function quoteItemsFor(db: Db, tenantId: string, patientId: string,
     _sum: { quantity: true },
   });
   const usado = new Map(usados.map((u) => [u.quoteItemId!, u._sum.quantity ?? 0]));
+  const temPacote = orcamentos.some((q) => q.items.some((i) => i.packageSessions));
+  const pacotes = new Map((temPacote ? await loadPackages(db, tenantId, { patientId, exceptAppointmentId }) : []).map((p) => [p.quoteItemId, p]));
   return orcamentos.flatMap((q) =>
-    q.items.map((i) => ({
-      quoteItemId: i.id,
-      quoteId: q.id,
-      quoteNumber: q.number,
-      procedureId: i.procedureId,
-      name: i.name,
-      unitPriceCents: toCents(i.unitPrice),
-      quantity: i.quantity,
-      remaining: Math.max(0, i.quantity - (usado.get(i.id) ?? 0)),
-    })),
+    q.items.map((i) => {
+      const p = pacotes.get(i.id);
+      const quantity = p?.sessions ?? i.quantity * (i.packageSessions ?? 1);
+      return {
+        quoteItemId: i.id,
+        quoteId: q.id,
+        quoteNumber: q.number,
+        procedureId: i.procedureId,
+        name: i.name,
+        unitPriceCents: i.packageSessions ? (p?.sessionPriceCents ?? sessionPriceCents(toCents(i.total), quantity)) : toCents(i.unitPrice),
+        quantity,
+        remaining: p ? packageFree(p.sessions, p.usage) : Math.max(0, quantity - (usado.get(i.id) ?? 0)),
+        /** Até quando o pacote vale (nulo: sem validade, ou não é pacote). */
+        expiresOn: p?.expiresOn ?? null,
+        isPackage: Boolean(i.packageSessions),
+      };
+    }),
   );
 }
 
+/**
+ * Procedimento que está num pacote do paciente sai como sessão do pacote, sem
+ * ninguém escolher: o que já foi cobrado no orçamento não é cobrado de novo.
+ */
+async function withPackages(tx: Tx, tenantId: string, patientId: string, appointmentId: string, day: Day, items: readonly ItemInput[]): Promise<ItemInput[]> {
+  await lockPackagesTx(tx, tenantId, patientId);
+  if (!items.some((i) => i.procedureId && !i.quoteItemId && !i.charge)) return [...items];
+  const pacotes = await loadPackages(tx, tenantId, { patientId, exceptAppointmentId: appointmentId });
+  if (!pacotes.length) return [...items];
+  const usados = new Map<string, number>();
+  const usa = (id: string, q: number) => usados.set(id, (usados.get(id) ?? 0) + q);
+  for (const i of items) if (i.quoteItemId) usa(i.quoteItemId, i.quantity);
+  return items.map((i) => {
+    if (!i.procedureId || i.quoteItemId || i.charge) return i;
+    const p = coveringPackage(pacotes, i.procedureId, day, i.quantity, usados);
+    if (!p) return i;
+    usa(p.quoteItemId, i.quantity);
+    return { ...i, quoteItemId: p.quoteItemId, unitPriceCents: p.sessionPriceCents, discountCents: 0 };
+  });
+}
+
 /** Troca os itens do agendamento. O primeiro item com procedimento continua sendo o "procedimento do agendamento". */
-export async function saveItemsTx(tx: Tx, env: ApptEnv, appointmentId: string, items: readonly ItemInput[]): Promise<ApptResult<{ billing: Billing }>> {
-  const a = await tx.appointment.findFirst({ where: { tenantId: env.tenantId, id: appointmentId }, select: { id: true, patientId: true, status: true, procedureId: true } });
+export async function saveItemsTx(tx: Tx, env: ApptEnv, appointmentId: string, entrada: readonly ItemInput[]): Promise<ApptResult<{ billing: Billing }>> {
+  const a = await tx.appointment.findFirst({ where: { tenantId: env.tenantId, id: appointmentId }, select: { id: true, patientId: true, status: true, procedureId: true, startTime: true } });
   if (!a) return no('Agendamento não encontrado.');
+  const dia = dateToDay(a.startTime);
+  const items = await withPackages(tx, env.tenantId, a.patientId, a.id, dia, entrada);
   if (items.length > MAX_ITEMS) return no(`Um agendamento aceita até ${MAX_ITEMS} procedimentos.`);
   if (a.status === 'ATTENDED' && !env.settings.editItemsAfterAttended) return no('A clínica não permite mudar os procedimentos depois de atendido.');
 
@@ -98,6 +138,7 @@ export async function saveItemsTx(tx: Tx, env: ApptEnv, appointmentId: string, i
     for (const [id, qtd] of pedido) {
       const q = disponiveis.get(id);
       if (!q) return no('Um dos itens não é de um orçamento aprovado deste paciente.');
+      if (!validOn(q.expiresOn, dia)) return no(`O pacote "${q.name}" venceu em ${dayBR(q.expiresOn!)}. Mude a validade na ficha do paciente, em Pacotes, ou cobre à parte.`);
       if (qtd > q.remaining) return no(`"${q.name}" do orçamento ORC-${String(q.quoteNumber).padStart(4, '0')} só tem ${q.remaining} para executar.`);
     }
   }

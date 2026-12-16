@@ -15,7 +15,7 @@ async function Content({
 }) {
   const active = situacao === 'true' ? true : situacao === 'false' ? false : undefined;
 
-  const [{ procedures, total, pages, categories }, professionals] = await Promise.all([
+  const [{ procedures, total, pages, categories, extras }, professionals] = await Promise.all([
     listProcedures({ search, categoryId: categoryId || undefined, active, sort, dir, page }),
     listProfessionals(),
   ]);
@@ -33,6 +33,7 @@ async function Content({
       active={situacao}
       sort={sort}
       dir={dir}
+      extras={extras}
     />
   );
 }

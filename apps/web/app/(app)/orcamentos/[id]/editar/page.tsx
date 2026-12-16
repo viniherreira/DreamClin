@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { getQuote, listQuoteProcedures, listQuoteProfessionals, defaultValidUntil } from '../../actions';
 import { QuoteBuilder } from '../../_components/quote-builder';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
 
 export const metadata = { title: 'Editar orçamento' };
 
@@ -48,6 +49,9 @@ export default async function EditarOrcamentoPage({ params }: { params: Promise<
         unitPrice: it.unitPrice,
         quantity: it.quantity,
         discountPercent: it.discountPercent,
+        packageSessions: it.packageSessions,
+        packageValidityMonths: it.packageValidityMonths,
+        packageIntervalDays: it.packageIntervalDays,
         maxDiscount: proc ? (proc.allowsDiscount ? (proc.maxDiscountPercent ?? 100) : 0) : 100,
       };
     }),
@@ -69,6 +73,7 @@ export default async function EditarOrcamentoPage({ params }: { params: Promise<
         defaultValidUntil={fallbackValid}
         today={clinicToday()}
         initial={initial}
+        sellsPackages={await hasAestheticTools(quote.tenantId)}
       />
     </div>
   );

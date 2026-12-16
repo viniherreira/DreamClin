@@ -157,17 +157,61 @@ export async function createBlankPlan(patientId: string, name: string, professio
   return { ok: true };
 }
 
-export async function addPlanItem(planId: string, input: { description: string; priceCents: number; quantity?: number }): Promise<Result> {
+/**
+ * Item do plano: um procedimento do catálogo (com região, na estética) ou um
+ * texto livre. Com procedimento, nome e preço vêm do catálogo.
+ */
+export async function addPlanItem(planId: string, input: { description: string; priceCents: number; quantity?: number; procedureId?: string | null; region?: string | null }): Promise<Result> {
   const c = await ctx('prontuario');
   if (!c.ok) return c;
   const plan = await getTenantClient(c.tenantId).treatmentPlan.findFirst({ where: { id: planId }, select: { patientId: true, status: true, _count: { select: { items: true } } } });
   if (!plan) return { ok: false, message: 'Plano não encontrado.' };
   if (plan.status !== 'IN_PROGRESS') return { ok: false, message: 'O plano já foi fechado.' };
-  const desc = (input.description ?? '').trim().slice(0, 160);
+  const proc = input.procedureId ? await getTenantClient(c.tenantId).procedure.findFirst({ where: { id: input.procedureId, deletedAt: null }, select: { id: true, name: true, basePrice: true } }) : null;
+  if (input.procedureId && !proc) return { ok: false, message: 'Procedimento não encontrado. Atualize a página.' };
+  const desc = (proc?.name ?? input.description ?? '').trim().slice(0, 160);
   if (!desc) return { ok: false, message: 'Descreva o item.' };
-  const preco = Math.max(0, Math.round(Number(input.priceCents) || 0));
-  await prisma.treatmentPlanItem.create({ data: { tenantId: c.tenantId, planId, description: desc, priceCents: preco, quantity: Math.max(1, Math.min(99, Number(input.quantity) || 1)), order: plan._count.items } });
+  const preco = proc ? Math.round(Number(proc.basePrice) * 100) : Math.max(0, Math.round(Number(input.priceCents) || 0));
+  await prisma.treatmentPlanItem.create({ data: { tenantId: c.tenantId, planId, procedureId: proc?.id ?? null, region: input.region?.trim().slice(0, 160) || null, description: desc, priceCents: preco, quantity: Math.max(1, Math.min(99, Number(input.quantity) || 1)), order: plan._count.items } });
   revalidatePath(`/pacientes/${plan.patientId}`);
+  return { ok: true };
+}
+
+/** O item e os irmãos dele, só de plano aberto. */
+async function openPlanOf(tenantId: string, itemId: string) {
+  const item = await getTenantClient(tenantId).treatmentPlanItem.findFirst({ where: { id: itemId }, select: { planId: true, plan: { select: { patientId: true, status: true } } } });
+  if (!item) return { ok: false as const, message: 'Item não encontrado.' };
+  if (item.plan.status !== 'IN_PROGRESS') return { ok: false as const, message: 'O plano já foi fechado.' };
+  return { ok: true as const, planId: item.planId, patientId: item.plan.patientId };
+}
+
+/** Sobe ou desce o item na ordem sugerida do tratamento. */
+export async function movePlanItem(itemId: string, dir: 'up' | 'down'): Promise<Result> {
+  const c = await ctx('prontuario');
+  if (!c.ok) return c;
+  const p = await openPlanOf(c.tenantId, itemId);
+  if (!p.ok) return p;
+  await prisma.$transaction(async (tx) => {
+    const ids = (await tx.treatmentPlanItem.findMany({ where: { tenantId: c.tenantId, planId: p.planId }, orderBy: [{ order: 'asc' }, { id: 'asc' }], select: { id: true } })).map((i) => i.id);
+    const de = ids.indexOf(itemId);
+    const para = dir === 'up' ? de - 1 : de + 1;
+    if (de < 0 || para < 0 || para >= ids.length) return;
+    [ids[de], ids[para]] = [ids[para], ids[de]];
+    for (const [order, id] of ids.entries()) await tx.treatmentPlanItem.update({ where: { id, tenantId: c.tenantId }, data: { order } });
+  });
+  revalidatePath(`/pacientes/${p.patientId}`);
+  return { ok: true };
+}
+
+/** Tira do plano um item que ainda não foi feito. */
+export async function removePlanItem(itemId: string): Promise<Result> {
+  const c = await ctx('prontuario');
+  if (!c.ok) return c;
+  const p = await openPlanOf(c.tenantId, itemId);
+  if (!p.ok) return p;
+  const r = await prisma.treatmentPlanItem.deleteMany({ where: { id: itemId, tenantId: c.tenantId, doneAt: null } });
+  if (!r.count) return { ok: false, message: 'Este item já foi marcado como feito.' };
+  revalidatePath(`/pacientes/${p.patientId}`);
   return { ok: true };
 }
 

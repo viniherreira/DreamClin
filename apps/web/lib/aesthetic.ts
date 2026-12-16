@@ -34,6 +34,18 @@ export const INTEREST_AREAS = [
   'Contorno do rosto', 'Papada', 'Pescoço', 'Colo', 'Mãos', 'Braços', 'Abdômen', 'Flancos', 'Glúteos', 'Coxas', 'Cabelo', 'Manchas', 'Acne e cicatrizes',
 ] as const;
 
+/** "Testa, glabela e pés de galinha": o texto que vai no item do orçamento e do plano. */
+export function regionsLabel(regions: readonly string[]): string {
+  const l = INTEREST_AREAS.filter((a) => regions.includes(a)).map((a, i) => (i ? a.toLowerCase() : a));
+  return l.length < 2 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`;
+}
+
+/** Lê de volta o que `regionsLabel` escreveu; outro texto qualquer não vira região. */
+export function parseRegions(text: string): string[] {
+  const achadas = INTEREST_AREAS.filter((a) => text.toLowerCase().includes(a.toLowerCase()));
+  return regionsLabel(achadas) === text.trim() ? achadas : [];
+}
+
 export const CONTRAINDICATIONS = [
   { key: 'gestacao', label: 'Gestação ou amamentação' },
   { key: 'isotretinoina', label: 'Uso de isotretinoína' },

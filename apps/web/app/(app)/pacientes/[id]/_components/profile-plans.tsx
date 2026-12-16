@@ -3,10 +3,12 @@
 import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
-import { FilePlus2, Plus, Smile } from 'lucide-react';
+import { ArrowDown, ArrowUp, FilePlus2, Plus, Smile, Trash2 } from 'lucide-react';
+import { RegionPicker } from '@/components/region-picker';
+import { regionsLabel } from '@/lib/aesthetic';
 import { useSegment } from '@/components/segment-provider';
 import { instantDateBR } from '@/lib/tz';
-import { addPlanItem, createBlankPlan, createPlanFromOdontogram, setPlanStatus, togglePlanItem } from '../profile-actions';
+import { addPlanItem, createBlankPlan, createPlanFromOdontogram, movePlanItem, removePlanItem, setPlanStatus, togglePlanItem } from '../profile-actions';
 
 interface Plan {
   id: string;
@@ -16,7 +18,7 @@ interface Plan {
   createdAt: Date | string;
   closedAt: Date | string | null;
   quoteId: string | null;
-  items: { id: string; description: string; priceCents: number; quantity: number; doneAt: Date | string | null }[];
+  items: { id: string; description: string; region: string | null; priceCents: number; quantity: number; doneAt: Date | string | null }[];
 }
 
 const STATUS: Record<string, { label: string; cls: string }> = {
@@ -33,7 +35,7 @@ const brl = (c: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', c
  * orçamento" leva os itens do odontograma para um orçamento novo (na clínica de
  * estética, que não tem odontograma, leva os itens do próprio plano).
  */
-export function ProfilePlans({ patientId, plans, canFinance }: { patientId: string; plans: Plan[]; canFinance: boolean }) {
+export function ProfilePlans({ patientId, plans, canFinance, procedures }: { patientId: string; plans: Plan[]; canFinance: boolean; procedures?: { id: string; name: string; price: number }[] | null }) {
   const temOdontograma = useSegment().has('odontograma');
   const [erro, setErro] = useState('');
   const [novo, setNovo] = useState<{ planId: string; description: string; price: string } | null>(null);
@@ -111,7 +113,7 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
               </span>
             </div>
             <ul className="mt-3 divide-y divide-border">
-              {p.items.map((i) => (
+              {p.items.map((i, pos) => (
                 <li key={i.id} className="flex items-center gap-3 py-2 text-sm">
                   <input
                     type="checkbox"
@@ -135,14 +137,32 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
                   <span className={`flex-1 ${feito(i) ? 'text-muted-foreground line-through' : ''}`}>
                     {i.quantity > 1 && `${i.quantity}× `}
                     {i.description}
+                    {i.region && <span className="block text-xs text-muted-foreground">{i.region}</span>}
                   </span>
                   <span className="tabular-nums text-muted-foreground">{brl(i.priceCents * i.quantity)}</span>
+                  {procedures && aberto && (
+                    <span className="flex">
+                      {(
+                        [
+                          ['Subir', ArrowUp, pos === 0, () => movePlanItem(i.id, 'up')],
+                          ['Descer', ArrowDown, pos === p.items.length - 1, () => movePlanItem(i.id, 'down')],
+                          ['Tirar do plano', Trash2, feito(i), () => removePlanItem(i.id)],
+                        ] as const
+                      ).map(([rotulo, Icone, parado, fn]) => (
+                        <button key={rotulo} type="button" disabled={pending || parado} onClick={() => run(fn)} aria-label={`${rotulo}: ${i.description}`} title={rotulo} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-30">
+                          <Icone className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      ))}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
             {aberto && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {novo?.planId === p.id ? (
+                {procedures && novo?.planId === p.id ? (
+                  <PlanItemForm procedures={procedures} pending={pending} onCancel={() => setNovo(null)} onAdd={(v) => run(() => addPlanItem(p.id, v), () => setNovo(null))} />
+                ) : novo?.planId === p.id ? (
                   <form
                     className="flex flex-wrap gap-2"
                     onSubmit={(e) => {
@@ -199,5 +219,52 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
         );
       })}
     </section>
+  );
+}
+
+/** Item do plano na estética: procedimento, regiões e quantidade. O preço vem do catálogo. */
+function PlanItemForm({
+  procedures,
+  pending,
+  onAdd,
+  onCancel,
+}: {
+  procedures: { id: string; name: string; price: number }[];
+  pending: boolean;
+  onAdd: (v: { description: string; priceCents: number; procedureId: string; region: string | null; quantity: number }) => void;
+  onCancel: () => void;
+}) {
+  const [procedureId, setProcedureId] = useState('');
+  const [regioes, setRegioes] = useState<string[]>([]);
+  const [quantidade, setQuantidade] = useState(1);
+  const nome = procedures.find((x) => x.id === procedureId)?.name ?? '';
+  return (
+    <form
+      className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-alt/40 p-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (procedureId) onAdd({ description: '', priceCents: 0, procedureId, region: regionsLabel(regioes) || null, quantity: quantidade });
+      }}
+    >
+      <select aria-label="Procedimento" autoFocus required value={procedureId} onChange={(e) => setProcedureId(e.target.value)} className="h-9 min-w-0 flex-1 basis-56 rounded-lg border border-border bg-background px-2 text-sm">
+        <option value="">Escolha o procedimento</option>
+        {procedures.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name} ({brl(Math.round(x.price * 100))})
+          </option>
+        ))}
+      </select>
+      <RegionPicker value={regioes} onChange={setRegioes} itemName={nome} />
+      <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        Qtd
+        <input type="number" min={1} max={99} value={quantidade} onChange={(e) => setQuantidade(Math.min(99, Math.max(1, Number(e.target.value) || 1)))} className="h-9 w-16 rounded-lg border border-border bg-background px-2 text-sm" />
+      </label>
+      <button type="submit" disabled={pending || !procedureId} className="btn-primary btn-sm">
+        Adicionar
+      </button>
+      <button type="button" onClick={onCancel} className="btn-ghost btn-sm">
+        Cancelar
+      </button>
+    </form>
   );
 }

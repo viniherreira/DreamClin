@@ -1,7 +1,7 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
-import { prisma, getTenantClient } from '@clinicaiq/db';
+import { prisma, getTenantClient, type Prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from '@/lib/zod';
@@ -9,6 +9,10 @@ import { initialCatalog } from '@/lib/segment';
 import { tenantSegment } from '@/lib/segment-server';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
+import { aestheticToolsEnabled } from '@/lib/feature-flags';
+import { MAX_PACKAGE_SESSIONS, readPackageTerms } from '@/lib/packages';
+import { MAX_REPEAT_DAYS, MAX_REVIEW_DAYS, readRepeat, readReviewDays } from '@/lib/procedure-returns';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -152,6 +156,8 @@ export async function listProcedures({
     total,
     pages: Math.ceil(total / PAGE_SIZE),
     categories,
+    /** O que o cadastro mostra a mais: retornos (as duas áreas) e pacote (estética). */
+    extras: { returns: await aestheticToolsEnabled(tenantId), packages: await hasAestheticTools(tenantId) },
   };
 }
 
@@ -174,6 +180,7 @@ export async function getProcedure(id: string) {
   return {
     ...procedure,
     basePrice: Number(procedure.basePrice),
+    packagePrice: procedure.packagePrice != null ? Number(procedure.packagePrice) : null,
     maxDiscountPercent:
       procedure.maxDiscountPercent != null ? Number(procedure.maxDiscountPercent) : null,
     professionalIds: procedure.professionals.map((p) => p.id),
@@ -189,6 +196,32 @@ function parseProcedureForm(formData: FormData) {
     .map((v) => String(v))
     .filter(Boolean);
   return { parsed: procedureSchema.safeParse(raw), professionalIds };
+}
+
+/**
+ * Retornos (revisão e repetição) e o pacote que o orçamento sugere. Só mexe no
+ * que a tela mandou: com a novidade desligada o formulário não tem estes campos
+ * e o que estiver gravado fica como está. Pacote é só da clínica de estética.
+ */
+async function parseReturns(tenantId: string, formData: FormData): Promise<{ data: Prisma.ProcedureUncheckedUpdateInput; errors: Record<string, string[]> }> {
+  const data: Record<string, unknown> = {};
+  const errors: Record<string, string[]> = {};
+  if (formData.has('reviewAfterDays') && (await aestheticToolsEnabled(tenantId))) {
+    const revisao = readReviewDays(formData.get('reviewAfterDays'));
+    const repetir = readRepeat(formData.get('repeatValue'), formData.get('repeatUnit'));
+    if (revisao === undefined) errors.reviewAfterDays = [`A revisão vai de 1 a ${MAX_REVIEW_DAYS} dias.`];
+    if (repetir === undefined) errors.repeatValue = [`Use de 1 dia a ${MAX_REPEAT_DAYS / 365} anos.`];
+    data.reviewAfterDays = revisao ?? null;
+    data.recurrenceIntervalDays = repetir ?? null;
+  }
+  if (formData.has('packageSessions') && (await hasAestheticTools(tenantId))) {
+    const texto = String(formData.get('packageSessions') ?? '').trim();
+    const p = readPackageTerms({ packageSessions: texto, packageValidityMonths: formData.get('packageValidityMonths'), packageIntervalDays: formData.get('packageIntervalDays') });
+    if (texto && !p) errors.packageSessions = [`O pacote tem de 2 a ${MAX_PACKAGE_SESSIONS} sessões.`];
+    const preco = parseBRL(String(formData.get('packagePrice') ?? ''));
+    Object.assign(data, { packageSessions: p?.sessions ?? null, packageValidityMonths: p?.months ?? null, packageIntervalDays: p?.intervalDays ?? null, packagePrice: p && preco > 0 ? preco : null });
+  }
+  return { data: data as Prisma.ProcedureUncheckedUpdateInput, errors };
 }
 
 // ─── Create ──────────────────────────────────────────────────────────────────
@@ -210,6 +243,8 @@ export async function createProcedure(
     return { success: false, errors: parsed.error.flatten().fieldErrors };
   }
   const data = parsed.data;
+  const retornos = await parseReturns(tenantId, formData);
+  if (Object.keys(retornos.errors).length) return { success: false, errors: retornos.errors };
 
   const duplicate = await prisma.procedure.findFirst({
     where: { tenantId, name: data.name, deletedAt: null },
@@ -236,6 +271,7 @@ export async function createProcedure(
       materials: data.materials || null,
       allowsDiscount: data.allowsDiscount ?? false,
       maxDiscountPercent: data.allowsDiscount ? (data.maxDiscountPercent ?? null) : null,
+      ...(retornos.data as Pick<Prisma.ProcedureUncheckedCreateInput, 'reviewAfterDays' | 'recurrenceIntervalDays' | 'packageSessions' | 'packagePrice' | 'packageValidityMonths' | 'packageIntervalDays'>),
       createdById: userId,
       updatedById: userId,
       professionals: professionalIds.length
@@ -272,6 +308,8 @@ export async function updateProcedure(
     return { success: false, errors: parsed.error.flatten().fieldErrors };
   }
   const data = parsed.data;
+  const retornos = await parseReturns(tenantId, formData);
+  if (Object.keys(retornos.errors).length) return { success: false, errors: retornos.errors };
 
   const duplicate = await prisma.procedure.findFirst({
     where: { tenantId, name: data.name, deletedAt: null, NOT: { id } },
@@ -298,6 +336,7 @@ export async function updateProcedure(
       materials: data.materials || null,
       allowsDiscount: data.allowsDiscount ?? false,
       maxDiscountPercent: data.allowsDiscount ? (data.maxDiscountPercent ?? null) : null,
+      ...retornos.data,
       updatedById: userId,
       professionals: { set: professionalIds.map((pid) => ({ id: pid })) },
     },

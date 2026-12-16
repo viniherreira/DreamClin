@@ -50,6 +50,7 @@ interface Props {
   active: string; // '', 'true', 'false'
   sort: ProcedureSort;
   dir: 'asc' | 'desc';
+  extras?: { returns: boolean; packages: boolean };
 }
 
 function PlusIcon() {
@@ -214,6 +215,12 @@ export function ProceduresView(props: Props) {
         materials: p.materials,
         allowsDiscount: p.allowsDiscount,
         maxDiscountPercent: p.maxDiscountPercent,
+        reviewAfterDays: p.reviewAfterDays,
+        recurrenceIntervalDays: p.recurrenceIntervalDays,
+        packageSessions: p.packageSessions,
+        packagePrice: p.packagePrice,
+        packageValidityMonths: p.packageValidityMonths,
+        packageIntervalDays: p.packageIntervalDays,
         professionalIds: p.professionalIds,
         linkedCount: p._count.appointments + p._count.quoteItems,
       });
@@ -364,6 +371,7 @@ export function ProceduresView(props: Props) {
         professionals={professionals}
         procedure={editing}
         loading={editing === undefined}
+        extras={props.extras}
       />
       <CategoryManager open={catOpen} onClose={() => setCatOpen(false)} categories={categories} />
     </div>

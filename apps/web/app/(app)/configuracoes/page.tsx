@@ -9,7 +9,7 @@ import { getClinicTemplates } from './clinic-template-actions';
 import { Suspense } from 'react';
 import { SettingsView } from './_components/settings-view';
 import { listUnitsForSettings } from './unit-actions';
-import { getClinicRules } from './rules-actions';
+import { getClinicRules, getPackageRules } from './rules-actions';
 import { BillingPanel } from './_components/billing-panel';
 import { CrmSeatsSection } from '@/components/crm-seats-section';
 
@@ -82,6 +82,7 @@ export default async function ConfiguracoesPage() {
       podePrivacidade={podePrivacidade}
       agenda={modules.clinic}
       finance={finance}
+      packageRules={await getPackageRules()}
       canChangeType={role === 'OWNER' && (await clinicTypeEnabled(tenantId))}
       patientAgenda={modules.clinic && (await pacienteAgendaEnabled(tenantId))}
       // Renderizado aqui, no servidor, e entregue pronto para a aba: busca

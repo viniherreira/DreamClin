@@ -13,6 +13,8 @@ export interface ProcedureOption {
   durationMinutes?: number;
   internalCode?: string | null;
   category?: string | null;
+  /** Como este procedimento é vendido em pacote; nulo quando não é. */
+  package?: { sessions: number; price: number | null; months: number | null; intervalDays: number | null } | null;
 }
 
 const semAcento = (s: string) =>

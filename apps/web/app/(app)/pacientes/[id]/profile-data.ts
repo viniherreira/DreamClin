@@ -87,7 +87,7 @@ export async function loadProfileExtras(tenantId: string, patientId: string) {
         createdAt: true,
         closedAt: true,
         quoteId: true,
-        items: { orderBy: { order: 'asc' }, select: { id: true, description: true, teeth: true, priceCents: true, quantity: true, doneAt: true, findingId: true } },
+        items: { orderBy: { order: 'asc' }, select: { id: true, description: true, region: true, teeth: true, priceCents: true, quantity: true, doneAt: true, findingId: true } },
       },
     }),
     getTenantModules(tenantId),

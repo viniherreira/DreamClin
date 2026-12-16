@@ -58,6 +58,7 @@ import { docsOverview } from './docs-actions';
 import { contraindicationAlerts } from '@/lib/aesthetic';
 import { hasAestheticTools } from '@/lib/aesthetic-server';
 import { loadAesthetic } from './aesthetic-data';
+import { loadPackageSection } from './package-data';
 import { AssessmentSection } from './_components/assessment-section';
 import { MapSection } from './_components/map-section';
 
@@ -398,13 +399,15 @@ export default async function PatientPage({
 
   // Paciente e agenda novos (spec 2026-11-18, F2): o perfil com abas agrupadas.
   if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
-    const temEstetica = record.canSeeRecord && (await hasAestheticTools(acesso.tenantId));
-    const [extras, modules, podeExportar, docs, estetica] = await Promise.all([
+    const ferramentasEstetica = await hasAestheticTools(acesso.tenantId);
+    const temEstetica = record.canSeeRecord && ferramentasEstetica;
+    const [extras, modules, podeExportar, docs, estetica, pacotes] = await Promise.all([
       loadProfileExtras(acesso.tenantId, patient.id),
       getTenantModules(acesso.tenantId),
       hasCapability(acesso.tenantId, 'pacientes_exportar'),
       docsOverview(patient.id),
       temEstetica ? loadAesthetic(acesso.tenantId, patient.id) : null,
+      ferramentasEstetica ? loadPackageSection(acesso.tenantId, patient.id) : null,
     ]);
     const contra = contraindicationAlerts(estetica?.assessments[0]?.contraindications);
     const travado = <Locked what="ao prontuário" />;
@@ -470,6 +473,8 @@ export default async function PatientPage({
         canEdit={can(acesso.role, 'pacientes')}
         toggleActive={togglePatientActive.bind(null, patient.id)}
         docs={docs}
+        packages={pacotes}
+        planProcedures={temEstetica ? record.procedures.map((p) => ({ id: p.id, name: p.name, price: p.price })) : null}
       />
     );
   }
