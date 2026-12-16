@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { ArrowDown, ArrowUp, Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
@@ -203,6 +204,7 @@ export function PatientOriginsPanel() {
 const VAZIO: CustomFieldInput = { label: '', type: 'SHORT_TEXT', options: '', required: false, hasNote: false, highlight: false, active: true };
 
 export function PatientCustomFieldsPanel() {
+  const { t } = useSegment();
   const { data, carregar } = usePatientSettings();
   const [edit, setEdit] = useState<CustomFieldInput | null>(null);
   const [previa, setPrevia] = useState(false);
@@ -227,7 +229,7 @@ export function PatientCustomFieldsPanel() {
   return (
     <Box
       title="Informações adicionais"
-      desc="Campos próprios da clínica no cadastro do paciente (ex.: usa aparelho? time do coração?). Resposta destacada vira alerta no topo da ficha e na agenda."
+      desc={`Campos próprios da clínica no cadastro do paciente (ex.: ${t('campo_exemplo')}). Resposta destacada vira alerta no topo da ficha e na agenda.`}
     >
       {ativos.length === 0 && !edit && <p className="mb-3 text-sm text-muted-foreground">Nenhum campo ainda.</p>}
       {ativos.length > 0 && (

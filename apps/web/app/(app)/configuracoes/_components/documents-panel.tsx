@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Circle, ExternalLink, ImagePlus, Loader2, Trash2 } from 'lucide-react';
@@ -157,6 +158,7 @@ function LogoSection({ settings }: { settings: DocumentSettings }) {
 }
 
 function TextsSection({ settings }: { settings: DocumentSettings }) {
+  const { t } = useSegment();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [rt, setRt] = useState(settings.technicalResponsible);
@@ -197,7 +199,7 @@ function TextsSection({ settings }: { settings: DocumentSettings }) {
           </div>
           <div className="space-y-1.5">
             <label htmlFor="doc-reg" className="text-sm font-medium">Registro</label>
-            <input id="doc-reg" value={registro} onChange={(e) => setRegistro(e.target.value)} maxLength={40} placeholder="CRO-SP 12345" className={inputCls} />
+            <input id="doc-reg" value={registro} onChange={(e) => setRegistro(e.target.value)} maxLength={40} placeholder={t('registro_exemplo')} className={inputCls} />
           </div>
         </div>
       </section>

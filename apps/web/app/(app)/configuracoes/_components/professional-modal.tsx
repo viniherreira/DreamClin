@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useId, useState } from 'react';
 import { createProfessional, updateProfessional, type ProfessionalFormState } from '../professional-actions';
 import { useModalFocus } from '@/components/use-modal-focus';
+import { useSegment } from '@/components/segment-provider';
+import { councilsOf, KEEP_COUNCIL, OTHER_COUNCIL, parseRegistration, specialtiesOf, UFS } from '@/lib/segment';
 import { PROFESSIONAL_PALETTE } from './constants';
 
 export interface ProfessionalModalData {
@@ -10,6 +12,9 @@ export interface ProfessionalModalData {
   name: string;
   specialty: string | null;
   registration: string | null;
+  council: string | null;
+  councilNumber: string | null;
+  councilUf: string | null;
   color: string | null;
   commissionPercent: number | null;
 }
@@ -22,8 +27,88 @@ interface Props {
   defaultColor: string;
 }
 
+const campo =
+  'h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
+/**
+ * Conselho, número e UF. A lista e o primeiro da lista seguem o tipo da
+ * clínica. Registro antigo, num campo só, é separado quando dá para ter
+ * certeza; quando não dá, pode ficar como está.
+ */
+function CouncilFields({
+  professional,
+  fieldErr,
+}: {
+  professional?: ProfessionalModalData | null;
+  fieldErr: (k: string) => string | undefined;
+}) {
+  const { segment, t } = useSegment();
+  const opcoes = councilsOf(segment);
+  const salvo =
+    professional?.council && professional.councilNumber && professional.councilUf
+      ? { council: professional.council, councilNumber: professional.councilNumber, councilUf: professional.councilUf }
+      : parseRegistration(professional?.registration);
+  const antigo = !salvo && professional?.registration ? professional.registration : null;
+  const naLista = salvo ? opcoes.some((o) => o.value === salvo.council) : false;
+  const [council, setCouncil] = useState(antigo ? KEEP_COUNCIL : salvo ? (naLista ? salvo.council : OTHER_COUNCIL) : t('profissional_conselho'));
+  const erro = fieldErr('council') ?? fieldErr('councilNumber') ?? fieldErr('councilUf');
+
+  return (
+    <fieldset className="space-y-1.5" aria-describedby={`prof-council-help${erro ? ' prof-council-err' : ''}`}>
+      <legend className="text-sm font-medium">Registro no conselho</legend>
+      <div className="grid grid-cols-[1fr_5rem] gap-2">
+        <label className="col-span-2">
+          <span className="sr-only">Conselho</span>
+          <select name="council" value={council} onChange={(e) => setCouncil(e.target.value)} className={campo}>
+            {antigo && <option value={KEEP_COUNCIL}>Manter como está: {antigo}</option>}
+            {opcoes.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {council === OTHER_COUNCIL && (
+          <label className="col-span-2">
+            <span className="sr-only">Nome do conselho</span>
+            <input name="councilOther" type="text" maxLength={20} defaultValue={salvo && !naLista ? salvo.council : ''} placeholder="Sigla do conselho" className={campo} />
+          </label>
+        )}
+        {council !== KEEP_COUNCIL && (
+          <>
+            <label>
+              <span className="sr-only">Número do registro</span>
+              <input name="councilNumber" type="text" maxLength={20} defaultValue={salvo?.councilNumber ?? ''} placeholder="Número" aria-invalid={!!fieldErr('councilNumber')} className={campo} />
+            </label>
+            <label>
+              <span className="sr-only">UF do registro</span>
+              <select name="councilUf" defaultValue={salvo?.councilUf ?? ''} aria-invalid={!!fieldErr('councilUf')} className={campo}>
+                <option value="">UF</option>
+                {UFS.map((uf) => (
+                  <option key={uf} value={uf}>
+                    {uf}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+      </div>
+      {erro && (
+        <p id="prof-council-err" role="alert" className="text-xs text-destructive">
+          {erro}
+        </p>
+      )}
+      <p id="prof-council-help" className="text-xs text-muted-foreground">
+        Sai nos orçamentos, contratos e recibos em que este profissional é o responsável. Sem registro, deixe número e UF em branco.
+      </p>
+    </fieldset>
+  );
+}
+
 export function ProfessionalModal({ open, onClose, onSuccess, professional, defaultColor }: Props) {
   const isEdit = !!professional;
+  const { segment, t } = useSegment();
   const titleId = useId();
   const [color, setColor] = useState(defaultColor);
 
@@ -120,34 +205,24 @@ export function ProfessionalModal({ open, onClose, onSuccess, professional, defa
             <label htmlFor="prof-specialty" className="text-sm font-medium">
               Especialidade
             </label>
+            <datalist id="prof-specialty-list">
+              {specialtiesOf(segment).map((e) => (
+                <option key={e} value={e} />
+              ))}
+            </datalist>
             <input
               id="prof-specialty"
               name="specialty"
               type="text"
               defaultValue={professional?.specialty ?? ''}
-              placeholder="Ex: Ortodontia"
+              list="prof-specialty-list"
+              maxLength={80}
+              placeholder={t('especialidade_exemplo')}
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="prof-registration" className="text-sm font-medium">
-              Registro no conselho
-            </label>
-            <input
-              id="prof-registration"
-              name="registration"
-              type="text"
-              maxLength={40}
-              defaultValue={professional?.registration ?? ''}
-              placeholder="Ex: CRO-SP 12345"
-              aria-describedby="prof-registration-help"
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            />
-            <p id="prof-registration-help" className="text-xs text-muted-foreground">
-              Sai nos orçamentos, contratos e recibos em que este profissional é o responsável.
-            </p>
-          </div>
+          <CouncilFields key={professional?.id ?? 'novo'} professional={professional} fieldErr={fieldErr} />
 
           <div className="space-y-1.5">
             <label htmlFor="prof-commission" className="text-sm font-medium">

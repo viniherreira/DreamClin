@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
@@ -9,6 +10,7 @@ import { updateReceiptMethods } from '../rules-actions';
 
 /** As formas de recebimento que aparecem ao lançar um pagamento (ficha do paciente e orçamento). */
 export function PaymentMethodsPanel({ methods }: { methods: string[] }) {
+  const { t } = useSegment();
   const id = useId();
   const router = useRouter();
   const [lista, setLista] = useState(methods);
@@ -91,7 +93,7 @@ export function PaymentMethodsPanel({ methods }: { methods: string[] }) {
                   }
                 }}
                 maxLength={40}
-                placeholder="Ex.: Convênio Odonto, Crediário"
+                placeholder={t('convenio_exemplo')}
                 className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
             </div>

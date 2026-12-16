@@ -6,7 +6,8 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from 'lucide-react';
 import { DOC_KINDS, docKindLabel } from '@/lib/doc-template';
 import { QUESTION_TYPES, type Question } from '@/lib/questionnaire';
 import { RichEditor } from '@/components/rich-editor';
-import { ANAMNESIS_QUESTIONS } from '../../pacientes/[id]/_components/anamnesis-questions';
+import { useSegment } from '@/components/segment-provider';
+import { anamnesisQuestions } from '../../pacientes/[id]/_components/anamnesis-questions';
 import {
   archiveQuestionnaireAction,
   archiveTemplateAction,
@@ -148,6 +149,7 @@ const novaPergunta = (): Question => ({ id: `q${Date.now().toString(36)}${Math.r
 export function QuestionnairesPanel() {
   const { data, carregar } = useData();
   const { pending, run, msgs } = useRun(carregar);
+  const { segment } = useSegment();
   const [edit, setEdit] = useState<{ id?: string; name: string; health: boolean; questions: Question[] } | null>(null);
   if (!data) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   const setQ = (i: number, q: Partial<Question>) => edit && setEdit({ ...edit, questions: edit.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) });
@@ -203,7 +205,7 @@ export function QuestionnairesPanel() {
                 ...edit,
                 questions: [
                   ...edit.questions,
-                  ...ANAMNESIS_QUESTIONS.filter((a) => !edit.questions.some((q) => q.anamnesisKey === a.key)).map((a) => ({ ...novaPergunta(), label: a.label, anamnesisKey: a.key })),
+                  ...anamnesisQuestions(segment).filter((a) => !edit.questions.some((q) => q.anamnesisKey === a.key)).map((a) => ({ ...novaPergunta(), label: a.label, anamnesisKey: a.key })),
                 ],
               })
             }
