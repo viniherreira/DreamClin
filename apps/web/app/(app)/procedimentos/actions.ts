@@ -5,6 +5,8 @@ import { prisma, getTenantClient } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from '@/lib/zod';
+import { initialCatalog } from '@/lib/segment';
+import { tenantSegment } from '@/lib/segment-server';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 
@@ -39,22 +41,13 @@ function parseBRL(value: string): number {
   return Number(digits) / 100;
 }
 
-const DEFAULT_CATEGORIES: { name: string; color: string }[] = [
-  { name: 'Estética Facial', color: '#EC4899' },
-  { name: 'Estética Corporal', color: '#8B5CF6' },
-  { name: 'Odontologia Clínica', color: '#3B82F6' },
-  { name: 'Odontologia Estética', color: '#06B6D4' },
-  { name: 'Cirurgia', color: '#EF4444' },
-  { name: 'Outros', color: '#64748B' },
-];
-
 /** Seeds the default categories the first time a tenant has none. Safe to call
  *  on every list — only writes when the tenant has zero categories. */
 async function ensureDefaultCategories(tenantId: string) {
   const count = await prisma.procedureCategory.count({ where: { tenantId } });
   if (count > 0) return;
   await prisma.procedureCategory.createMany({
-    data: DEFAULT_CATEGORIES.map((c) => ({ ...c, tenantId, isDefault: true })),
+    data: initialCatalog(await tenantSegment(tenantId)).map((c) => ({ name: c.name, color: c.color, tenantId, isDefault: true })),
     skipDuplicates: true,
   });
 }

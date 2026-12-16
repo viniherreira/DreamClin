@@ -6,6 +6,7 @@ import { Check } from 'lucide-react';
 import { completeOnboarding } from '../actions';
 import { LogoMark } from '@/components/logo';
 import { TRIAL_DAYS } from '@/lib/subscription';
+import { SEGMENT_INFO, SEGMENTS, term as segmentTerm, type Segment } from '@/lib/segment';
 import { planForTerm, SHOWCASE_TERM, type TermMonths } from '@/lib/terms';
 import {
   productAvailable,
@@ -36,19 +37,23 @@ function tamanho(plan: TrialPlan, product: Product): string {
   return product === 'AGENDA' ? profs : product === 'CRM' ? users : `${profs} · ${users}`;
 }
 
-export function CreateClinicForm({
-  plans,
-  initial,
-}: {
-  plans: TrialPlan[];
-  /** `term`: o prazo visto na vitrine do site, quando a pessoa veio de lá. */
-  initial: { product: Product; tier: Tier; term?: TermMonths | null };
-}) {
+/** O que veio do site: plano, tamanho, prazo visto na vitrine e tipo da clínica. */
+export interface InitialChoice {
+  product: Product;
+  tier: Tier;
+  term?: TermMonths | null;
+  /** Pergunta o tipo da clínica (bandeira `TIPO_DE_CLINICA`). */
+  askSegment?: boolean;
+  segment?: Segment | null;
+}
+
+export function CreateClinicForm({ plans, initial }: { plans: TrialPlan[]; initial: InitialChoice }) {
   const [isPending, startTransition] = useTransition();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [product, setProduct] = useState<Product>(initial.product);
   const [tier, setTier] = useState<Tier>(initial.tier);
+  const [segment, setSegment] = useState<Segment | null>(initial.segment ?? null);
   // O preço mostrado é o do prazo que a pessoa viu no site; sem ele, o do mais longo.
   const prazo = initial.term ?? SHOWCASE_TERM;
 
@@ -92,6 +97,40 @@ export function CreateClinicForm({
 
         <form onSubmit={handleSubmit} className="space-y-8 rounded-xl border bg-surface p-6 shadow-sm sm:p-8">
           {initial.term ? <input type="hidden" name="term" value={initial.term} /> : null}
+          {initial.askSegment && (
+            <fieldset aria-describedby={fieldErrors.segment ? 'segment-error' : undefined}>
+              <legend className="text-base font-semibold">Que tipo de clínica é a sua?</legend>
+              <p className="mt-1 text-sm text-muted-foreground">O sistema mostra só o que serve para ela.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {SEGMENTS.map((s) => {
+                  const on = segment === s;
+                  return (
+                    <label
+                      key={s}
+                      className={`relative flex min-h-28 cursor-pointer flex-col rounded-xl border p-5 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring ${
+                        on ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      <input type="radio" name="segment" value={s} required checked={on} onChange={() => setSegment(s)} className="sr-only" />
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="text-lg font-semibold">{SEGMENT_INFO[s].name}</span>
+                        {on && <Check className="h-5 w-5 text-primary" aria-hidden="true" />}
+                      </span>
+                      <span className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{SEGMENT_INFO[s].description}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {fieldErrors.segment && (
+                <p id="segment-error" role="alert" className="mt-2 text-xs text-destructive">
+                  {fieldErrors.segment[0]}
+                </p>
+              )}
+            </fieldset>
+          )}
+
+          {initial.askSegment && <hr className="border-border" />}
+
           <fieldset className="space-y-5">
             <legend className="text-base font-semibold">Sua clínica</legend>
             <div className="space-y-1.5">
@@ -103,8 +142,8 @@ export function CreateClinicForm({
                 name="name"
                 type="text"
                 required
-                autoFocus
-                placeholder="Ex: Clínica Odonto Silva"
+                autoFocus={!initial.askSegment}
+                placeholder={segmentTerm(segment ?? 'ODONTOLOGIA', 'clinica_exemplo')}
                 aria-describedby={fieldErrors.name ? 'name-error' : undefined}
                 className={inputCls}
               />
@@ -220,11 +259,14 @@ export function CreateClinicForm({
 
           <button
             type="submit"
-            disabled={isPending}
+            disabled={isPending || (initial.askSegment && !segment)}
             className="touch-target w-full rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
           >
             {isPending ? 'Criando conta...' : 'Começar o teste grátis'}
           </button>
+          {initial.askSegment && !segment && (
+            <p className="text-center text-xs text-muted-foreground">Escolha o tipo da clínica para continuar.</p>
+          )}
           <p className="text-center text-xs text-muted-foreground">
             Ao continuar, você concorda com os{' '}
             <a href="/termos" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-foreground">

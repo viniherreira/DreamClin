@@ -321,7 +321,15 @@ export function ProceduresView(props: Props) {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground hidden sm:table-cell">{formatDuration(p.durationMinutes)}</td>
-                    <td className="px-4 py-3 font-medium tabular-nums">{formatBRL(p.basePrice)}</td>
+                    <td className="px-4 py-3 font-medium tabular-nums">
+                      {p.basePrice > 0 ? (
+                        formatBRL(p.basePrice)
+                      ) : (
+                        <button type="button" onClick={() => openEdit(p.id)} className="rounded text-sm font-medium text-link underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                          Definir preço
+                        </button>
+                      )}
+                    </td>
                     <td className="hidden px-4 py-3 sm:table-cell"><StatusBadge active={p.active} /></td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end">

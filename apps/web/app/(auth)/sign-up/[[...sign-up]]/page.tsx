@@ -7,6 +7,7 @@ import { TRIAL_DAYS } from '@/lib/subscription';
 import { parseProduct, parseTier, productPriceCents, productSlug, PRODUCT_INFO, tierSlug } from '@/lib/products';
 import { pageMetadata } from '@/lib/seo';
 import { parseTerm, planForTerm, SHOWCASE_TERM } from '@/lib/terms';
+import { parseSegment, segmentSlug } from '@/lib/segment';
 import { InviteBlocked } from '../_components/invite-blocked';
 
 export const metadata = pageMetadata({
@@ -49,7 +50,14 @@ export default async function SignUpPage({
   // O prazo que estava na vitrine (3, 6 ou 12 meses) vai junto; sem ele, o preço
   // mostrado aqui é o do prazo mais longo, que é o menor por mês.
   const prazo = parseTerm(params.prazo);
-  const escolha = product && tier ? `?plano=${productSlug(product)}&tamanho=${tierSlug(tier)}${prazo ? `&prazo=${prazo}` : ''}` : '';
+  // Tudo que o site mandou segue junto, inclusive o tipo da clínica (dá para trocar no passo seguinte).
+  const segmento = parseSegment(params.segmento);
+  const dados = {
+    ...(product && tier ? { plano: productSlug(product), tamanho: tierSlug(tier), ...(prazo ? { prazo: String(prazo) } : {}) } : {}),
+    ...(segmento ? { segmento: segmentSlug(segmento) } : {}),
+  };
+  const query = new URLSearchParams(dados).toString();
+  const escolha = query ? `?${query}` : '';
   const plano = product && tier ? await prisma.plan.findUnique({ where: { tier } }).catch(() => null) : null;
 
   return (
@@ -71,9 +79,7 @@ export default async function SignUpPage({
       <SignUp
         appearance={clerkAppearance}
         forceRedirectUrl={`/onboarding${escolha}`}
-        unsafeMetadata={
-          product && tier ? { plano: productSlug(product), tamanho: tierSlug(tier), ...(prazo ? { prazo } : {}) } : undefined
-        }
+        unsafeMetadata={query ? dados : undefined}
       />
     </div>
   );
