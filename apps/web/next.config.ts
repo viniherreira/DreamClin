@@ -51,7 +51,9 @@ const SECURITY_HEADERS = [
   { key: 'Content-Security-Policy', value: CSP },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+  // A câmera só abre no próprio DreamClin, para as fotos do antes e depois; o
+  // navegador ainda pede a permissão da pessoa.
+  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()' },
 ];
 
 const nextConfig: NextConfig = {

@@ -193,7 +193,7 @@ export async function ProfileFull({
   aestheticAlerts: { key: string; text: string }[];
   anamnesisMissing: boolean;
   /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
-  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number } | null; planBadge: number; evolutions: number; files: number };
+  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number; antesDepois: React.ReactNode; fotos: number } | null; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
@@ -434,6 +434,7 @@ export async function ProfileFull({
           ? [
               { id: 'avaliacao-estetica', label: 'Ficha de avaliação', badge: aestheticAlerts.length, alert: aestheticAlerts.length > 0, content: clinical.estetica.avaliacao },
               { id: 'mapa-aplicacao', label: 'Mapa de aplicação', badge: clinical.estetica.rascunhos, content: clinical.estetica.mapa },
+              { id: 'antes-e-depois', label: 'Antes e depois', badge: clinical.estetica.fotos, content: clinical.estetica.antesDepois },
             ]
           : []),
         { id: 'evolucoes', label: 'Evoluções', badge: clinical.evolutions, locked: !x.canSeeRecord, content: clinical.evolucoes },

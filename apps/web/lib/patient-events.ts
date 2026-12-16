@@ -39,6 +39,7 @@ export const EVENT_TYPES = {
   'plan.created': { group: 'clinico', label: 'Plano de tratamento' },
   'document.issued': { group: 'documentos', label: 'Documento emitido' },
   'document.signed': { group: 'documentos', label: 'Documento assinado' },
+  'document.revoked': { group: 'documentos', label: 'Autorização retirada' },
   'questionnaire.sent': { group: 'documentos', label: 'Questionário enviado' },
   'questionnaire.answered': { group: 'documentos', label: 'Questionário respondido' },
   'whatsapp.sent': { group: 'mensagens', label: 'Mensagem de WhatsApp' },

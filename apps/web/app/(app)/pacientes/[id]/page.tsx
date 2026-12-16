@@ -59,6 +59,8 @@ import { contraindicationAlerts } from '@/lib/aesthetic';
 import { hasAestheticTools } from '@/lib/aesthetic-server';
 import { loadAesthetic } from './aesthetic-data';
 import { loadPackageSection } from './package-data';
+import { loadBeforeAfter } from './before-after-data';
+import { BeforeAfterSection } from './_components/before-after-section';
 import { AssessmentSection } from './_components/assessment-section';
 import { MapSection } from './_components/map-section';
 
@@ -401,13 +403,14 @@ export default async function PatientPage({
   if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
     const ferramentasEstetica = await hasAestheticTools(acesso.tenantId);
     const temEstetica = record.canSeeRecord && ferramentasEstetica;
-    const [extras, modules, podeExportar, docs, estetica, pacotes] = await Promise.all([
+    const [extras, modules, podeExportar, docs, estetica, pacotes, fotos] = await Promise.all([
       loadProfileExtras(acesso.tenantId, patient.id),
       getTenantModules(acesso.tenantId),
       hasCapability(acesso.tenantId, 'pacientes_exportar'),
       docsOverview(patient.id),
       temEstetica ? loadAesthetic(acesso.tenantId, patient.id) : null,
       ferramentasEstetica ? loadPackageSection(acesso.tenantId, patient.id) : null,
+      temEstetica ? loadBeforeAfter(acesso.tenantId, patient.id) : null,
     ]);
     const contra = contraindicationAlerts(estetica?.assessments[0]?.contraindications);
     const travado = <Locked what="ao prontuário" />;
@@ -458,6 +461,8 @@ export default async function PatientPage({
             avaliacao: <AssessmentSection patientId={patient.id} assessments={estetica.assessments} professionals={record.professionals} />,
             mapa: <MapSection patientId={patient.id} data={estetica} professionals={record.professionals} />,
             rascunhos: estetica.maps.filter((m) => m.status === 'DRAFT').length,
+            antesDepois: fotos && <BeforeAfterSection patientId={patient.id} data={fotos} phone={extras.whatsappPhone} />,
+            fotos: fotos?.photos.length ?? 0,
           },
           planBadge: plano.length,
           evolutions: record.evolutions.length,

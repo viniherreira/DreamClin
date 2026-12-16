@@ -141,9 +141,10 @@ export async function saveDocumentAction(
   // O modelo usado precisa ser desta clínica.
   if (input.templateId && !(await prisma.documentTemplate.count({ where: { id: input.templateId, tenantId: c.tenantId } }))) return { ok: false, message: 'Modelo não encontrado.' };
   if (input.id) {
-    const atual = await getTenantClient(c.tenantId).patientDocument.findFirst({ where: { id: input.id, patientId }, select: { id: true, signatures: { where: { status: 'SIGNED' }, select: { id: true } } } });
+    const atual = await getTenantClient(c.tenantId).patientDocument.findFirst({ where: { id: input.id, patientId }, select: { id: true, signatures: { where: { status: 'SIGNED' }, select: { id: true } }, imageConsents: { where: { tenantId: c.tenantId }, select: { id: true } } } });
     if (!atual) return { ok: false, message: 'Documento não encontrado.' };
     if (atual.signatures.length) return { ok: false, message: 'Documento já assinado não muda. Crie outro.' };
+    if (atual.imageConsents.length) return { ok: false, message: 'O texto da autorização de imagem não muda. Para outro texto, crie um documento novo.' };
     await prisma.patientDocument.update({ where: { id: input.id, tenantId: c.tenantId }, data: { title, body, kind: input.kind, clinical: clinico, professionalId: input.professionalId || null } });
     revalidatePath(`/pacientes/${patientId}`);
     return { ok: true, id: input.id };
