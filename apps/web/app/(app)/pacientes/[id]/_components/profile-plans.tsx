@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { FilePlus2, Plus, Smile } from 'lucide-react';
+import { useSegment } from '@/components/segment-provider';
 import { instantDateBR } from '@/lib/tz';
 import { addPlanItem, createBlankPlan, createPlanFromOdontogram, setPlanStatus, togglePlanItem } from '../profile-actions';
 
@@ -29,9 +30,11 @@ const brl = (c: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', c
 /**
  * Planos de tratamento com registro próprio: do odontograma (o que está "a
  * fazer") ou avulsos; marcar o que foi feito mostra o progresso; "Gerar
- * orçamento" leva os itens do odontograma para um orçamento novo.
+ * orçamento" leva os itens do odontograma para um orçamento novo (na clínica de
+ * estética, que não tem odontograma, leva os itens do próprio plano).
  */
 export function ProfilePlans({ patientId, plans, canFinance }: { patientId: string; plans: Plan[]; canFinance: boolean }) {
+  const temOdontograma = useSegment().has('odontograma');
   const [erro, setErro] = useState('');
   const [novo, setNovo] = useState<{ planId: string; description: string; price: string } | null>(null);
   const [nome, setNome] = useState('');
@@ -53,9 +56,11 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
         <h2 id="planos-titulo" className="mr-auto text-sm font-semibold">
           Planos de tratamento
         </h2>
-        <button type="button" disabled={pending} onClick={() => run(() => createPlanFromOdontogram(patientId))} className="btn-primary btn-sm">
-          <Smile className="h-3.5 w-3.5" aria-hidden="true" /> Novo plano do odontograma
-        </button>
+        {temOdontograma && (
+          <button type="button" disabled={pending} onClick={() => run(() => createPlanFromOdontogram(patientId))} className="btn-primary btn-sm">
+            <Smile className="h-3.5 w-3.5" aria-hidden="true" /> Novo plano do odontograma
+          </button>
+        )}
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -64,9 +69,9 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
           }}
         >
           <label htmlFor="plano-nome" className="sr-only">
-            Nome do plano avulso
+            {temOdontograma ? 'Nome do plano avulso' : 'Nome do plano'}
           </label>
-          <input id="plano-nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Plano avulso (nome)" className="h-8 rounded-lg border border-border bg-background px-2 text-sm" />
+          <input id="plano-nome" value={nome} onChange={(e) => setNome(e.target.value)} placeholder={temOdontograma ? 'Plano avulso (nome)' : 'Nome do plano'} className="h-8 rounded-lg border border-border bg-background px-2 text-sm" />
           <button type="submit" disabled={pending} className="btn-outline btn-sm">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Criar
           </button>
@@ -162,11 +167,11 @@ export function ProfilePlans({ patientId, plans, canFinance }: { patientId: stri
                   </form>
                 ) : (
                   <button type="button" onClick={() => setNovo({ planId: p.id, description: '', price: '' })} className="btn-outline btn-sm">
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Item avulso
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {temOdontograma ? 'Item avulso' : 'Adicionar item'}
                   </button>
                 )}
                 {canFinance && (
-                  <Link href={`/orcamentos/novo?patientId=${patientId}&plano=1`} className="btn-outline btn-sm">
+                  <Link href={temOdontograma ? `/orcamentos/novo?patientId=${patientId}&plano=1` : `/orcamentos/novo?patientId=${patientId}&planoId=${p.id}`} className="btn-outline btn-sm">
                     <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" /> Gerar orçamento
                   </Link>
                 )}

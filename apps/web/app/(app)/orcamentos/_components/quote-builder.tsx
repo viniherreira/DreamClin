@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Search, Trash2, Loader2, Copy, ClipboardList } from 'lucide-react';
@@ -82,6 +83,7 @@ export function QuoteBuilder({
   initialItems,
 }: Props) {
   const router = useRouter();
+  const { has, t } = useSegment();
   const action = mode === 'edit' && quoteId ? updateQuote.bind(null, quoteId) : createQuote;
   const [state, formAction, pending] = useActionState<QuoteFormState | null, FormData>(action, null);
 
@@ -295,12 +297,12 @@ export function QuoteBuilder({
                             type="text"
                             value={it.description}
                             onChange={(e) => updateItem(it.key, { description: e.target.value })}
-                            placeholder="Dente / região"
-                            aria-label={`Dente ou região de ${it.name || 'item'}`}
+                            placeholder={t('item_local')}
+                            aria-label={`${t('item_local_de')} ${it.name || 'item'}`}
                             maxLength={160}
                             className="h-9 w-40 rounded-md border border-border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-48"
                           />
-                          <ToothPicker value={dentes} onChange={(t) => setTeeth(it.key, t)} itemName={it.name} />
+                          {has('odontograma') && <ToothPicker value={dentes} onChange={(d) => setTeeth(it.key, d)} itemName={it.name} />}
                         </div>
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_80px_100px_1fr]">
                           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -336,7 +338,7 @@ export function QuoteBuilder({
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-col gap-1">
-                        <button type="button" onClick={() => duplicateItem(it.key)} aria-label={`Duplicar ${it.name || 'item'}`} title="Duplicar (outro dente)" className="rounded-md p-2 text-muted-foreground hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                        <button type="button" onClick={() => duplicateItem(it.key)} aria-label={`Duplicar ${it.name || 'item'}`} title={t('item_duplicar')} className="rounded-md p-2 text-muted-foreground hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                           <Copy className="h-4 w-4" aria-hidden="true" />
                         </button>
                         <button type="button" onClick={() => removeItem(it.key)} aria-label={`Remover ${it.name || 'item'}`} title="Remover" className="rounded-md p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -356,7 +358,7 @@ export function QuoteBuilder({
         <section className="rounded-xl border border-border bg-surface p-5 space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="q-notes" className="text-sm font-medium">Observações <span className="text-xs font-normal text-muted-foreground">(o paciente vê)</span></label>
-            <textarea id="q-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} className="w-full rounded-md border border-border bg-background p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" placeholder="Ex.: tratamento em 4 sessões; a coroa é feita depois do canal." />
+            <textarea id="q-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={2000} className="w-full rounded-md border border-border bg-background p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" placeholder={t('orcamento_nota')} />
           </div>
           <div className="space-y-1.5">
             <label htmlFor="q-internal" className="text-sm font-medium">Nota interna <span className="text-xs font-normal text-muted-foreground">(só a equipe vê)</span></label>

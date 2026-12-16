@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { anonymizePatientAction } from '../actions';
@@ -11,6 +12,7 @@ import { anonymizePatientAction } from '../actions';
  * action confere de novo.
  */
 export function LgpdCard({ patientId, anonimizado }: { patientId: string; anonimizado: boolean }) {
+  const { t } = useSegment();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [aberto, setAberto] = useState(false);
@@ -55,7 +57,7 @@ export function LgpdCard({ patientId, anonimizado }: { patientId: string; anonim
         <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
           <p className="text-xs leading-relaxed">
             Apaga nome, CPF, contatos, endereço, notas da equipe e as conversas desta pessoa. O
-            prontuário (anamnese, evoluções, odontograma, imagens, orçamentos e pagamentos) fica
+            prontuário ({t('prontuario_lista')}, orçamentos e pagamentos) fica
             guardado pelo prazo legal. <strong>Não tem volta.</strong>
           </p>
           <label htmlFor="lgpd-confirmacao" className="block text-xs font-medium">

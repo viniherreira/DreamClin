@@ -10,7 +10,8 @@ import { buildXlsx } from '@/lib/xlsx';
 import { toCsv } from '@/lib/csv';
 import { ageFromBirth, instantDateTimeBR, wallDateBR } from '@/lib/tz';
 import { loadCustomFieldDefs } from '../../patient-extra';
-import { ANAMNESIS_QUESTIONS } from '../_components/anamnesis-questions';
+import { anamnesisQuestions } from '../_components/anamnesis-questions';
+import { tenantSegment } from '@/lib/segment-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -90,7 +91,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (ativos.length) sections.push({ title: 'Informações adicionais', rows: ativos.map((d) => ({ label: d.label, value: answerText(d, respostas[d.id]) })) });
   if (clinico) {
     const itens = (anamnese?.answers as { items?: Record<string, { value?: string; detail?: string }> } | null)?.items ?? {};
-    const alertas = ANAMNESIS_QUESTIONS.filter((q) => itens[q.key]?.value === 'yes').map((q) => `${q.label}${itens[q.key]?.detail ? `: ${itens[q.key]?.detail}` : ''}`);
+    const alertas = anamnesisQuestions(await tenantSegment(tenantId)).filter((q) => itens[q.key]?.value === 'yes').map((q) => `${q.label}${itens[q.key]?.detail ? `: ${itens[q.key]?.detail}` : ''}`);
     sections.push({
       title: 'Resumo clínico',
       rows: [

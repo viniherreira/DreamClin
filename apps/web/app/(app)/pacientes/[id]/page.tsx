@@ -43,6 +43,8 @@ import { CopyButton } from './_components/copy-button';
 import { LgpdCard } from './_components/lgpd-card';
 import { ANONYMIZED_PREFIX } from '@/lib/patient-lgpd';
 import { ANAMNESIS_QUESTIONS } from './_components/anamnesis-questions';
+import { hasFeature } from '@/lib/segment';
+import { requireSegmentFeature, tenantSegment } from '@/lib/segment-server';
 import { CLINIC_TZ, ageFromBirth, clinicToday, wallClockTime } from '@/lib/tz';
 import { CrmPatientDeals } from '@/components/crm-patient-deals';
 import { getReceiptMethods } from '@/lib/clinic-settings';
@@ -154,6 +156,12 @@ export default async function PatientPage({
   const finAvancado = fin ? await financeAdvanced(fin.tenantId) : false;
   if (!patient) notFound();
 
+  const acesso = await currentAccess();
+  // Clínica de estética não tem odontograma nem plano por dente.
+  const temOdontograma = !acesso || hasFeature(await tenantSegment(acesso.tenantId), 'odontograma');
+  // Link guardado da aba que não existe neste tipo de clínica: volta ao início com o aviso.
+  if (acesso && aba === 'odontograma') await requireSegmentFeature(acesso.tenantId, 'odontograma');
+
   const age = calcAge(patient.birthDate);
   const address = [
     [patient.street, patient.addressNumber].filter(Boolean).join(', '),
@@ -163,10 +171,10 @@ export default async function PatientPage({
   ]
     .filter(Boolean)
     .join(' · ');
-  const plano = record.findings.filter((f) => f.status === 'PLANNED');
+  const plano = temOdontograma ? record.findings.filter((f) => f.status === 'PLANNED') : [];
   const totalPlano = plano.reduce((s, f) => s + (f.procedure?.price ?? 0), 0);
 
-  // O que o dentista precisa ver antes de pegar na seringa.
+  // O que o profissional precisa ver antes de pegar na seringa.
   const alertas = record.anamnesis
     ? ANAMNESIS_QUESTIONS.filter((q) => q.critical && record.anamnesis!.answers.items[q.key]?.value === 'yes').map((q) => ({
         key: q.key,
@@ -375,7 +383,7 @@ export default async function PatientPage({
       hint: `de ${record.stats.totalAppointments} agendamento${record.stats.totalAppointments !== 1 ? 's' : ''}`,
       tone: record.stats.missed > 0 ? 'danger' : undefined,
     },
-    ...(record.canSeeRecord
+    ...(record.canSeeRecord && temOdontograma
       ? [{ label: 'Plano de tratamento', value: plano.length, hint: totalPlano > 0 ? brl(totalPlano) : plano.length ? 'sem valores' : 'nada a fazer' }]
       : []),
     ...(record.canSeeFinance
@@ -384,7 +392,6 @@ export default async function PatientPage({
   ];
 
   // Paciente e agenda novos (spec 2026-11-18, F2): o perfil com abas agrupadas.
-  const acesso = await currentAccess();
   if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
     const [extras, modules, podeExportar, docs] = await Promise.all([
       loadProfileExtras(acesso.tenantId, patient.id),
@@ -431,7 +438,7 @@ export default async function PatientPage({
         anamnesisAlerts={alertas}
         anamnesisMissing={!record.anamnesis}
         clinical={{
-          odontograma: record.canSeeRecord ? <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
+          odontograma: !temOdontograma ? null : record.canSeeRecord ? <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
           anamnese: record.canSeeRecord ? <AnamnesisSection patientId={patient.id} initial={record.anamnesis} /> : travado,
           evolucoes: record.canSeeRecord ? <EvolutionsSection patientId={patient.id} evolutions={record.evolutions} professionals={record.professionals} /> : travado,
           imagens: record.canSeeRecord ? <ImagesSection patientId={patient.id} files={record.files} storageEnabled={record.storageEnabled} /> : travado,
@@ -569,18 +576,22 @@ export default async function PatientPage({
         initial={aba}
         tabs={[
           { id: 'historico', label: 'Atendimentos', icon: <CalendarClock />, badge: record.stats.totalAppointments, content: historico },
-          {
-            id: 'odontograma',
-            label: 'Odontograma',
-            icon: <Smile />,
-            badge: plano.length,
-            alert: plano.length > 0,
-            content: record.canSeeRecord ? (
-              <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} />
-            ) : (
-              <Locked what="ao prontuário" />
-            ),
-          },
+          ...(temOdontograma
+            ? [
+                {
+                  id: 'odontograma',
+                  label: 'Odontograma',
+                  icon: <Smile />,
+                  badge: plano.length,
+                  alert: plano.length > 0,
+                  content: record.canSeeRecord ? (
+                    <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} />
+                  ) : (
+                    <Locked what="ao prontuário" />
+                  ),
+                },
+              ]
+            : []),
           {
             id: 'anamnese',
             label: 'Anamnese',

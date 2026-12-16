@@ -6,6 +6,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { financeEnabled } from '@/fin/flag';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { AppHeader } from '@/components/app-header';
+import { SegmentProvider } from '@/components/segment-provider';
 import { SubscriptionBanner } from '@/components/subscription-banner';
 import { planScreens, type Space } from '@/components/module-switcher';
 import { getTenantAccess, getTenantModules } from '@/lib/access';
@@ -65,7 +66,7 @@ export async function AppShell({
       crmAvailable: true,
       unitIds: true,
       active: true,
-      tenant: { select: { id: true, name: true } },
+      tenant: { select: { id: true, name: true, segment: true } },
     },
   });
   if (!linha?.active) redirect('/onboarding');
@@ -125,6 +126,7 @@ export async function AppShell({
   // dentro das listas longas não podem esticar a página — a tela de Conversas
   // ficava com uma rolagem enorme e vazia embaixo.
   return (
+    <SegmentProvider segment={tenant.segment}>
     <div className="relative flex h-[100dvh] overflow-clip bg-background print:block print:h-auto print:overflow-visible">
       <AppSidebar
         clinicName={tenant.name}
@@ -167,5 +169,6 @@ export async function AppShell({
         </main>
       </div>
     </div>
+    </SegmentProvider>
   );
 }

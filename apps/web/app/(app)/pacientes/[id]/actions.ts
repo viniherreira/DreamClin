@@ -1,6 +1,7 @@
 'use server';
 
 import { recordPatientEvent } from '@/lib/patient-timeline';
+import { segmentBlocked } from '@/lib/segment-server';
 import { after } from 'next/server';
 import { auth } from '@clerk/nextjs/server';
 import { prisma, getTenantClient, type Prisma } from '@clinicaiq/db';
@@ -272,6 +273,14 @@ async function requireRecordWriter(patientId: string): Promise<{ tenantId: strin
   return ctx;
 }
 
+/** Marcar dente só existe na clínica de odontologia (lib/segment.ts). */
+async function requireToothWriter(patientId: string): ReturnType<typeof requireRecordWriter> {
+  const ctx = await requireRecordWriter(patientId);
+  if ('message' in ctx) return ctx;
+  const outroTipo = await segmentBlocked(ctx.tenantId, 'odontograma');
+  return outroTipo ? { message: outroTipo } : ctx;
+}
+
 const findingSchema = z.object({
   teeth: z.array(z.number().int()).min(1, 'Escolha ao menos um dente.').max(32),
   kind: z.string().refine(isKind, 'Marcação inválida.'),
@@ -307,7 +316,7 @@ export async function addToothFindings(
   patientId: string,
   input: { teeth: number[]; kind: string; surfaces?: string[]; status: FindingStatus; note?: string; procedureId?: string; professionalId?: string },
 ): Promise<OdontoResult> {
-  const ctx = await requireRecordWriter(patientId);
+  const ctx = await requireToothWriter(patientId);
   if ('message' in ctx) return { ok: false, message: ctx.message };
   const parsed = findingSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? 'Dados inválidos.' };
@@ -360,7 +369,7 @@ export async function updateToothFindings(
   ids: string[],
   patch: { status?: FindingStatus; note?: string; procedureId?: string | null },
 ): Promise<OdontoResult> {
-  const ctx = await requireRecordWriter(patientId);
+  const ctx = await requireToothWriter(patientId);
   if ('message' in ctx) return { ok: false, message: ctx.message };
   const parsed = patchSchema.safeParse(patch);
   if (!parsed.success) return { ok: false, message: 'Dados inválidos.' };
@@ -400,7 +409,7 @@ export async function updateToothFindings(
 }
 
 export async function deleteToothFinding(patientId: string, id: string): Promise<OdontoResult> {
-  const ctx = await requireRecordWriter(patientId);
+  const ctx = await requireToothWriter(patientId);
   if ('message' in ctx) return { ok: false, message: ctx.message };
   const marcacao = await prisma.toothFinding.findFirst({ where: { id, tenantId: ctx.tenantId, patientId } });
   if (!marcacao) return { ok: false, message: 'Marcação não encontrada.' };
@@ -616,7 +625,7 @@ export async function addEvolution(
       patientId,
       professionalId: professionalId || null,
       description,
-      teeth: (teeth ?? []).filter((t) => VALID_TEETH.has(t)),
+      teeth: (await segmentBlocked(tenantId, 'odontograma')) ? [] : (teeth ?? []).filter((t) => VALID_TEETH.has(t)),
       createdById: userId,
     },
   });

@@ -1,3 +1,5 @@
+import { term, type Segment } from '@/lib/segment';
+
 /**
  * Standard dental/aesthetic anamnesis questionnaire. Shared by the form (client)
  * and the save action (server) so keys are always in sync. `critical` answers
@@ -49,5 +51,9 @@ export type AnamnesisAnswers = {
   items: Record<string, AnamnesisAnswer>;
   obs?: string;
 };
+
+/** As mesmas perguntas e chaves, com o texto do tipo da clínica. */
+export const anamnesisQuestions = (segment: Segment): AnamnesisQuestion[] =>
+  segment === 'ODONTOLOGIA' ? ANAMNESIS_QUESTIONS : ANAMNESIS_QUESTIONS.map((q) => (q.key === 'anesthesia' ? { ...q, label: term(segment, 'anestesia') } : q));
 
 export const ANAMNESIS_KEYS = new Set(ANAMNESIS_QUESTIONS.map((q) => q.key));

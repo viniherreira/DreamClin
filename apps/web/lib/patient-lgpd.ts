@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { decrypt, encrypt, getTenantClient, prisma, Prisma } from '@clinicaiq/db';
+import { hasFeature } from '@/lib/segment';
 import { eraseLeadPersonalData, ERASED_NAME } from '@/crm/anonymize';
 
 /**
@@ -43,7 +44,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
 
   const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas] =
     await Promise.all([
-      prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } }),
+      prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
       prisma.appointment.findMany({
         where: w,
@@ -81,6 +82,10 @@ export async function exportPatientData(tenantId: string, patientId: string) {
         select: { conversationId: true, at: true, direction: true, textEncrypted: true },
       })
     : [];
+
+  // Clínica de estética não usa dentes. Se ela já foi de odontologia e tem
+  // marcação guardada, o dado é do paciente e vai no arquivo do mesmo jeito.
+  const comDentes = hasFeature(clinica?.segment ?? 'ODONTOLOGIA', 'odontograma');
 
   return {
     geradoEm: new Date().toISOString(),
@@ -147,15 +152,19 @@ export async function exportPatientData(tenantId: string, patientId: string) {
     })),
     pagamentos: pagamentos.map((x) => ({ valor: Number(x.amount), forma: x.method, pagoEm: dia(x.paidAt), observacoes: x.notes })),
     anamnese: anamnese?.answers ?? null,
-    evolucoes: evolucoes.map((e) => ({ em: dia(e.createdAt), profissional: e.professional?.name ?? null, dentes: e.teeth, texto: e.description })),
-    odontograma: achados.map((f) => ({
-      dente: f.toothNumber,
-      faces: f.surfaces,
-      tipo: f.kind,
-      situacao: f.status,
-      observacao: f.note,
-      feitoEm: dia(f.doneAt),
-    })),
+    evolucoes: evolucoes.map((e) => ({ em: dia(e.createdAt), profissional: e.professional?.name ?? null, ...(comDentes || e.teeth.length ? { dentes: e.teeth } : {}), texto: e.description })),
+    ...(comDentes || achados.length
+      ? {
+          odontograma: achados.map((f) => ({
+            dente: f.toothNumber,
+            faces: f.surfaces,
+            tipo: f.kind,
+            situacao: f.status,
+            observacao: f.note,
+            feitoEm: dia(f.doneAt),
+          })),
+        }
+      : {}),
     arquivos: arquivos.map((f) => ({ nome: f.filename, tipo: f.mimeType, bytes: f.sizeBytes, descricao: f.description, enviadoEm: dia(f.createdAt) })),
     avisosWhatsapp: avisos.map((m) => ({ em: dia(m.createdAt), modelo: m.templateName, situacao: m.status, texto: m.content })),
     crm: {
