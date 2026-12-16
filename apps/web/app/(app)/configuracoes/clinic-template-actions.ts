@@ -6,19 +6,21 @@ import { buildBirthdayBody } from '@clinicaiq/whatsapp';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { refreshAgendaTemplates } from '@/lib/agenda-templates-sync';
 import { clinicTemplateView, submitClinicTemplate, type ClinicSubmit, type ClinicTemplateView } from '@/lib/clinic-templates-sync';
-import { DEFAULT_QUOTE_TEXT } from '@/lib/clinic-templates';
+import { DEFAULT_QUOTE_TEXT, DEFAULT_RETURN_TEXT } from '@/lib/clinic-templates';
 import { activeCloudAccount } from '@/lib/cloud-account';
-import { clinicTemplatesEnabled } from '@/lib/feature-flags';
+import { aestheticToolsEnabled, clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { requireCapability } from '@/lib/guard';
 
 /**
- * Configurações › Comunicação › Orçamento e aniversário. Mandar um texto para a
+ * Configurações › Comunicação › Orçamento, aniversário e retorno. Mandar um texto para a
  * Meta aprovar só acontece quando alguém da clínica clica.
  */
 
 export interface ClinicTemplatesData {
   quote: ClinicTemplateView & { draft: string };
   birthday: ClinicTemplateView & { draft: string; on: boolean };
+  /** Aviso de retorno por procedimento. Nulo enquanto não está liberado. */
+  returns: (ClinicTemplateView & { draft: string; on: boolean }) | null;
 }
 
 /** Nulo quando a novidade não está liberada ou a clínica não tem a API oficial. */
@@ -26,10 +28,11 @@ export async function getClinicTemplates(): Promise<ClinicTemplatesData | null> 
   const { tenantId } = await requireCapability('configuracoes');
   if (!(await clinicTemplatesEnabled(tenantId)) || !(await activeCloudAccount(tenantId))) return null;
   await refreshAgendaTemplates(tenantId).catch(() => undefined);
-  const [quote, birthday, sessao] = await Promise.all([
+  const [quote, birthday, sessao, retorno] = await Promise.all([
     clinicTemplateView(tenantId, 'QUOTE_SENT'),
     clinicTemplateView(tenantId, 'BIRTHDAY'),
-    getTenantClient(tenantId).whatsAppSession.findFirst({ select: { notifyBirthday: true, birthdayMessage: true } }),
+    getTenantClient(tenantId).whatsAppSession.findFirst({ select: { notifyBirthday: true, birthdayMessage: true, notifyReturn: true } }),
+    aestheticToolsEnabled(tenantId).then((on) => (on ? clinicTemplateView(tenantId, 'RETURN') : null)),
   ]);
   return {
     quote: { ...quote, draft: quote.latest?.sourceText ?? DEFAULT_QUOTE_TEXT },
@@ -38,6 +41,7 @@ export async function getClinicTemplates(): Promise<ClinicTemplatesData | null> 
       draft: birthday.latest?.sourceText ?? sessao?.birthdayMessage ?? buildBirthdayBody({ patientName: '{nome}', clinicName: '{clinica}' }),
       on: sessao?.notifyBirthday ?? false,
     },
+    returns: retorno && { ...retorno, draft: retorno.latest?.sourceText ?? DEFAULT_RETURN_TEXT, on: sessao?.notifyReturn ?? false },
   };
 }
 
@@ -49,10 +53,11 @@ async function guarda(): Promise<{ ok: true; tenantId: string; userId: string | 
   return { ok: true, tenantId, userId };
 }
 
-export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY', text: string): Promise<ClinicSubmit> {
+export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN', text: string): Promise<ClinicSubmit> {
   const g = await guarda();
   if (!g.ok) return g;
-  if (purpose !== 'QUOTE_SENT' && purpose !== 'BIRTHDAY') return { ok: false, message: 'Mensagem desconhecida.' };
+  if (!['QUOTE_SENT', 'BIRTHDAY', 'RETURN'].includes(purpose)) return { ok: false, message: 'Mensagem desconhecida.' };
+  if (purpose === 'RETURN' && !(await aestheticToolsEnabled(g.tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
   const limpo = String(text).slice(0, 1000).trim();
   const r = await submitClinicTemplate(g.tenantId, purpose, limpo);
   if (!r.ok) return r;
@@ -65,6 +70,15 @@ export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY', text:
   });
   revalidatePath('/configuracoes');
   return r;
+}
+
+export async function setReturnOn(on: boolean): Promise<{ ok: true } | { ok: false; message: string }> {
+  const g = await guarda();
+  if (!g.ok) return g;
+  if (!(await aestheticToolsEnabled(g.tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
+  await prisma.whatsAppSession.upsert({ where: { tenantId: g.tenantId }, create: { tenantId: g.tenantId, notifyReturn: on === true }, update: { notifyReturn: on === true } });
+  revalidatePath('/configuracoes');
+  return { ok: true };
 }
 
 export async function setBirthdayOn(on: boolean): Promise<{ ok: true } | { ok: false; message: string }> {

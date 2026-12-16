@@ -1,19 +1,21 @@
 /**
  * Os textos da clínica, fora da agenda e da cobrança, como modelos da Meta:
- * orçamento, aniversário e campanhas. Puro e testado; quem fala com a Meta e
+ * orçamento, aniversário, retorno e campanhas. Puro e testado; quem fala com a Meta e
  * com o banco é `clinic-templates-sync.ts`. As telas usam este arquivo: não importe
  * nada de `@clinicaiq/whatsapp` aqui (puxa código que só roda no servidor).
  */
 
-export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'CAMPAIGN';
+export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'CAMPAIGN';
 
-export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link'] as const;
+export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link', 'motivo'] as const;
 export type ClinicKey = (typeof CLINIC_KEYS)[number];
 
 /** Orçamento é resposta a um pedido do paciente (utilidade). Parabéns e campanha são marketing para a Meta. */
 export const CLINIC_TEMPLATE: Record<ClinicPurpose, { prefix: string; category: 'UTILITY' | 'MARKETING'; keys: readonly ClinicKey[]; required: readonly ClinicKey[] }> = {
-  QUOTE_SENT: { prefix: 'dc_orcamento', category: 'UTILITY', keys: CLINIC_KEYS, required: ['link'] },
+  QUOTE_SENT: { prefix: 'dc_orcamento', category: 'UTILITY', keys: ['nome', 'clinica', 'valor', 'validade', 'link'], required: ['link'] },
   BIRTHDAY: { prefix: 'dc_aniversario', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
+  // Chamar de volta para repetir um procedimento é convite: a Meta trata como marketing.
+  RETURN: { prefix: 'dc_retorno', category: 'MARKETING', keys: ['nome', 'clinica', 'motivo'], required: ['motivo'] },
   CAMPAIGN: { prefix: 'dc_campanha', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
 };
 
@@ -23,12 +25,17 @@ const EXEMPLOS: Record<ClinicKey, string> = {
   valor: 'R$ 1.250,00',
   validade: '20/12/2026',
   link: 'https://dreamclin.com/orcamento/exemplo',
+  motivo: 'Revisão da toxina',
 };
 
 export const DEFAULT_QUOTE_TEXT =
   'Olá, {nome}! A *{clinica}* preparou o seu orçamento, no valor de *{valor}*, válido até {validade}.\n\n' +
   'Veja os detalhes e responda por este link: {link}\n\n' +
   'Se tiver alguma dúvida, é só responder esta mensagem.';
+
+export const DEFAULT_RETURN_TEXT =
+  'Olá, {nome}! Aqui é da *{clinica}*, com um lembrete: {motivo}.\n\n' +
+  'Quer marcar um horário? É só responder esta mensagem.';
 
 export const clinicTemplateName = (p: ClinicPurpose, version: number) => `${CLINIC_TEMPLATE[p].prefix}_${version}`;
 

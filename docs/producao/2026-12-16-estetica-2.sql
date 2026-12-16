@@ -7,6 +7,9 @@
 ALTER TABLE "treatment_plan_items" ADD COLUMN     "region" TEXT;
 
 -- AlterTable
+ALTER TABLE "whatsapp_sessions" ADD COLUMN     "notifyReturn" BOOLEAN NOT NULL DEFAULT false;
+
+-- AlterTable
 ALTER TABLE "upload_sessions" ADD COLUMN     "beforeAfter" JSONB;
 
 -- AlterTable

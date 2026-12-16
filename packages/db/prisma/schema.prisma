@@ -1634,6 +1634,8 @@ model WhatsAppSession {
   notifyOnCreate  Boolean @default(true)
   notifyReminder  Boolean @default(true)
   notifyBirthday  Boolean @default(false)
+  /// Aviso de retorno por procedimento (revisão e hora de repetir).
+  notifyReturn    Boolean @default(false)
   /// Textos escolhidos pela clínica. Nulo = usa o texto padrão do sistema.
   /// Aceitam {nome}, {clinica}, {data}, {hora}, {profissional} e {procedimento}.
   birthdayMessage String?

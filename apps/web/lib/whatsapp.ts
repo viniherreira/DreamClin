@@ -684,6 +684,22 @@ export async function dispatchBirthdayMessage(patientId: string): Promise<SendMe
   return { success: r.ok, error: r.error };
 }
 
+/** O aviso de retorno por procedimento. Quem escolhe os pacientes e evita repetir é `return-reminders.ts`. */
+export async function dispatchReturnMessage(tenantId: string, patientId: string, reason: string): Promise<SendMessageResult> {
+  const p = await prisma.patient.findFirst({
+    where: { id: patientId, tenantId, active: true, deletedAt: null, whatsappOptOut: false },
+    select: { name: true, socialName: true, phoneEncrypted: true, tenant: { select: { name: true } } },
+  });
+  if (!p) return { success: false, error: 'patient-unavailable' };
+  const phone = safeDecrypt(p.phoneEncrypted, tenantId);
+  const to = phone && normalizeBrazilPhone(phone);
+  if (!to) return { success: false, error: 'patient-without-phone' };
+  const pronta = await clinicMessage(tenantId, 'RETURN', { nome: firstName(p.socialName || p.name), clinica: p.tenant.name, motivo: reason });
+  if (!pronta) return { success: false, error: 'return-unavailable' };
+  const r = await sendApprovedTemplate({ ...pronta, tenantId, patientId, historyName: WHATSAPP_TEMPLATES.procedureReturn, to });
+  return { success: r.ok, error: r.error };
+}
+
 /** O modelo aprovado deste aviso com os valores já no lugar, ou null (chave desligada ou nada aprovado). */
 async function clinicMessage(tenantId: string, purpose: ClinicPurpose, data: Partial<Record<ClinicKey, string>>) {
   if (!(await clinicTemplatesEnabled(tenantId))) return null;
