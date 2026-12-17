@@ -30,6 +30,7 @@ Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 - [x] Orçamento por link na tela (`ORCAMENTO_LINK=todos`, ligado em 15/12/2026)
 - [ ] Tipo de clínica no cadastro, Odontologia ou Estética (`TIPO_DE_CLINICA=todos`)
 - [ ] Ferramentas da Estética: ficha de avaliação, produtos e lotes, mapa de aplicação, pacotes de sessões, antes e depois (`ESTETICA_FERRAMENTAS=todos`)
+- [ ] Prótese com o laboratório, só na odontologia: quadro por etapa, prazo, instalação pela agenda e relatório (`PROTESE=todos`)
 - [ ] Retornos por procedimento nos dois tipos de clínica, com aviso pelo WhatsApp (mesma chave)
 - [ ] Contador das mensagens grátis do mês em Canais (`WHATSAPP_USO=todos`)
 
