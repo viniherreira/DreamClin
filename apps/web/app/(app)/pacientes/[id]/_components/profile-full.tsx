@@ -193,7 +193,7 @@ export async function ProfileFull({
   aestheticAlerts: { key: string; text: string }[];
   anamnesisMissing: boolean;
   /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
-  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number; antesDepois: React.ReactNode; fotos: number } | null; planBadge: number; evolutions: number; files: number };
+  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number; antesDepois: React.ReactNode; fotos: number } | null; /** Nulo: sem a função ou sem acesso ao prontuário. */ proteses: React.ReactNode | null; protesesAbertas: number; protesesAtrasadas: boolean; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
@@ -430,6 +430,7 @@ export async function ProfileFull({
       tabs: [
         ...(clinical.odontograma ? [{ id: 'odontograma', label: 'Odontograma', badge: clinical.planBadge, locked: !x.canSeeRecord, content: clinical.odontograma }] : []),
         { id: 'anamnese', label: 'Anamnese', badge: anamnesisAlerts.length, alert: anamnesisAlerts.length > 0, locked: !x.canSeeRecord, content: clinical.anamnese },
+        ...(clinical.proteses ? [{ id: 'proteses', label: 'Próteses', badge: clinical.protesesAbertas, alert: clinical.protesesAtrasadas, content: clinical.proteses }] : []),
         ...(clinical.estetica
           ? [
               { id: 'avaliacao-estetica', label: 'Ficha de avaliação', badge: aestheticAlerts.length, alert: aestheticAlerts.length > 0, content: clinical.estetica.avaliacao },

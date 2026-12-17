@@ -36,6 +36,7 @@ interface ModalState {
   defaultTime?: string;
   defaultProfessionalId?: string;
   defaultPatient?: Patient | null;
+  prostheticOrderId?: string;
 }
 
 interface BlockModalState {
@@ -52,7 +53,8 @@ interface AgendaShellProps {
   /** Abre o "Novo agendamento" já com este paciente (link "Agendar avaliação" do CRM). */
   prefillPatient?: Patient | null;
   /** Abre o "Novo agendamento" neste horário (telas Horários livres e Lista de espera). */
-  prefillSlot?: { time: string; professionalId?: string } | null;
+  /** `prostheticOrderId`: veio do quadro de próteses para marcar a instalação. */
+  prefillSlot?: { time?: string; professionalId?: string; prostheticOrderId?: string } | null;
 }
 
 /** "Qui, 26 nov 2026": o dia no topo da agenda quando a tela não é bem larga. */
@@ -83,7 +85,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
   // "Agendar" clicado enquanto ela corre fica na fila atrás dela.
   useEffect(() => {
     if (!prefillPatient && !prefillSlot) return;
-    setModal({ open: true, defaultDate: initialDate, defaultPatient: prefillPatient ?? undefined, defaultTime: prefillSlot?.time, defaultProfessionalId: prefillSlot?.professionalId });
+    setModal({ open: true, defaultDate: initialDate, defaultPatient: prefillPatient ?? undefined, defaultTime: prefillSlot?.time, defaultProfessionalId: prefillSlot?.professionalId, prostheticOrderId: prefillSlot?.prostheticOrderId });
     window.history.replaceState(null, '', `/agenda?date=${initialDate}&view=${initialView}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -481,6 +483,7 @@ export function AgendaShell({ initialDate, initialView, initialData, prefillPati
         defaultTime={modal.defaultTime}
         defaultProfessionalId={modal.defaultProfessionalId}
         defaultPatient={modal.defaultPatient ?? null}
+        prostheticOrderId={modal.prostheticOrderId}
         agendaNova={data.agendaNova}
         editing={editing}
         onSuccess={() => {

@@ -7,7 +7,10 @@ import { QuotePayments } from '../_components/quote-payments';
 import { QUOTE_STATUS, formatBRL, quoteCode } from '../_components/constants';
 import { requireCapability } from '@/lib/guard';
 import { describePayment } from '@/lib/payment-terms';
+import { hasCapability } from '@/lib/access';
 import { itemPackageText } from '@/lib/packages';
+import { suggestWork } from '@/lib/prosthetics';
+import { hasProsthetics } from '@/lib/prosthetics-server';
 import { getReceiptMethods } from '@/lib/clinic-settings';
 import { clinicDayOf, clinicToday, instantDateBR, instantDateTimeShortBR, wallDateBR } from '@/lib/tz';
 
@@ -16,11 +19,12 @@ export const metadata = { title: 'Orçamento' };
 export default async function OrcamentoDetailPage({ params }: { params: Promise<{ id: string }> }) {
   // Mesma régua da listagem: orçamento é dinheiro, e esta página leva ao PDF e
   // ao contrato, que trazem CPF e valores.
-  await requireCapability('financeiro');
+  const { tenantId } = await requireCapability('financeiro');
 
   const { id } = await params;
   const [quote, gaps, methods, share] = await Promise.all([getQuote(id), getContractGaps(id), getReceiptMethods(), getQuoteShare(id)]);
   if (!quote) notFound();
+  const pedeProtese = quote.status === 'ACCEPTED' && (await hasProsthetics(tenantId)) && (await hasCapability(tenantId, 'prontuario'));
 
   const meta = QUOTE_STATUS[quote.status] ?? QUOTE_STATUS.DRAFT;
   const discountLabel =
@@ -116,6 +120,11 @@ export default async function OrcamentoDetailPage({ params }: { params: Promise<
                   <span className="font-medium">{it.name}</span>
                   {it.description && <span className="block text-xs text-muted-foreground">{it.description}</span>}
                   {it.packageSessions && <span className="block text-xs text-muted-foreground">{itemPackageText(it)}</span>}
+                  {pedeProtese && suggestWork(it.name) && (
+                    <Link href={`/proteses?novo=1&item=${it.id}`} className="mt-1 block w-fit text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                      Fazer pedido ao laboratório
+                    </Link>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-center tabular-nums">{it.quantity}</td>
                 <td className="px-4 py-3 text-right tabular-nums">{formatBRL(it.unitPrice)}</td>

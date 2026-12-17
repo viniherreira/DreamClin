@@ -67,6 +67,8 @@ interface AppointmentModalProps {
   editing?: EditingAppointment | null;
   /** Paciente já escolhido ao abrir um agendamento novo (ex.: vindo do CRM). */
   defaultPatient?: Patient | null;
+  /** Pedido de prótese cuja instalação está sendo marcada. */
+  prostheticOrderId?: string;
   /** Financeiro completo: procedimentos com valores, "Trazer do orçamento" e convênio. */
   finance?: ItemsFinance | null;
   onSuccess: () => void;
@@ -92,6 +94,7 @@ export function AppointmentModal({
   defaultDate, defaultTime = '08:00', defaultProfessionalId,
   editing = null,
   defaultPatient = null,
+  prostheticOrderId,
   finance = null,
   agendaNova = null,
   onSuccess,
@@ -243,6 +246,7 @@ export function AppointmentModal({
               <input type="hidden" name="procedureId" value={procId} />
               <input type="hidden" name="type" value={type} />
               <input type="hidden" name="status" value={status} />
+              {!editing && prostheticOrderId && selectedPatient?.id === defaultPatient?.id && <input type="hidden" name="prostheticOrderId" value={prostheticOrderId} />}
               {finance && itens && (
                 <input
                   type="hidden"

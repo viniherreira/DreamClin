@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check, ClipboardList, FileText, History, MousePointerClick, RotateCcw, Trash2, X } from 'lucide-react';
+import { Check, ClipboardList, FileText, FlaskConical, History, MousePointerClick, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   DECID_LOWER,
   DECID_UPPER,
@@ -27,6 +27,7 @@ import {
 } from '@/lib/odontogram';
 import { addToothFindings, deleteToothFinding, updateToothFindings } from '../actions';
 import { facePositions, SECTORS, STATUS_DOT, STATUS_FILL, ToothSide, ToothTop } from './tooth-shapes';
+import { suggestWork } from '@/lib/prosthetics';
 import { CLINIC_TZ } from '@/lib/tz';
 
 export interface Finding {
@@ -49,6 +50,8 @@ interface Props {
   professionals: { id: string; name: string }[];
   /** Pode escrever no prontuário (perfil e situação da clínica). */
   canEdit?: boolean;
+  /** Mostra o atalho para pedir a prótese ao laboratório. */
+  prosthetics?: boolean;
 }
 
 type Dentition = 'perm' | 'decid' | 'mixed';
@@ -82,7 +85,7 @@ function StatusPill({ status }: { status: FindingStatus }) {
  * tratamento (com valores, vira orçamento); marcar como realizado escreve a
  * evolução sozinho.
  */
-export function Odontogram({ patientId, findings, procedures, professionals, canEdit = true }: Props) {
+export function Odontogram({ patientId, findings, procedures, professionals, canEdit = true, prosthetics = false }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [dentition, setDentition] = useState<Dentition>(() =>
@@ -106,6 +109,10 @@ export function Odontogram({ patientId, findings, procedures, professionals, can
     return m;
   }, [visiveis]);
   const plano = findings.filter((f) => f.status === 'PLANNED');
+  // Pedido ao laboratório: os itens escolhidos (ou todos) do mesmo trabalho que o primeiro.
+  const trabalhoDe = (f: Finding) => suggestWork(`${kindLabel(f.kind)} ${f.procedure?.name ?? ''}`);
+  const candidatos = prosthetics ? plano.filter((f) => trabalhoDe(f) && (planSel.length === 0 || planSel.includes(f.id))) : [];
+  const proteticos = candidatos.filter((f) => trabalhoDe(f) === trabalhoDe(candidatos[0]!));
   const historico = findings
     .filter((f) => f.status !== 'PLANNED')
     .sort((a, b) => new Date(b.doneAt ?? b.createdAt).getTime() - new Date(a.doneAt ?? a.createdAt).getTime());
@@ -549,6 +556,11 @@ export function Odontogram({ patientId, findings, procedures, professionals, can
             >
               <Check className="h-3.5 w-3.5" aria-hidden="true" /> Marcar {planSel.length} como realizado{planSel.length > 1 ? 's' : ''}
             </button>
+          )}
+          {proteticos.length > 0 && (
+            <Link href={`/proteses?novo=1&paciente=${patientId}&dentes=${[...new Set(proteticos.map((f) => f.toothNumber))].join(',')}&trabalho=${trabalhoDe(proteticos[0]!)}`} className="btn-outline btn-sm">
+              <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" /> Pedir prótese
+            </Link>
           )}
           {plano.length > 0 && (
             <Link href={`/orcamentos/novo?patientId=${patientId}&plano=1`} className="btn-outline btn-sm">
