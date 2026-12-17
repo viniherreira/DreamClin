@@ -154,11 +154,11 @@ export function GuidedCamera({
   return (
     <Dialog.Root open onOpenChange={(v) => !v && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/90" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-neutral-950" />
         <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-50 flex flex-col text-white focus:outline-none">
           <div className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0">
-              <Dialog.Title className="truncate text-base font-semibold">{title}</Dialog.Title>
+              <Dialog.Title className="truncate text-base font-semibold text-white">{title}</Dialog.Title>
               <p className="text-xs text-white/70">{ANGLES[angle].tip}</p>
             </div>
             <Dialog.Close aria-label="Fechar câmera" className="ml-auto rounded-lg p-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">

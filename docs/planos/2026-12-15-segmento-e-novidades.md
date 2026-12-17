@@ -45,7 +45,17 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] Produtos e lotes, com avisos, descarte, "quem recebeu" e conta a pagar da compra.
 - [x] Mapa de aplicação: desenhos próprios, rascunho que salva sozinho, comparação, PDF e conclusão com baixa do lote.
 - [x] Exportação dos dados do paciente leva avaliações e mapas; primeiros passos ganham "Cadastrar seus produtos e lotes".
-- [ ] Região no item do orçamento: entra na F3, junto com o plano por itens.
+- [x] Região no item do orçamento: feita na F3, junto com o plano por itens.
+
+## F3 em passos
+
+- [x] Cinco tabelas novas com RLS e colunas vazias; SQL de produção em `docs/producao/2026-12-16-estetica-2.sql`.
+- [x] Pacotes: venda no orçamento, saldo na ficha, sessão ligada sozinha na agenda, sem cobrança nova, regra da falta e avisos no Retorno.
+- [x] Retornos por procedimento, nos dois tipos: "Revisão da toxina" e "Hora de reaplicar o preenchimento".
+- [x] Aviso de retorno pelo WhatsApp, desligado até a clínica ligar e a Meta aprovar. Só para quem compareceu; nunca duas vezes (`return_notices`).
+- [x] Plano por itens com região e ordem, que vira orçamento.
+- [x] Antes e depois: câmera com guia, envio pelo celular, comparação, duas autorizações e exportação travada no servidor.
+- [x] Exportação dos dados do paciente leva pacotes, planos e autorizações; anonimizar retira a autorização de divulgação.
 
 ## Tarefas do dono
 

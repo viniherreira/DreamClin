@@ -76,7 +76,7 @@ function PackageCard({ p, patientId, canChange, onLaunch, onExpiry }: { p: Packa
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">
         Comprado em {dayBR(p.boughtOn)}. {p.expiresOn ? `Vale até ${dayBR(p.expiresOn)}.` : 'Sem validade.'} {p.missConsumes ? 'Falta gasta sessão.' : 'Falta não gasta sessão.'}
-        {aberto && p.free > 0 && p.suggested && ` Próxima sugerida: ${dayBR(p.suggested)}.`}
+        {aberto && p.state !== 'EXPIRED' && p.free > 0 && p.suggested && ` Próxima sugerida: ${dayBR(p.suggested)}.`}
       </p>
 
       {(p.history.length > 0 || p.manual.length > 0) && (
