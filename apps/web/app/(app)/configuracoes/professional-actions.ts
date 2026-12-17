@@ -322,6 +322,10 @@ export async function deleteProfessional(
     };
   }
 
+  if (await prisma.prostheticOrder.count({ where: { tenantId, professionalId: id } })) {
+    return { ok: false, message: 'Este profissional tem pedidos de prótese. Desative-o em vez de excluir.' };
+  }
+
   await prisma.professional.delete({ where: { id, tenantId } });
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'DELETE', entity: 'Professional', entityId: id },

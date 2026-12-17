@@ -22,6 +22,7 @@ import { format, parseISO } from 'date-fns';
 import { wallClockTime, wallDateBR } from './tz';
 import { ptBR } from 'date-fns/locale';
 import { normalizeBrazilPhone } from './phone';
+import { readOnlineBooking } from './availability';
 import { siteUrl } from './company';
 import { activeCloudAccount, cloudClient, type CloudAccount } from './cloud-account';
 import { agendaParams, fillMetaBody, withButtonPrompt, type AgendaPurpose } from './agenda-templates';
@@ -697,6 +698,29 @@ export async function dispatchReturnMessage(tenantId: string, patientId: string,
   const pronta = await clinicMessage(tenantId, 'RETURN', { nome: firstName(p.socialName || p.name), clinica: p.tenant.name, motivo: reason });
   if (!pronta) return { success: false, error: 'return-unavailable' };
   const r = await sendApprovedTemplate({ ...pronta, tenantId, patientId, historyName: WHATSAPP_TEMPLATES.procedureReturn, to });
+  return { success: r.ok, error: r.error };
+}
+
+/**
+ * "Sua prótese chegou", com o link para marcar a instalação. Sai só pelo clique
+ * da clínica; quem evita repetir é a ação do pedido.
+ */
+export async function dispatchProsthesisMessage(tenantId: string, patientId: string, work: string): Promise<SendMessageResult> {
+  const p = await prisma.patient.findFirst({
+    where: { id: patientId, tenantId, active: true, deletedAt: null },
+    select: { name: true, socialName: true, phoneEncrypted: true, whatsappOptOut: true, tenant: { select: { name: true, slug: true, settings: true } } },
+  });
+  if (!p) return { success: false, error: 'patient-unavailable' };
+  if (p.whatsappOptOut) return { success: false, error: 'patient-opted-out' };
+  const phone = safeDecrypt(p.phoneEncrypted, tenantId);
+  const to = phone && normalizeBrazilPhone(phone);
+  if (!to) return { success: false, error: 'patient-without-phone' };
+  const aprovado = (await clinicTemplatesEnabled(tenantId)) ? await approvedClinicTemplate(tenantId, 'PROSTHESIS') : null;
+  if (!aprovado) return { success: false, error: 'prosthesis-unavailable' };
+  // O texto promete um link: com o agendamento online desligado, ele abriria uma página sem horários.
+  if (aprovado.varKeys.includes('link') && !readOnlineBooking(p.tenant.settings).enabled) return { success: false, error: 'booking-off' };
+  const params = clinicParams(aprovado.varKeys, { nome: firstName(p.socialName || p.name), clinica: p.tenant.name, trabalho: work.toLowerCase(), link: `${appUrl()}/agendar/${p.tenant.slug}` });
+  const r = await sendApprovedTemplate({ templateName: aprovado.name, language: aprovado.language, params, content: fillMetaBody(aprovado.body, params), tenantId, patientId, historyName: WHATSAPP_TEMPLATES.prosthesisArrived, to });
   return { success: r.ok, error: r.error };
 }
 

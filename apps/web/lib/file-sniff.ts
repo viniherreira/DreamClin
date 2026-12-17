@@ -37,6 +37,7 @@ const CHECKS: Record<string, (b: Uint8Array) => boolean> = {
   'audio/amr': (b) => ascii(b, 0, '#!AMR'),
   'audio/mpeg': (b) => ascii(b, 0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
   'audio/aac': (b) => ascii(b, 0, 'ADIF') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0),
+  'application/zip': ZIP,
   'application/msword': OLE,
   'application/vnd.ms-excel': OLE,
   'application/vnd.ms-powerpoint': OLE,

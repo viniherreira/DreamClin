@@ -191,6 +191,7 @@ export const CONTACT_KIND_LABEL = {
   INSURANCE: 'Convênio',
   CARD_OPERATOR: 'Operadora de cartão',
   THIRD_PARTY: 'Profissional terceiro',
+  LAB: 'Laboratório de prótese',
   OTHER: 'Outro',
 } as const;
 

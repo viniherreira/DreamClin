@@ -246,6 +246,8 @@ model Tenant {
   beforeAfterPhotos      BeforeAfterPhoto[]
   imageConsents          ImageConsent[]
   returnNotices          ReturnNotice[]
+  prostheticOrders       ProstheticOrder[]
+  prostheticStages       ProstheticStage[]
 
   @@map("tenants")
 }
@@ -422,6 +424,7 @@ model Patient {
   beforeAfterPhotos    BeforeAfterPhoto[]
   imageConsents        ImageConsent[]
   returnNotices        ReturnNotice[]
+  prostheticOrders     ProstheticOrder[]
 
   @@unique([tenantId, controlNumber])
   @@index([tenantId])
@@ -1129,14 +1132,15 @@ model Professional {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  tenant        Tenant                 @relation(fields: [tenantId], references: [id])
-  schedules     ProfessionalSchedule[]
-  appointments  Appointment[]
-  blockedSlots  BlockedSlot[]
-  procedures    Procedure[]            @relation("ProcedureProfessionals")
-  evolutions    Evolution[]
-  toothFindings ToothFinding[]
-  quotes        Quote[]
+  tenant           Tenant                 @relation(fields: [tenantId], references: [id])
+  schedules        ProfessionalSchedule[]
+  appointments     Appointment[]
+  blockedSlots     BlockedSlot[]
+  procedures       Procedure[]            @relation("ProcedureProfessionals")
+  evolutions       Evolution[]
+  toothFindings    ToothFinding[]
+  quotes           Quote[]
+  prostheticOrders ProstheticOrder[]
 
   @@index([tenantId])
   @@map("professionals")
@@ -1537,29 +1541,99 @@ model Evolution {
  * Image/document attached to a patient (stored in Supabase Storage).
  */
 model PatientFile {
-  id            String   @id @default(cuid())
-  tenantId      String
-  patientId     String
-  bucketPath    String
-  filename      String
-  mimeType      String
-  sizeBytes     Int
-  description   String?
+  id                String   @id @default(cuid())
+  tenantId          String
+  patientId         String
+  bucketPath        String
+  filename          String
+  mimeType          String
+  sizeBytes         Int
+  description       String?
   /// Pasta do paciente (spec 2026-11-18, F3). Nulo = "Sem pasta" (os de antes).
-  folderId      String?
+  folderId          String?
   /// Atendimento do dia em que o anexo foi feito (aparece no prontuário daquele dia).
-  appointmentId String?
+  appointmentId     String?
   /// Foto clínica ou exame: segue a regra do prontuário. Os de antes são todos clínicos.
-  clinical      Boolean  @default(true)
-  createdById   String?
-  createdAt     DateTime @default(now())
+  clinical          Boolean  @default(true)
+  /// Anexo de um pedido de prótese (foto, escaneamento, pedido assinado).
+  prostheticOrderId String?
+  createdById       String?
+  createdAt         DateTime @default(now())
 
-  tenant      Tenant            @relation(fields: [tenantId], references: [id])
-  patient     Patient           @relation(fields: [patientId], references: [id])
-  beforeAfter BeforeAfterPhoto?
+  tenant          Tenant            @relation(fields: [tenantId], references: [id])
+  patient         Patient           @relation(fields: [patientId], references: [id])
+  beforeAfter     BeforeAfterPhoto?
+  prostheticOrder ProstheticOrder?  @relation(fields: [prostheticOrderId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, patientId, createdAt(sort: Desc)])
+  @@index([prostheticOrderId])
   @@map("patient_files")
+}
+
+/// Pedido de prótese ao laboratório (spec 2026-12-15, F4). Só na odontologia.
+model ProstheticOrder {
+  id                   String    @id @default(cuid())
+  tenantId             String
+  patientId            String
+  professionalId       String
+  /// Laboratório: cadastro de clientes e fornecedores, tipo LAB.
+  labId                String?
+  /// Item do orçamento aprovado de onde o pedido saiu.
+  quoteItemId          String?
+  teeth                Int[]
+  /// COROA, PONTE, PROTOCOLO... (`WORK_TYPES` em `lib/prosthetics.ts`).
+  workType             String
+  /// O nome do trabalho quando o tipo é OUTRO.
+  workLabel            String?
+  material             String?
+  shade                String?
+  /// Prazo combinado na última ida ao laboratório.
+  dueOn                DateTime? @db.Date
+  notes                String?
+  /// A última etapa escolhida. A tela também olha o agendamento da instalação.
+  stage                String    @default("TO_SEND")
+  installAppointmentId String?
+  cost                 Decimal?  @db.Decimal(10, 2)
+  /// Conta a pagar ao laboratório (financeiro completo).
+  titleId              String?
+  /// "Sua prótese chegou" já foi mandado nesta volta do laboratório.
+  notifiedAt           DateTime?
+  cancelledAt          DateTime?
+  createdById          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id])
+  patient      Patient           @relation(fields: [patientId], references: [id])
+  professional Professional      @relation(fields: [professionalId], references: [id])
+  lab          FinContact?       @relation(fields: [labId], references: [id], onDelete: SetNull)
+  history      ProstheticStage[]
+  files        PatientFile[]
+
+  @@index([tenantId, stage])
+  @@index([tenantId, patientId])
+  @@index([tenantId, labId])
+  @@index([installAppointmentId])
+  @@map("prosthetic_orders")
+}
+
+/// Cada mudança de etapa, com a data. Cada ida ao laboratório guarda o prazo dela.
+model ProstheticStage {
+  id          String    @id @default(cuid())
+  tenantId    String
+  orderId     String
+  stage       String
+  onDay       DateTime  @db.Date
+  dueOn       DateTime? @db.Date
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  order  ProstheticOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, orderId, createdAt])
+  @@map("prosthetic_stages")
 }
 
 model Payment {
@@ -2796,6 +2870,8 @@ enum FinContactKind {
   CARD_OPERATOR
   THIRD_PARTY
   OTHER
+  /// Laboratório de prótese.
+  LAB
 }
 
 /// Linhas da DRE. A ordem e os sinais ficam em `lib/financeiro/dre.ts`.
@@ -2945,8 +3021,9 @@ model FinContact {
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
-  tenant Tenant           @relation(fields: [tenantId], references: [id])
-  titles FinancialTitle[]
+  tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  titles           FinancialTitle[]
+  prostheticOrders ProstheticOrder[]
 
   @@index([tenantId, name])
   @@index([tenantId, kind, active])

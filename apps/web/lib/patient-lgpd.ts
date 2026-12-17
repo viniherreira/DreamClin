@@ -5,6 +5,7 @@ import { contraindicationAlerts, glogauLabel, phototypeLabel, skinTypeLabel, VIE
 import { angleName, CONSENT_LABEL, CONSENT_STATE_LABEL, consentState, type Angle, type ConsentKind } from '@/lib/before-after';
 import { packageDone } from '@/lib/packages';
 import { loadPackages } from '@/lib/packages-server';
+import { isStage, STAGE_LABEL, workName } from '@/lib/prosthetics';
 import { hasFeature } from '@/lib/segment';
 import { eraseLeadPersonalData, ERASED_NAME } from '@/crm/anonymize';
 
@@ -46,7 +47,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
   if (!p) return null;
   const w = { tenantId, patientId };
 
-  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, planos] =
+  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, proteses, planos] =
     await Promise.all([
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
@@ -81,6 +82,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       loadPackages(prisma, tenantId, { patientId, includeCancelled: true }),
       prisma.packageSession.findMany({ where: { tenantId, package: { tenantId, patientId } }, orderBy: { doneOn: 'asc' }, select: { packageId: true, quantity: true, doneOn: true, note: true } }),
       prisma.imageConsent.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true, revokedAt: true, document: { select: { signatures: { select: { status: true, expiresAt: true, signedAt: true } } } } } }),
+      prisma.prostheticOrder.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { workType: true, workLabel: true, teeth: true, material: true, shade: true, notes: true, createdAt: true, cancelledAt: true, history: { orderBy: { createdAt: 'asc' }, select: { stage: true, onDay: true, note: true } } } }),
       prisma.treatmentPlan.findMany({ where: { tenantId, patientId }, orderBy: { number: 'asc' }, select: { number: true, name: true, status: true, createdAt: true, items: { orderBy: { order: 'asc' }, select: { description: true, region: true, quantity: true, doneAt: true } } } }),
     ]);
 
@@ -216,6 +218,20 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       : {}),
     ...(planos.length
       ? { planosDeTratamento: planos.map((x) => ({ numero: x.number, nome: x.name, situacao: x.status, criadoEm: dia(x.createdAt), itens: x.items.map((i) => ({ descricao: i.description, regiao: i.region, quantidade: i.quantity, feitoEm: dia(i.doneAt) })) })) }
+      : {}),
+    ...(proteses.length
+      ? {
+          proteses: proteses.map((o) => ({
+            trabalho: workName(o.workType, o.workLabel),
+            dentes: o.teeth,
+            material: o.material,
+            cor: o.shade,
+            observacoes: o.notes,
+            pedidoEm: dia(o.createdAt),
+            canceladoEm: dia(o.cancelledAt),
+            etapas: o.history.map((h) => ({ etapa: isStage(h.stage) ? STAGE_LABEL[h.stage] : h.stage, em: dia(h.onDay), observacao: h.note })),
+          })),
+        }
       : {}),
     ...(autorizacoes.length
       ? {

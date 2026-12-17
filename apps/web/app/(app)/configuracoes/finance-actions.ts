@@ -467,7 +467,7 @@ export interface ContactRow {
   neighborhood: string | null;
   city: string | null;
   state: string | null;
-  kind: 'SUPPLIER' | 'INSURANCE' | 'CARD_OPERATOR' | 'THIRD_PARTY' | 'OTHER';
+  kind: 'SUPPLIER' | 'INSURANCE' | 'CARD_OPERATOR' | 'THIRD_PARTY' | 'LAB' | 'OTHER';
   notes: string | null;
   active: boolean;
 }
@@ -528,7 +528,7 @@ const contactSchema = z.object({
   neighborhood: opt(60),
   city: opt(60),
   state: opt(2),
-  kind: z.enum(['SUPPLIER', 'INSURANCE', 'CARD_OPERATOR', 'THIRD_PARTY', 'OTHER']),
+  kind: z.enum(['SUPPLIER', 'INSURANCE', 'CARD_OPERATOR', 'THIRD_PARTY', 'LAB', 'OTHER']),
   notes: opt(500),
   active: z.boolean(),
 });
