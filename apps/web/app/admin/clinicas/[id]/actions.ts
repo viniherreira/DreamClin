@@ -136,3 +136,50 @@ export async function setCrmAction(tenantId: string, on: boolean): Promise<Admin
   atualizar(tenantId);
   return { ok: true, message: on ? 'CRM ligado. O proprietário já tem acesso.' : 'CRM desligado. Os leads ficam guardados.' };
 }
+
+const NOTA_MAX = 2000;
+
+/** Guarda uma nota interna sobre a clínica. Ela nunca aparece para a clínica. */
+export async function addNoteAction(tenantId: string, rawBody: string): Promise<AdminResult> {
+  const admin = await currentPlatformAdminEmail();
+  if (!admin) return NEGADO;
+  const body = String(rawBody ?? '').trim();
+  if (!body) return { ok: false, message: 'Escreva a nota antes de salvar.' };
+  if (body.length > NOTA_MAX) return { ok: false, message: `A nota passa de ${NOTA_MAX} caracteres.` };
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true } });
+  if (!tenant) return { ok: false, message: 'Clínica não encontrada.' };
+  await prisma.$transaction(async (tx) => {
+    const nota = await tx.adminNote.create({ data: { tenantId, body, authorEmail: admin } });
+    await tx.auditLog.create({
+      data: { tenantId, userId: null, action: 'ADMIN_NOTE_ADDED', entity: 'AdminNote', entityId: nota.id, metadata: { by: admin } },
+    });
+  });
+  atualizar(tenantId);
+  revalidatePath('/admin/atividade');
+  return { ok: true, message: 'Nota salva.' };
+}
+
+/** Apaga uma nota. A linha de auditoria guarda o texto, para não sumir sem rastro. */
+export async function deleteNoteAction(tenantId: string, noteId: string): Promise<AdminResult> {
+  const admin = await currentPlatformAdminEmail();
+  if (!admin) return NEGADO;
+  // O tenantId entra no filtro: um id de nota de outra clínica não apaga nada.
+  const nota = await prisma.adminNote.findFirst({ where: { id: noteId, tenantId }, select: { id: true, body: true, authorEmail: true } });
+  if (!nota) return { ok: false, message: 'Essa nota já foi apagada.' };
+  await prisma.$transaction([
+    prisma.adminNote.delete({ where: { id: nota.id } }),
+    prisma.auditLog.create({
+      data: {
+        tenantId,
+        userId: null,
+        action: 'ADMIN_NOTE_DELETED',
+        entity: 'AdminNote',
+        entityId: nota.id,
+        metadata: { by: admin, author: nota.authorEmail, body: nota.body },
+      },
+    }),
+  ]);
+  atualizar(tenantId);
+  revalidatePath('/admin/atividade');
+  return { ok: true, message: 'Nota apagada.' };
+}

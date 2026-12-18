@@ -1,13 +1,14 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { prisma } from '@clinicaiq/db';
 import { requirePlatformAdmin } from '@/lib/platform-admin-server';
+import { ADMIN_ACTION_LABEL } from '@/lib/platform-stats-server';
+import { healthOf } from '@/lib/platform-health';
 import { monthlyCentsOf, situacaoOf } from '@/lib/platform-stats';
 import { PRODUCT_INFO, productOf } from '@/lib/products';
 import { termLabel } from '@/lib/terms';
-import { Badge, brl, Card, dataBR, haQuanto, Section, TH, TIER_LABEL } from '../../_ui';
+import { Badge, brl, Card, dataBR, haQuanto, HealthBadge, PageHeader, PAGINA, Section, TH, TIER_LABEL } from '../../_ui';
 import { AdminActions } from './admin-actions';
+import { AdminNotes } from './admin-notes';
 
 export const metadata = { title: 'Clínica' };
 
@@ -24,14 +25,6 @@ const CHARGE_LABEL: Record<string, string> = {
   OVERDUE: 'Atrasada',
   REFUNDED: 'Estornada',
   CANCELLED: 'Cancelada',
-};
-
-const ACTION_LABEL: Record<string, string> = {
-  ADMIN_COMPLIMENTARY_GRANTED: 'Cortesia concedida',
-  ADMIN_COMPLIMENTARY_REMOVED: 'Cortesia retirada',
-  ADMIN_TRIAL_EXTENDED: 'Teste estendido',
-  ADMIN_CRM_ENABLED: 'CRM ligado',
-  ADMIN_CRM_DISABLED: 'CRM desligado',
 };
 
 type PorMes = { mes: string; n: bigint }[];
@@ -113,7 +106,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
   if (!tenant) notFound();
 
   const desde30 = new Date(now.getTime() - 30 * 86_400_000);
-  const [equipe, faturas, whatsapp, pacientes, consultas, consultas30, leads, profissionais, historico, uso, ultimas] =
+  const [equipe, faturas, whatsapp, pacientes, consultas, consultas30, leads, profissionais, historico, uso, ultimas, notas] =
     await Promise.all([
       prisma.user.findMany({
         where: { tenantId: id },
@@ -148,6 +141,12 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
         prisma.appointment.aggregate({ where: { tenantId: id }, _max: { createdAt: true } }),
         prisma.lead.aggregate({ where: { tenantId: id }, _max: { createdAt: true } }),
       ]),
+      prisma.adminNote.findMany({
+        where: { tenantId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: { id: true, body: true, authorEmail: true, createdAt: true },
+      }),
     ]);
   const ultimaAtividade =
     ultimas
@@ -162,6 +161,28 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
   const donos = ativos.filter((u) => u.role === 'OWNER');
   const podeEstender = Boolean(sub && !sub.complimentary && !sub.asaasSubscriptionId && sub.status !== 'CANCELLED');
 
+  const saude = healthOf(
+    {
+      situacao,
+      lastActivityAt: ultimaAtividade,
+      product: produto,
+      leads,
+      appointments30d: consultas30,
+      activeUsers: ativos.length,
+      professionals: profissionais,
+      whatsappConnected: Boolean(whatsapp?.active && whatsapp.status === 'CONNECTED'),
+    },
+    now,
+  );
+  const quando = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
   const usoMax = Math.max(1, ...meses.map((m) => uso.consultas.get(m.chave) ?? 0));
   const numeros = [
     { label: 'Usuários ativos', valor: ativos.length },
@@ -172,24 +193,28 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-6 py-8 lg:px-8">
-      <div>
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-1.5 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" /> Visão geral
-        </Link>
-        <header className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-2">
-          <h1 className="text-2xl font-medium tracking-tight text-heading">{tenant.name}</h1>
-          <Badge situacao={situacao} />
-        </header>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Criada em {dataBR.format(tenant.createdAt)}
-          {(tenant.city || tenant.state) && ` · ${[tenant.city, tenant.state].filter(Boolean).join('/')}`}
-          {' · '}último uso {haQuanto(ultimaAtividade, now)}
-        </p>
-      </div>
+    <div className={PAGINA}>
+      <PageHeader
+        crumbs={[
+          { href: '/admin', label: 'Painel' },
+          { href: '/admin/clinicas', label: 'Clínicas' },
+        ]}
+        title={
+          <span className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+            {tenant.name}
+            <span className="text-base font-normal">
+              <Badge situacao={situacao} />
+            </span>
+          </span>
+        }
+        description={
+          <>
+            Criada em {dataBR.format(tenant.createdAt)}
+            {(tenant.city || tenant.state) && ` · ${[tenant.city, tenant.state].filter(Boolean).join('/')}`}
+            {' · '}último uso {haQuanto(ultimaAtividade, now)}
+          </>
+        }
+      />
 
       <Card>
         <dl className="grid grid-cols-2 divide-border sm:grid-cols-3 lg:grid-cols-5 lg:divide-x">
@@ -369,7 +394,30 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
           </Section>
         </div>
 
-        <aside className="space-y-6 lg:sticky lg:top-6">
+        <aside className="space-y-6">
+          <Section title="Saúde">
+            <HealthBadge health={saude} />
+            {saude.motivos.length > 0 ? (
+              <ul className="mt-3 space-y-1.5 text-sm text-muted-foreground">
+                {saude.motivos.map((m) => (
+                  <li key={m} className="flex gap-2">
+                    <span aria-hidden="true">-</span>
+                    {m}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              saude.score !== null && <p className="mt-3 text-sm text-muted-foreground">Usa o sistema, tem equipe, WhatsApp e cobrança em dia</p>
+            )}
+          </Section>
+
+          <Section title="Notas internas" meta={notas.length || undefined}>
+            <AdminNotes
+              tenantId={tenant.id}
+              notas={notas.map((n) => ({ id: n.id, body: n.body, authorEmail: n.authorEmail, quando: quando.format(n.createdAt) }))}
+            />
+          </Section>
+
           <Section title="Ações">
             {sub ? (
               <AdminActions
@@ -422,7 +470,7 @@ export default async function ClinicaAdminPage({ params }: { params: Promise<{ i
                   return (
                     <li key={h.id} className="relative">
                       <span className="absolute -left-[1.3rem] top-1.5 h-2 w-2 rounded-full border-2 border-surface bg-border-strong" aria-hidden="true" />
-                      <span className="font-medium">{ACTION_LABEL[h.action] ?? h.action}</span>
+                      <span className="font-medium">{ADMIN_ACTION_LABEL[h.action] ?? h.action}</span>
                       {typeof meta.days === 'number' && ` (${meta.days} dias)`}
                       {typeof meta.note === 'string' && <span className="text-muted-foreground">: {meta.note}</span>}
                       <span className="block font-mono text-xs text-muted-foreground">
