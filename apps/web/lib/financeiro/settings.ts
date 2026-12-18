@@ -1,3 +1,5 @@
+import { cleanDebtBlock, DEFAULT_DEBT_BLOCK, type DebtBlockRules } from './debt-block';
+
 /**
  * Regras gerais do financeiro (`Tenant.settings.finance`). Puro: lê qualquer
  * coisa que venha do JSON e devolve um objeto completo, com os padrões.
@@ -62,6 +64,8 @@ export interface FinanceSettings {
   collectionDaysBefore: number;
   collectionOnDueDay: boolean;
   collectionDaysAfter: number[];
+  /** O que conta como pendência e o que acontece ao agendar. */
+  debtBlock: DebtBlockRules;
 }
 
 export interface CommissionDefault {
@@ -104,6 +108,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
   collectionDaysBefore: 3,
   collectionOnDueDay: true,
   collectionDaysAfter: [3, 10],
+  debtBlock: DEFAULT_DEBT_BLOCK,
 };
 
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
@@ -155,6 +160,7 @@ export function cleanFinanceSettings(raw: unknown): FinanceSettings {
     collectionDaysAfter: Array.isArray(r.collectionDaysAfter)
       ? [...new Set(r.collectionDaysAfter.filter((x): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 1 && x <= 90))].sort((a, b) => a - b).slice(0, 3)
       : d.collectionDaysAfter,
+    debtBlock: cleanDebtBlock(r.debtBlock),
   };
 }
 

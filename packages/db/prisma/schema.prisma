@@ -1134,6 +1134,12 @@ model Professional {
   council           String?
   councilNumber     String?
   councilUf         String?  @db.VarChar(2)
+  /// CPF de quem atende como pessoa física (cifrado): só para o arquivo do Receita Saúde.
+  cpfEncrypted      String?  @map("cpf")
+  /// Código da ocupação no Carnê-Leão (225 médico, 226 dentista…). Lista em `lib/financeiro/health-receipt.ts`.
+  healthOccupation  String?  @db.VarChar(3)
+  /// Registro como aparece no Carnê-Leão, para quem tem mais de um ativo.
+  healthRegistry    String?  @db.VarChar(15)
   color             String?
   /// Percentual de comissão (repasse) sobre a produção do profissional. Nulo = sem comissão.
   commissionPercent Decimal? @db.Decimal(5, 2)
@@ -3573,7 +3579,8 @@ model FinancialAttachment {
 model FinancialRelease {
   id            String    @id @default(cuid())
   tenantId      String
-  /// "DISCOUNT" (desconto acima do limite) ou "WAIVE_LATE" (tirar juros e multa).
+  /// "DISCOUNT" (desconto acima do limite), "WAIVE_LATE" (tirar juros e multa) ou
+  /// "BOOKING" (agendar paciente com pendência; `payload.patientId`).
   kind          String
   titleId       String?
   /// O que foi pedido: { percent, amountCents, note }.
@@ -3733,9 +3740,9 @@ model CollectionDispatch {
   tenantId  String
   titleId   String
   patientId String
-  /// "B3" (3 dias antes), "D0" (no dia), "A5" (5 dias depois).
+  /// "B3" (3 dias antes), "D0" (no dia), "A5" (5 dias depois), "M2026-12-18" (mandada pela equipe).
   step      String
-  /// "SENT", "SKIPPED" ou "FAILED".
+  /// "SENT", "SKIPPED", "FAILED" ou "SENDING" (reservada, envio em andamento).
   status    String
   reason    String?
   /// A linha do histórico do WhatsApp (entregue, lida, falhou).

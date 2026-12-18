@@ -48,6 +48,7 @@ describe.skipIf(!process.env.DATABASE_URL)('troca da chave mestra (banco)', asyn
       lgpdConsentAt: new Date(),
     },
   });
+  const profissional = await prisma.professional.create({ data: { tenantId: tenant.id, name: 'Dra.', cpfEncrypted: encrypt('39053344705', OLD, tenant.id) } });
   const lead = await createLead(db, { tenantId: tenant.id, userId: user.id }, { name: 'Bruna', phone: '(11) 98765-2002' });
   if (!lead.ok) throw new Error(lead.message);
   const k = chatKey('5511987652002');
@@ -86,6 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)('troca da chave mestra (banco)', asyn
     await prisma.lostReason.deleteMany({ where: t });
     await prisma.pipelineStage.deleteMany({ where: t });
     await prisma.pipeline.deleteMany({ where: t });
+    await prisma.professional.deleteMany({ where: t });
     await prisma.user.deleteMany({ where: t });
     await prisma.tenant.delete({ where: { id: tenant.id } });
   });
@@ -111,6 +113,8 @@ describe.skipIf(!process.env.DATABASE_URL)('troca da chave mestra (banco)', asyn
     expect(keyVersionOf(p.otherContactsEncrypted!)).toBe(2);
     expect(p.cpfHash).toBe(cpfHash('52998224725', tenant.id));
     expect(p.updatedAt).toEqual(paciente.updatedAt);
+    const prof = await prisma.professional.findUniqueOrThrow({ where: { id: profissional.id } });
+    expect([keyVersionOf(prof.cpfEncrypted!), decrypt(prof.cpfEncrypted!, NEW, tenant.id)]).toEqual([2, '39053344705']);
 
     const l = await prisma.lead.findUniqueOrThrow({ where: { id: lead.leadId } });
     expect(keyVersionOf(l.phoneEncrypted)).toBe(2);

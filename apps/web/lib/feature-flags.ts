@@ -128,3 +128,25 @@ export const googleReviewEnabled = cache(async (tenantId: string): Promise<boole
   const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
+
+/**
+ * Bandeira do bloqueio por pendência ao agendar e do selo financeiro do
+ * paciente. Também precisa do Financeiro completo (`debtBlockOn`). Primeiro só na
+ * conta em cortesia do dono; `BLOQUEIO_INADIMPLENCIA=todos` na Vercel libera para todas.
+ */
+export const debtBlockEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.BLOQUEIO_INADIMPLENCIA === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});
+
+/**
+ * Bandeira do arquivo do Receita Saúde (Carnê-Leão). Também precisa do
+ * Financeiro completo (`healthReceiptOn`). Primeiro só na
+ * conta em cortesia do dono; `RECEITA_SAUDE=todos` na Vercel libera para todas.
+ */
+export const receitaSaudeEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.RECEITA_SAUDE === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});

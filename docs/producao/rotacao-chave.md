@@ -4,7 +4,7 @@ Use só se a chave vazou ou houver suspeita (print, arquivo `.env` exposto, pess
 acesso). Nada aqui roda sozinho: enquanto `ENCRYPTION_KEY_VERSION` não existir na Vercel, o app usa a
 chave 1, como sempre.
 
-**O que a chave protege:** CPF e telefones dos pacientes, telefones dos leads e das conversas,
+**O que a chave protege:** CPF e telefones dos pacientes, CPF dos profissionais, telefones dos leads e das conversas,
 mensagens do chat, o token da API oficial do WhatsApp e as credenciais antigas do QR.
 
 **Como funciona:** `ENCRYPTION_MASTER_KEY` é sempre a chave ATUAL, e `ENCRYPTION_KEY_VERSION` diz o
@@ -29,6 +29,7 @@ Antes de começar, confira que o relógio do CRM está respondendo 200 (`relogio
    ```sql
    SELECT 'patients' AS tabela, count(*) FROM patients
      WHERE (cpf IS NOT NULL AND cpf NOT LIKE 'k2.%') OR phone NOT LIKE 'k2.%' OR (phone2 IS NOT NULL AND phone2 NOT LIKE 'k2.%')
+   UNION ALL SELECT 'professionals', count(*) FROM professionals WHERE cpf IS NOT NULL AND cpf NOT LIKE 'k2.%'
    UNION ALL SELECT 'leads', count(*) FROM leads WHERE phone NOT LIKE 'k2.%'
    UNION ALL SELECT 'conversations', count(*) FROM conversations
      WHERE phone NOT LIKE 'k2.%' OR ("lastPreview" IS NOT NULL AND "lastPreview" NOT LIKE 'k2.%')
