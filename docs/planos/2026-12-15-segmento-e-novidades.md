@@ -81,6 +81,19 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] "Agradecer pelo WhatsApp", só por clique, uma vez por indicação, depois que a Meta aprovar o texto. Não diz quem foi indicado.
 - [x] Exportação e anonimização do paciente cobrem a indicação.
 
+## F6 em passos
+
+- [x] Colunas e duas tabelas novas com RLS; SQL de produção em `docs/producao/2026-12-18-reenvio-e-avaliacao.sql`. Tudo nasce desligado.
+- [x] `lib/confirmation-resend.ts` com testes: até três reenvios, cada um com a sua hora, só das 8h às 20h, nunca colados em outra mensagem.
+- [x] Rotina no relógio do Supabase. A reserva única por consulta, horário e reenvio impede mensagem repetida.
+- [x] Para quando o paciente toca num botão, escreve qualquer coisa, ou quando a consulta é confirmada, cancelada ou remarcada. O texto do paciente não é copiado.
+- [x] Reenvio não conta como o lembrete de 1 dia antes.
+- [x] Confirmações mostra cada reenvio com a situação e o motivo da falha; Canais mostra quantos saíram no mês.
+- [x] Link do Google por unidade, com ajuda para achar. Só aceita endereço do Google.
+- [x] Convite sozinho, X horas depois do atendimento, ou pelo botão "Pedir avaliação". Um por paciente a cada N meses; nunca para falta, cancelamento ou quem pediu para parar.
+- [x] O convite vai para todos os atendidos: filtrar só os satisfeitos é contra as regras do Google.
+- [x] Relatório de convites por unidade em Relatórios da agenda, e convites na exportação do paciente.
+
 ## Tarefas do dono
 
 - [x] Liberar as quatro chaves que já estavam prontas (feito em 15/12/2026).
