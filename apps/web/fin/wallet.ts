@@ -151,6 +151,7 @@ export const WALLET_REASON_LABEL: Record<string, string> = {
   RENEGOTIATION: 'Renegociação',
   USE: 'Usado em pagamento',
   REFUND: 'Devolvido ao paciente',
+  REWARD: 'Recompensa de indicação',
 };
 
 export interface WalletRow {

@@ -97,3 +97,14 @@ export const prostheticsEnabled = cache(async (tenantId: string): Promise<boolea
   const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
+
+/**
+ * Bandeira do controle de indicação (quadro, link de cada paciente e
+ * recompensa). Primeiro só na conta em cortesia do dono; `INDICACAO=todos` na
+ * Vercel libera para todas. Quem indicou é guardado sempre, com ou sem ela.
+ */
+export const referralsEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.INDICACAO === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});
