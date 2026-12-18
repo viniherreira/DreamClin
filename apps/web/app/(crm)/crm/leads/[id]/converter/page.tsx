@@ -6,6 +6,7 @@ import { decryptPhone } from '@/crm/phone';
 import { PatientForm } from '@/app/(app)/pacientes/_components/patient-form';
 import { PatientFormFull } from '@/app/(app)/pacientes/_components/patient-form-full';
 import { patientFormContext } from '@/app/(app)/pacientes/patient-extra';
+import { isReferralOrigin } from '@/lib/referrals';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { linkAfterCreateAction, type ConvertIntent } from '../actions';
 
@@ -32,10 +33,15 @@ export default async function ConverterPage({
 
   const lead = await ctx.db.lead.findFirst({
     where: { id, deletedAt: null },
-    select: { id: true, name: true, email: true, phoneEncrypted: true, patientId: true },
+    select: { id: true, name: true, email: true, phoneEncrypted: true, patientId: true, referral: { select: { cancelledAt: true, referrerName: true, referrer: { select: { id: true, name: true, controlNumber: true } } } } },
   });
   if (!lead) notFound();
   const completo = (await pacienteAgendaEnabled(ctx.tenantId)) ? await patientFormContext(ctx.tenantId) : null;
+  // Chegou pelo link de indicação: quem indicou já vem preenchido.
+  const indicacao = lead.referral && !lead.referral.cancelledAt ? lead.referral : null;
+  const quemIndicou = indicacao
+    ? { referredByPatient: indicacao.referrer, referredBy: indicacao.referrerName ?? undefined, originId: completo?.origins.find((o) => isReferralOrigin(o.name))?.id }
+    : {};
   const inicial = { name: lead.name, phone: decryptPhone(lead.phoneEncrypted, ctx.tenantId), email: lead.email ?? undefined };
 
   return (
@@ -52,7 +58,7 @@ export default async function ConverterPage({
       <div className="mt-6">
         {completo ? (
           <PatientFormFull
-            patient={inicial}
+            patient={{ ...inicial, ...quemIndicou }}
             origins={completo.origins}
             fields={completo.fields}
             required={completo.required}

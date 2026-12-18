@@ -41,6 +41,7 @@ export function BookingFlow({
   procedures,
   today,
   maxDaysAhead,
+  referral = null,
 }: {
   slug: string;
   units: Unit[];
@@ -48,6 +49,8 @@ export function BookingFlow({
   procedures: Procedure[];
   today: string;
   maxDaysAhead: number;
+  /** A chave do link de indicação por onde a pessoa chegou. */
+  referral?: string | null;
 }) {
   const id = useId();
   // Com várias unidades, a primeira escolha é onde; os profissionais são os de lá.
@@ -280,6 +283,7 @@ export function BookingFlow({
                 email,
                 consent: aceite as true,
                 website,
+                referral,
               });
               if (!r.ok) {
                 setErro(r.message);

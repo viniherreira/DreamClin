@@ -1,6 +1,7 @@
 import type { TenantPrismaClient } from '@clinicaiq/db';
 import { forgetPatientKeys } from './conversations';
 import { OPEN_LEAD } from './leads';
+import { adoptLeadReferral } from '@/lib/referral-record';
 import { conversationHashes, decryptPhone, leadHashesForChat } from './phone';
 
 /**
@@ -30,7 +31,7 @@ export async function adoptLeadByPhone(db: TenantPrismaClient, tenantId: string,
   });
   const conversas = phones.flatMap((p) => conversationHashes(p, tenantId));
 
-  return db.$transaction(async (tx) => {
+  const adotado = await db.$transaction(async (tx) => {
     // A conversa do número, ainda sem paciente, é deste paciente.
     await tx.conversation.updateMany({ where: { tenantId, phoneHash: { in: conversas }, patientId: null }, data: { patientId: patient.id } });
     if (!lead) return null;
@@ -41,4 +42,7 @@ export async function adoptLeadByPhone(db: TenantPrismaClient, tenantId: string,
     await tx.conversation.updateMany({ where: { tenantId, leadId: lead.id }, data: { patientId: patient.id } });
     return ligado;
   });
+  // Chegou pelo link de indicação: quem indicou vai junto para a ficha.
+  if (adotado) await adoptLeadReferral(tenantId, adotado.id, patientId);
+  return adotado;
 }

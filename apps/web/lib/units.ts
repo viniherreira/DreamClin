@@ -23,12 +23,7 @@ export const listUnits = cache(async (tenantId: string): Promise<ClinicUnit[]> =
   });
   if (!t) return [];
   // Duas telas podem chegar juntas: quem chegar segundo lê a que já existe.
-  const id = `un_${tenantId}`;
-  await prisma.clinicUnit.upsert({
-    where: { id },
-    update: {},
-    create: { id, tenantId, ...t, order: 0 },
-  });
+  await prisma.clinicUnit.createMany({ data: [{ id: `un_${tenantId}`, tenantId, ...t, order: 0 }], skipDuplicates: true });
   return prisma.clinicUnit.findMany({ where: { tenantId }, orderBy: [{ order: 'asc' }, { createdAt: 'asc' }] });
 });
 

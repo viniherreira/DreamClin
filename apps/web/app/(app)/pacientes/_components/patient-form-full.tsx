@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isReferralOrigin } from '@/lib/referrals';
 import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -263,6 +264,7 @@ export function PatientFormFull({
   const [contacts, setContacts] = useState(patient?.otherContacts ?? []);
   const [insurances, setInsurances] = useState<InsuranceRow[]>(patient?.insurances ?? []);
   const [answers, setAnswers] = useState<CustomAnswers>(patient?.customFields ?? {});
+  const [originId, setOriginId] = useState(patient?.originId ?? '');
 
   const streetRef = useRef<HTMLInputElement>(null);
   const neighborhoodRef = useRef<HTMLInputElement>(null);
@@ -273,6 +275,7 @@ export function PatientFormFull({
   const ativos = fields.filter((f) => f.active);
   const req = useMemo(() => new Set(required), [required]);
   const err = (f: string) => errors[f]?.[0];
+  const porIndicacao = isReferralOrigin(origins.find((o) => o.id === originId)?.name);
 
   const tabs: { id: TabId; label: string }[] = [
     { id: 'dados', label: 'Dados do paciente' },
@@ -692,7 +695,7 @@ export function PatientFormFull({
         </Group>
         <Group title="Como conheceu a clínica">
           <Field id="originId" label="Origem do paciente" required={req.has('origin')} error={err('originId')}>
-            <select {...aria('originId', err('originId'))} name="originId" defaultValue={patient?.originId ?? ''} className={inputCls}>
+            <select {...aria('originId', err('originId'))} name="originId" value={originId} onChange={(e) => setOriginId(e.target.value)} className={inputCls}>
               <option value="">Não informada</option>
               {origins.map((o) => (
                 <option key={o.id} value={o.id}>
@@ -702,11 +705,19 @@ export function PatientFormFull({
             </select>
           </Field>
           <div className="hidden sm:block" />
+          {porIndicacao && (
+            <p className="text-sm text-muted-foreground sm:col-span-2">Conte quem indicou: escolha o paciente ou escreva o nome.</p>
+          )}
           <div className="space-y-1">
             <label htmlFor={`${baseId}-ref`} className="block text-sm font-medium">
               Indicado por (paciente)
             </label>
             <PatientPick id={`${baseId}-ref`} name="referredById" label="Indicado por" initial={patient?.referredByPatient ?? null} excludeId={patient?.id} />
+            {err('referredById') && (
+              <p role="alert" className="text-xs text-destructive">
+                {err('referredById')}
+              </p>
+            )}
           </div>
           <Field id="referredBy" label="Ou quem indicou (nome)">
             <input id="referredBy" name="referredBy" type="text" defaultValue={patient?.referredBy ?? ''} className={inputCls} />

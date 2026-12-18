@@ -51,7 +51,7 @@ import { getReceiptMethods } from '@/lib/clinic-settings';
 import { currentAccess } from '@/lib/guard';
 import { getTenantModules, hasCapability } from '@/lib/access';
 import { can } from '@/lib/permissions';
-import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { pacienteAgendaEnabled, referralsEnabled } from '@/lib/feature-flags';
 import { loadProfileExtras } from './profile-data';
 import { ProfileFull } from './_components/profile-full';
 import { docsOverview } from './docs-actions';
@@ -454,6 +454,7 @@ export default async function PatientPage({
         }}
         extras={extras}
         aba={aba}
+        referrals={await referralsEnabled(acesso.tenantId)}
         anamnesisAlerts={alertas}
         aestheticAlerts={contra}
         anamnesisMissing={!record.anamnesis}

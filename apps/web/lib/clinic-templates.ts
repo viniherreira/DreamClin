@@ -1,11 +1,11 @@
 /**
  * Os textos da clínica, fora da agenda e da cobrança, como modelos da Meta:
- * orçamento, aniversário, retorno, prótese e campanhas. Puro e testado; quem fala com a Meta e
+ * orçamento, aniversário, retorno, prótese, indicação e campanhas. Puro e testado; quem fala com a Meta e
  * com o banco é `clinic-templates-sync.ts`. As telas usam este arquivo: não importe
  * nada de `@clinicaiq/whatsapp` aqui (puxa código que só roda no servidor).
  */
 
-export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'CAMPAIGN';
+export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'REFERRAL' | 'CAMPAIGN';
 
 export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link', 'motivo', 'trabalho'] as const;
 export type ClinicKey = (typeof CLINIC_KEYS)[number];
@@ -18,6 +18,8 @@ export const CLINIC_TEMPLATE: Record<ClinicPurpose, { prefix: string; category: 
   RETURN: { prefix: 'dc_retorno', category: 'MARKETING', keys: ['nome', 'clinica', 'motivo'], required: ['motivo'] },
   // A prótese do próprio paciente chegou: é aviso de um serviço já contratado.
   PROSTHESIS: { prefix: 'dc_protese', category: 'UTILITY', keys: ['nome', 'clinica', 'trabalho', 'link'], required: [] },
+  // Agradecimento e convite para indicar de novo: a Meta trata como marketing.
+  REFERRAL: { prefix: 'dc_indicacao', category: 'MARKETING', keys: ['nome', 'clinica', 'link'], required: [] },
   CAMPAIGN: { prefix: 'dc_campanha', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
 };
 
@@ -44,6 +46,11 @@ export const DEFAULT_PROSTHESIS_TEXT =
   'Olá, {nome}! Aqui é da *{clinica}*. A sua prótese chegou do laboratório e já podemos marcar a instalação.\n\n' +
   'Escolha o melhor horário por este link: {link}\n\n' +
   'Se preferir, é só responder esta mensagem.';
+
+export const DEFAULT_REFERRAL_TEXT =
+  'Olá, {nome}! Aqui é da *{clinica}*. Obrigado por indicar a nossa clínica. A sua confiança vale muito para a gente.\n\n' +
+  'Quando quiser indicar mais alguém, é só mandar este link: {link}\n\n' +
+  'Se precisar de alguma coisa, responda esta mensagem.';
 
 export const clinicTemplateName = (p: ClinicPurpose, version: number) => `${CLINIC_TEMPLATE[p].prefix}_${version}`;
 

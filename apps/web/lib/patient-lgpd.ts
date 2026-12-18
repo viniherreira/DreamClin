@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { decrypt, encrypt, getTenantClient, prisma, Prisma } from '@clinicaiq/db';
+import { isRewardType, REWARD_LABEL } from './referrals';
 import { contraindicationAlerts, glogauLabel, phototypeLabel, skinTypeLabel, VIEWS, type MapView } from '@/lib/aesthetic';
 import { angleName, CONSENT_LABEL, CONSENT_STATE_LABEL, consentState, type Angle, type ConsentKind } from '@/lib/before-after';
 import { packageDone } from '@/lib/packages';
@@ -47,7 +48,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
   if (!p) return null;
   const w = { tenantId, patientId };
 
-  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, proteses, planos] =
+  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, proteses, planos, indicacoes] =
     await Promise.all([
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
@@ -84,6 +85,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       prisma.imageConsent.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true, revokedAt: true, document: { select: { signatures: { select: { status: true, expiresAt: true, signedAt: true } } } } } }),
       prisma.prostheticOrder.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { workType: true, workLabel: true, teeth: true, material: true, shade: true, notes: true, createdAt: true, cancelledAt: true, history: { orderBy: { createdAt: 'asc' }, select: { stage: true, onDay: true, note: true } } } }),
       prisma.treatmentPlan.findMany({ where: { tenantId, patientId }, orderBy: { number: 'asc' }, select: { number: true, name: true, status: true, createdAt: true, items: { orderBy: { order: 'asc' }, select: { description: true, region: true, quantity: true, doneAt: true } } } }),
+      prisma.referral.findMany({ where: { tenantId, referrerId: patientId, cancelledAt: null }, orderBy: { createdAt: 'asc' }, select: { createdAt: true, reward: { select: { type: true, amount: true, note: true, createdAt: true } } } }),
     ]);
 
   const conversaIds = [...new Set([...conversas.map((c) => c.id)])];
@@ -114,7 +116,8 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       sexo: p.gender,
       estadoCivil: p.maritalStatus,
       profissao: p.profession,
-      indicadoPor: p.referredBy,
+      // O nome do outro paciente não vai: ser paciente da clínica é dado dele.
+      indicadoPor: p.referredBy ?? (p.referredById ? 'Outro paciente da clínica' : null),
       observacoes: p.notes,
       endereco: {
         cep: p.zipCode,
@@ -146,6 +149,11 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       aceiteCampanhaEm: dia(p.marketingConsentAt),
       cadastradoEm: dia(p.createdAt),
     },
+    // Sem o nome de quem foi indicado, pelo mesmo motivo.
+    indicacoesFeitas: indicacoes.map((i) => ({
+      em: dia(i.createdAt),
+      recompensa: i.reward && { tipo: isRewardType(i.reward.type) ? REWARD_LABEL[i.reward.type] : i.reward.type, valor: i.reward.amount === null ? null : Number(i.reward.amount), observacao: i.reward.note, em: dia(i.reward.createdAt) },
+    })),
     notas: notas.map((n) => ({ em: dia(n.createdAt), autor: n.user?.name ?? null, texto: n.content })),
     agendamentos: consultas.map((a) => ({
       inicio: dia(a.startTime),
@@ -297,6 +305,9 @@ export async function anonymizePatient(tenantId: string, userId: string, patient
     prisma.chatMessage.deleteMany({ where: { tenantId, conversationId: { in: ids } } }),
     prisma.conversation.deleteMany({ where: { tenantId, id: { in: ids } } }),
     prisma.patientNote.deleteMany({ where: { tenantId, patientId } }),
+    // O nome livre de quem indicou e a observação da recompensa identificam gente.
+    prisma.referral.updateMany({ where: { tenantId, patientId }, data: { referrerName: null } }),
+    prisma.referralReward.updateMany({ where: { tenantId, referral: { OR: [{ patientId }, { referrerId: patientId }] } }, data: { note: null } }),
     // Quem pediu para sair não tem mais foto publicada: a autorização de divulgação para de valer.
     prisma.imageConsent.updateMany({ where: { tenantId, patientId, kind: 'DISCLOSURE', revokedAt: null }, data: { revokedAt: new Date(), revokedById: userId } }),
     prisma.patientInsurance.updateMany({ where: { tenantId, patientId }, data: { cardNumber: null, active: false } }),
@@ -347,6 +358,7 @@ export async function anonymizePatient(tenantId: string, userId: string, patient
         education: null,
         hobby: null,
         referredById: null,
+        referralToken: null,
         photoPath: null,
         customFields: Prisma.DbNull,
         active: false,

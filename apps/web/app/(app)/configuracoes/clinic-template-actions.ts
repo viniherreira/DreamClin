@@ -6,9 +6,9 @@ import { buildBirthdayBody } from '@clinicaiq/whatsapp';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { refreshAgendaTemplates } from '@/lib/agenda-templates-sync';
 import { clinicTemplateView, submitClinicTemplate, type ClinicSubmit, type ClinicTemplateView } from '@/lib/clinic-templates-sync';
-import { DEFAULT_PROSTHESIS_TEXT, DEFAULT_QUOTE_TEXT, DEFAULT_RETURN_TEXT } from '@/lib/clinic-templates';
+import { DEFAULT_PROSTHESIS_TEXT, DEFAULT_QUOTE_TEXT, DEFAULT_REFERRAL_TEXT, DEFAULT_RETURN_TEXT } from '@/lib/clinic-templates';
 import { activeCloudAccount } from '@/lib/cloud-account';
-import { aestheticToolsEnabled, clinicTemplatesEnabled } from '@/lib/feature-flags';
+import { aestheticToolsEnabled, clinicTemplatesEnabled, referralsEnabled } from '@/lib/feature-flags';
 import { requireCapability } from '@/lib/guard';
 import { hasProsthetics } from '@/lib/prosthetics-server';
 
@@ -24,6 +24,8 @@ export interface ClinicTemplatesData {
   returns: (ClinicTemplateView & { draft: string; on: boolean }) | null;
   /** "Sua prótese chegou". Nulo na estética e enquanto não está liberado. */
   prosthesis: (ClinicTemplateView & { draft: string }) | null;
+  /** Agradecimento a quem indicou. Nulo enquanto não está liberado. */
+  referral: (ClinicTemplateView & { draft: string }) | null;
 }
 
 /** Nulo quando a novidade não está liberada ou a clínica não tem a API oficial. */
@@ -31,12 +33,13 @@ export async function getClinicTemplates(): Promise<ClinicTemplatesData | null> 
   const { tenantId } = await requireCapability('configuracoes');
   if (!(await clinicTemplatesEnabled(tenantId)) || !(await activeCloudAccount(tenantId))) return null;
   await refreshAgendaTemplates(tenantId).catch(() => undefined);
-  const [quote, birthday, sessao, retorno, protese] = await Promise.all([
+  const [quote, birthday, sessao, retorno, protese, indicacao] = await Promise.all([
     clinicTemplateView(tenantId, 'QUOTE_SENT'),
     clinicTemplateView(tenantId, 'BIRTHDAY'),
     getTenantClient(tenantId).whatsAppSession.findFirst({ select: { notifyBirthday: true, birthdayMessage: true, notifyReturn: true } }),
     aestheticToolsEnabled(tenantId).then((on) => (on ? clinicTemplateView(tenantId, 'RETURN') : null)),
     hasProsthetics(tenantId).then((on) => (on ? clinicTemplateView(tenantId, 'PROSTHESIS') : null)),
+    referralsEnabled(tenantId).then((on) => (on ? clinicTemplateView(tenantId, 'REFERRAL') : null)),
   ]);
   return {
     quote: { ...quote, draft: quote.latest?.sourceText ?? DEFAULT_QUOTE_TEXT },
@@ -47,6 +50,7 @@ export async function getClinicTemplates(): Promise<ClinicTemplatesData | null> 
     },
     returns: retorno && { ...retorno, draft: retorno.latest?.sourceText ?? DEFAULT_RETURN_TEXT, on: sessao?.notifyReturn ?? false },
     prosthesis: protese && { ...protese, draft: protese.latest?.sourceText ?? DEFAULT_PROSTHESIS_TEXT },
+    referral: indicacao && { ...indicacao, draft: indicacao.latest?.sourceText ?? DEFAULT_REFERRAL_TEXT },
   };
 }
 
@@ -58,12 +62,13 @@ async function guarda(): Promise<{ ok: true; tenantId: string; userId: string | 
   return { ok: true, tenantId, userId };
 }
 
-export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS', text: string): Promise<ClinicSubmit> {
+export async function submitClinicText(purpose: 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'REFERRAL', text: string): Promise<ClinicSubmit> {
   const g = await guarda();
   if (!g.ok) return g;
-  if (!['QUOTE_SENT', 'BIRTHDAY', 'RETURN', 'PROSTHESIS'].includes(purpose)) return { ok: false, message: 'Mensagem desconhecida.' };
+  if (!['QUOTE_SENT', 'BIRTHDAY', 'RETURN', 'PROSTHESIS', 'REFERRAL'].includes(purpose)) return { ok: false, message: 'Mensagem desconhecida.' };
   if (purpose === 'RETURN' && !(await aestheticToolsEnabled(g.tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
   if (purpose === 'PROSTHESIS' && !(await hasProsthetics(g.tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
+  if (purpose === 'REFERRAL' && !(await referralsEnabled(g.tenantId))) return { ok: false, message: 'Esta função ainda não está liberada para esta clínica.' };
   const limpo = String(text).slice(0, 1000).trim();
   const r = await submitClinicTemplate(g.tenantId, purpose, limpo);
   if (!r.ok) return r;

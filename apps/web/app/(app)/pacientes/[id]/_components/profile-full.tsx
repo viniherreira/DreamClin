@@ -159,6 +159,7 @@ export async function ProfileFull({
   patient,
   extras,
   aba,
+  referrals = false,
   anamnesisAlerts,
   aestheticAlerts,
   anamnesisMissing,
@@ -188,6 +189,8 @@ export async function ProfileFull({
   patient: ProfilePatient;
   extras: ProfileExtras;
   aba?: string;
+  /** Controle de indicação ligado nesta clínica. */
+  referrals?: boolean;
   anamnesisAlerts: { key: string; texto: string; detalhe?: string }[];
   /** Contraindicações da última ficha de avaliação estética. */
   aestheticAlerts: { key: string; text: string }[];
@@ -569,7 +572,7 @@ export async function ProfileFull({
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Editar cadastro
               </Link>
             )}
-            <ProfileMore patientId={patient.id} canExport={canExport} canPrivacy={canPrivacy} active={patient.active} toggleActive={toggleActive} />
+            <ProfileMore patientId={patient.id} canExport={canExport} canPrivacy={canPrivacy} active={patient.active} toggleActive={toggleActive} referral={referrals ? { phone: x.whatsappPhone ?? null } : null} />
           </div>
         </div>
       </header>

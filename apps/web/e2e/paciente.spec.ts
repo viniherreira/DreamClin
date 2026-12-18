@@ -188,8 +188,18 @@ test('agendamento online: o paciente marca um horário e ele sai da lista', asyn
   await expect(horarios.filter({ hasText: hora })).toHaveCount(0);
 });
 
+test('link de indicação: leva ao agendamento com quem indicou, e abrir não grava nada', async ({ page }) => {
+  const token = randomUUID().replace(/-/g, '').padEnd(43, 'x');
+  await prisma.patient.update({ where: { id: patientId }, data: { referralToken: token } });
+  const antes = await prisma.referral.count({ where: { tenantId } });
+  await page.goto(`/indicacao/${token}`);
+  await expect(page).toHaveURL(new RegExp(`/agendar/${SLUG}\\?indicacao=`));
+  await expect(page.getByText('Você veio por indicação de Marina')).toBeVisible();
+  expect(await prisma.referral.count({ where: { tenantId } })).toBe(antes);
+});
+
 test('link inventado não abre nada, e o sistema pede login', async ({ page }) => {
-  for (const caminho of [`/orcamento/${randomUUID()}`, `/questionario/${randomUUID()}`, '/agendar/clinica-que-nao-existe']) {
+  for (const caminho of [`/orcamento/${randomUUID()}`, `/questionario/${randomUUID()}`, `/indicacao/${'x'.repeat(43)}`, '/agendar/clinica-que-nao-existe']) {
     expect((await page.goto(caminho))?.status(), caminho).toBe(404);
   }
   for (const caminho of ['/dashboard', '/pacientes', '/financeiro', '/crm']) {

@@ -27,6 +27,8 @@ import { busyStatusFilter } from '@/lib/appointment-status';
 import { holidayOn } from '@/lib/holidays';
 import { lockProfessionalAgenda } from '@/lib/agenda-lock';
 import { notBeforeMinutes } from '@/lib/online-booking-window';
+import { isReferralOrigin } from '@/lib/referrals';
+import { linkOwner } from '@/lib/referrals-server';
 
 /**
  * O agendamento online, aberto ao público (sem login): o paciente escolhe o
@@ -219,9 +221,21 @@ const bookingSchema = z.object({
   consent: z.literal(true, { error: 'É preciso concordar com o uso dos dados para agendar.' }),
   /** Campo escondido: gente não preenche, robô preenche. */
   website: z.string().max(0).optional(),
+  /** A chave do link de indicação, quando a pessoa chegou por um. */
+  referral: z.string().max(100).nullable().optional(),
 });
 
 export type BookingResult = { ok: true; when: string; professional: string } | { ok: false; message: string };
+
+/** O telefone digitado é o de quem indicou? (a própria pessoa abriu o link dela) */
+async function mesmoTelefone(tenantId: string, patientId: string, fone: string, key: string): Promise<boolean> {
+  const p = await prisma.patient.findFirst({ where: { id: patientId, tenantId }, select: { phoneEncrypted: true } });
+  try {
+    return Boolean(p && decrypt(p.phoneEncrypted, key, tenantId).replace(/\D/g, '').endsWith(fone));
+  } catch {
+    return false;
+  }
+}
 
 /** Marca o horário. Paciente novo vira cadastro; quem já é paciente (mesmo nome e telefone) é reaproveitado. */
 export async function bookOnline(slug: string, input: z.input<typeof bookingSchema>): Promise<BookingResult> {
@@ -295,6 +309,14 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
   const professional = (await allowedProfessionals(tenantId, rules)).find((p) => p.id === d.professionalId);
   if (!professional) return { ok: false, message: 'Profissional indisponível.' };
 
+  // Chegou pelo link de indicação desta clínica: só vale para cadastro novo, e
+  // ninguém indica a si mesmo. Link estranho é ignorado; o horário é marcado igual.
+  const dono = d.referral && !patientId ? await linkOwner(d.referral).catch(() => null) : null;
+  const quemIndicou = dono?.tenantId === tenantId && !(await mesmoTelefone(tenantId, dono.referrerId, fone, key)) ? dono.referrerId : null;
+  const origemId = quemIndicou
+    ? (await prisma.patientOrigin.findMany({ where: { tenantId, active: true }, select: { id: true, name: true } })).find((o) => isReferralOrigin(o.name))?.id ?? null
+    : null;
+
   // Conferido de novo dentro da transação, com a agenda do profissional travada:
   // dois pacientes no mesmo segundo não ficam com o mesmo horário. Com choque, a
   // transação desfaz tudo, inclusive o cadastro novo (não fica paciente sem horário).
@@ -323,10 +345,12 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
             email: d.email || null,
             notes: 'Cadastro feito pelo agendamento online.',
             lgpdConsentAt: new Date(),
+            ...(quemIndicou ? { referredById: quemIndicou, originId: origemId } : {}),
           },
           select: { id: true },
         });
         paciente = novo.id;
+        if (quemIndicou) await tx.referral.create({ data: { tenantId, referrerId: quemIndicou, patientId: novo.id, source: 'LINK' } });
       }
       return tx.appointment.create({
         data: {

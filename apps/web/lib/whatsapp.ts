@@ -724,6 +724,26 @@ export async function dispatchProsthesisMessage(tenantId: string, patientId: str
   return { success: r.ok, error: r.error };
 }
 
+/**
+ * "Obrigado pela indicação", com o link de indicação de quem recebe. Sai só pelo
+ * clique da clínica. Não diz quem foi indicado: ser paciente é dado de saúde.
+ */
+export async function dispatchReferralThanks(tenantId: string, patientId: string, link: string): Promise<SendMessageResult> {
+  const p = await prisma.patient.findFirst({
+    where: { id: patientId, tenantId, active: true, deletedAt: null },
+    select: { name: true, socialName: true, phoneEncrypted: true, whatsappOptOut: true, tenant: { select: { name: true } } },
+  });
+  if (!p) return { success: false, error: 'patient-unavailable' };
+  if (p.whatsappOptOut) return { success: false, error: 'patient-opted-out' };
+  const phone = safeDecrypt(p.phoneEncrypted, tenantId);
+  const to = phone && normalizeBrazilPhone(phone);
+  if (!to) return { success: false, error: 'patient-without-phone' };
+  const pronta = await clinicMessage(tenantId, 'REFERRAL', { nome: firstName(p.socialName || p.name), clinica: p.tenant.name, link });
+  if (!pronta) return { success: false, error: 'referral-unavailable' };
+  const r = await sendApprovedTemplate({ ...pronta, tenantId, patientId, historyName: WHATSAPP_TEMPLATES.referralThanks, to });
+  return { success: r.ok, error: r.error };
+}
+
 /** O modelo aprovado deste aviso com os valores já no lugar, ou null (chave desligada ou nada aprovado). */
 async function clinicMessage(tenantId: string, purpose: ClinicPurpose, data: Partial<Record<ClinicKey, string>>) {
   if (!(await clinicTemplatesEnabled(tenantId))) return null;

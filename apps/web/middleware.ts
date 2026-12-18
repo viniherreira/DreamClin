@@ -16,6 +16,7 @@ const isPublicRoute = createRouteMatcher([
   '/assinar/(.*)', // assinatura de documento pelo paciente (o token é a chave)
   '/questionario/(.*)', // questionário respondido pelo paciente
   '/enviar/(.*)', // fotos pelo celular, link de 15 minutos
+  '/indicacao/(.*)', // link de indicação do paciente: leva ao agendamento online ou ao contato
   '/whatsapp/(.*)', // link de WhatsApp dos anúncios do Google (abre o WhatsApp da clínica)
   '/api/webhooks/(.*)',
   '/api/cron/(.*)', // Vercel Cron authenticates via CRON_SECRET, not Clerk

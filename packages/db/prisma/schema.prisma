@@ -248,6 +248,8 @@ model Tenant {
   returnNotices          ReturnNotice[]
   prostheticOrders       ProstheticOrder[]
   prostheticStages       ProstheticStage[]
+  referrals              Referral[]
+  referralRewards        ReferralReward[]
 
   @@map("tenants")
 }
@@ -390,6 +392,8 @@ model Patient {
   hobby                    String?
   /// Paciente que indicou (o texto livre continua em `referredBy`).
   referredById             String?
+  /// Chave do link de indicação (`/indicacao/<token>`). Criada quando a clínica pede o link.
+  referralToken            String? @unique
   originId                 String?
   /// Recebe parabéns pelo WhatsApp no aniversário.
   birthdayMessages         Boolean @default(true)
@@ -425,6 +429,8 @@ model Patient {
   imageConsents        ImageConsent[]
   returnNotices        ReturnNotice[]
   prostheticOrders     ProstheticOrder[]
+  referralsMade        Referral[]            @relation("ReferralReferrer")
+  referralReceived     Referral?             @relation("ReferralPatient")
 
   @@unique([tenantId, controlNumber])
   @@index([tenantId])
@@ -1570,6 +1576,62 @@ model PatientFile {
   @@map("patient_files")
 }
 
+/// Uma pessoa que chegou por indicação. Uma linha por pessoa indicada.
+model Referral {
+  id           String    @id @default(cuid())
+  tenantId     String
+  /// Quem indicou: um paciente da clínica ou só o nome.
+  referrerId   String?
+  referrerName String?
+  /// Quem foi indicado. Nulo enquanto é só um lead do CRM.
+  patientId    String?   @unique
+  leadId       String?   @unique
+  /// FORM (cadastro) ou LINK (link de indicação).
+  source       String    @default("FORM")
+  /// A etapa mais longe que já alcançou (`lib/referrals.ts`). Só anda para a frente.
+  stage        String    @default("RECEIVED")
+  stageAt      DateTime  @default(now())
+  /// Quando a clínica agradeceu por esta indicação.
+  thankedAt    DateTime?
+  /// Saiu do quadro: não era indicação, ou tiraram do cadastro quem indicou.
+  cancelledAt  DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id])
+  referrer Patient?        @relation("ReferralReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
+  patient  Patient?        @relation("ReferralPatient", fields: [patientId], references: [id], onDelete: SetNull)
+  lead     Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  reward   ReferralReward?
+
+  @@index([tenantId, stage])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, referrerId])
+  @@map("referrals")
+}
+
+/// A recompensa entregue a quem indicou, registrada pela recepção. Uma por indicação.
+model ReferralReward {
+  id            String   @id @default(cuid())
+  tenantId      String
+  referralId    String   @unique
+  /// DISCOUNT, GIFT, WALLET ou OTHER (`REWARD_TYPES` em `lib/referrals.ts`).
+  type          String
+  amount        Decimal? @db.Decimal(10, 2)
+  note          String?
+  /// O lançamento na carteira, quando a recompensa é crédito.
+  walletEntryId String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  referral Referral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("referral_rewards")
+}
+
 /// Pedido de prótese ao laboratório (spec 2026-12-15, F4). Só na odontologia.
 model ProstheticOrder {
   id                   String    @id @default(cuid())
@@ -2098,6 +2160,7 @@ model Lead {
   conversations       Conversation[]
   broadcastRecipients BroadcastRecipient[]
   automationRuns      AutomationRun[]
+  referral            Referral?
 
   @@index([tenantId, stageId, position])
   @@index([tenantId, phoneHash])
@@ -2909,6 +2972,8 @@ enum WalletReason {
   RENEGOTIATION
   USE
   REFUND
+  /// Recompensa de indicação: crédito dado pela clínica, sem dinheiro entrar.
+  REWARD
 }
 
 /// Situação financeira de um agendamento (guardada para filtrar rápido).

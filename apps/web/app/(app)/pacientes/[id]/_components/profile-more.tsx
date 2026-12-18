@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CreditCard, FileDown, FileText } from 'lucide-react';
+import { ChevronDown, CreditCard, FileDown, FileText, Share2 } from 'lucide-react';
+import { ReferralLinkDialog } from '@/app/(app)/indicacoes/_components/referral-link';
 import { useModalFocus } from '@/components/use-modal-focus';
 
 /**
@@ -14,15 +15,19 @@ export function ProfileMore({
   canPrivacy,
   active,
   toggleActive,
+  referral = null,
 }: {
   patientId: string;
   canExport: boolean;
   canPrivacy: boolean;
   active: boolean;
   toggleActive: () => Promise<void>;
+  /** Controle de indicação ligado: mostra o link para o paciente indicar. */
+  referral?: { phone: string | null } | null;
 }) {
   const [aberto, setAberto] = useState(false);
   const [ficha, setFicha] = useState(false);
+  const [link, setLink] = useState(false);
   const [op, setOp] = useState({ formato: 'pdf', cabecalho: true, rodape: true, linhas: 0, titulo: 'Ficha do paciente' });
   const fichaRef = useModalFocus(ficha, () => setFicha(false));
   const ref = useRef<HTMLDivElement>(null);
@@ -60,6 +65,11 @@ export function ProfileMore({
           <a href={`/pacientes/${patientId}/cartao`} target="_blank" rel="noreferrer" className={item}>
             <CreditCard className="h-4 w-4" aria-hidden="true" /> Cartão do paciente
           </a>
+          {referral && active && (
+            <button type="button" className={item} onClick={() => { setLink(true); setAberto(false); }}>
+              <Share2 className="h-4 w-4" aria-hidden="true" /> Link de indicação
+            </button>
+          )}
           {canPrivacy && (
             <>
               <a href={`/pacientes/${patientId}/exportar`} className={item}>
@@ -77,6 +87,7 @@ export function ProfileMore({
           </form>
         </div>
       )}
+      {link && <ReferralLinkDialog patientId={patientId} phone={referral?.phone ?? null} onClose={() => setLink(false)} />}
       {ficha && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-overlay" onClick={() => setFicha(false)} aria-hidden="true" />
