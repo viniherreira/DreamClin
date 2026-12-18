@@ -5,7 +5,7 @@ import { useTransition } from '@/components/use-transition';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, MessageCircle, Phone, Send } from 'lucide-react';
-import { wallClockTime, wallDateBR } from '@/lib/tz';
+import { instantDateTimeShortBR, wallClockTime, wallDateBR } from '@/lib/tz';
 import { setStatusDirectAction } from '../actions';
 import { resendReminders, type listConfirmations } from '../operacao-actions';
 
@@ -154,6 +154,16 @@ export function ConfirmationsView({ rows, filters, professionals }: { rows: Row[
                         Remarcar ou cancelar
                       </Link>
                     </span>
+                    {r.resends.length > 0 && (
+                      <ul aria-label={`Reenvios para ${r.patient.name}`} className="w-full space-y-0.5 pl-[4.5rem] text-xs text-muted-foreground">
+                        {r.resends.map((x) => (
+                          <li key={`${x.step}-${x.at}`}>
+                            {x.step}º reenvio, {instantDateTimeShortBR(x.at)}: <span className={WA[x.status]?.cls ?? ''}>{(WA[x.status]?.label ?? x.status).toLowerCase()}</span>
+                            {x.error && <span>. {x.error}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {r.notes && <p className="w-full pl-[4.5rem] text-xs text-muted-foreground">{r.notes}</p>}
                   </li>
                 ))}

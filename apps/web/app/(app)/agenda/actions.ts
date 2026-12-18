@@ -36,6 +36,7 @@ import { financeEnabled } from '@/fin/flag';
 import { timelineAppointment } from '@/lib/timeline-hooks';
 import { appointmentSnapshot, auditAppointment, auditAppointmentDeleted, loadAppointmentAudit } from '@/lib/appointment-audit-server';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { reviewState } from '@/lib/review-invites-server';
 import { assessmentAlerts } from '@/lib/aesthetic-server';
 import { appointmentBadges, type Badge } from '@/lib/agenda-view';
 import { displayName } from '@/lib/patient-name';
@@ -1087,6 +1088,8 @@ export async function getAppointmentDetail(id: string) {
     professionals: novo ? await db.professional.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }) : [],
     careType: novo && appointment.careTypeId ? await db.careType.findFirst({ where: { id: appointment.careTypeId }, select: { name: true, color: true } }) : null,
     resource: novo && appointment.agendaId ? await db.agendaResource.findFirst({ where: { id: appointment.agendaId }, select: { name: true } }) : null,
+    /** Convite de avaliação no Google: só em atendimento feito, com a função liberada. */
+    review: await reviewState(tenantId, appointment),
     series: novo && appointment.seriesId ? { index: (appointment.seriesIndex ?? 0) + 1, total: await db.appointment.count({ where: { seriesId: appointment.seriesId } }) } : null,
     history: historico,
     financial: financeiro,

@@ -4,11 +4,13 @@ import { decrypt, getTenantClient, prisma } from '@clinicaiq/db';
 import { countBy, daysBetween, daysDiff, pct, workMinutes, type Cell, type ReportKey, type ReportTable } from './agenda-reports';
 import { buildWorkingDaysMap } from './working-hours';
 import { holidaysBetween } from './holidays';
+import { wallToInstant } from './confirmation-resend';
 import { displayName } from './patient-name';
 import { attendanceOf } from './attendance';
 import { confirmedByPatient } from './appointment-status';
 import { PERIODS, WAITLIST_STATUS } from './waitlist';
 import { readCustomAnswers } from './patient-fields';
+import { inviteStatus, reviewReport } from './review-invites';
 import { clinicToday, wallClockTime, wallDateBR } from './tz';
 
 /**
@@ -274,6 +276,33 @@ export async function runReport(tenantId: string, key: ReportKey, f: ReportFilte
         total: ['Total', '', ps.length, ps.length ? 100 : 0],
         percentColumns: [3],
         note: 'Cada paciente conta uma vez, mesmo com vários atendimentos no período.',
+      };
+    }
+
+    case 'avaliacoes': {
+      // O convite é um instante real: o período vale no fuso da clínica.
+      const convites = await db.reviewInvite.findMany({
+        where: { createdAt: { gte: wallToInstant(ini(f.from)), lte: wallToInstant(fim(f.to)) }, ...(f.professionalId ? { appointment: { tenantId, professionalId: f.professionalId } } : {}) },
+        select: { sent: true, messageId: true, appointment: { select: { unitId: true } } },
+      });
+      const [mensagens, unidades] = await Promise.all([
+        db.whatsAppMessage.findMany({ where: { id: { in: convites.map((c) => c.messageId).filter((x): x is string => Boolean(x)) } }, select: { id: true, status: true } }),
+        db.clinicUnit.findMany({ orderBy: [{ order: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } }),
+      ]);
+      const situacao = new Map(mensagens.map((m) => [m.id, m.status as string]));
+      // Agendamento sem unidade é da principal, como no envio.
+      const linhas = convites.map((c) => ({ unitId: c.appointment.unitId ?? unidades[0]?.id ?? null, status: inviteStatus(c.sent, c.messageId ? situacao.get(c.messageId) : null) }));
+      const celulas = (l: typeof linhas): Cell[] => {
+        const r = reviewReport(l.map((x) => x.status));
+        return [r.sent, r.delivered, r.read, r.readPercent, r.failed];
+      };
+      const rows = unidades.filter((u) => linhas.some((l) => l.unitId === u.id)).map((u): Cell[] => [u.name, ...celulas(linhas.filter((l) => l.unitId === u.id))]);
+      return {
+        columns: ['Unidade', 'Enviados', 'Entregues', 'Lidos', '% lidos', 'Não chegaram'],
+        rows,
+        total: rows.length > 1 ? ['Total', ...celulas(linhas)] : undefined,
+        percentColumns: [4],
+        note: 'Lido aparece só para quem deixa a confirmação de leitura ligada no WhatsApp.',
       };
     }
 

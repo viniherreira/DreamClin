@@ -33,6 +33,9 @@ import { PackageRulesPanel } from './package-rules-panel';
 import { ClinicTypePanel } from './clinic-type-panel';
 import { ClinicTemplatesPanel } from './clinic-templates-panel';
 import type { ClinicTemplatesData } from '../clinic-template-actions';
+import type { ResendSettings, ReviewSettings } from '../followup-actions';
+import { ResendPanel } from './resend-panel';
+import { ReviewPanel } from './review-panel';
 import { WhatsAppTemplates } from '@/components/whatsapp-templates';
 import type { TemplateRow } from '@/lib/whatsapp-templates';
 import { createWhatsAppTemplate, syncWhatsAppTemplates } from '../message-actions';
@@ -84,6 +87,10 @@ interface Props {
   messages: MessageSettings;
   /** Orçamento e aniversário pela API oficial. Nulo enquanto não está liberado. */
   clinicTemplates: ClinicTemplatesData | null;
+  /** Reenvio da confirmação. Nulo enquanto não está liberado. */
+  resend: ResendSettings | null;
+  /** Convite para avaliar no Google. Nulo enquanto não está liberado. */
+  review: ReviewSettings | null;
   /** Modelos da API oficial (aba Modelos do WhatsApp). */
   templates: { templates: TemplateRow[]; connected: boolean };
   documents: DocumentSettings;
@@ -124,6 +131,8 @@ export function SettingsView({
   invites,
   messages,
   clinicTemplates,
+  resend,
+  review,
   templates,
   documents,
   privacy,
@@ -153,6 +162,7 @@ export function SettingsView({
       badge: unidadesAtivas.length > 1 ? unidadesAtivas.length : undefined,
       panel: <UnitsPanel units={units} clinicHours={businessHours} />,
     },
+    ...(review ? [{ id: 'avaliacao-google', group: 'Clínica', label: 'Avaliação no Google', panel: <ReviewPanel settings={review} /> }] : []),
     { id: 'aparencia', group: 'Clínica', label: 'Aparência', panel: <AppearanceSection /> },
     ...(podeEquipe
       ? [
@@ -238,7 +248,7 @@ export function SettingsView({
       id: 'comunicacao',
       group: 'Comunicação',
       label: 'WhatsApp e mensagens',
-      panel: <CommunicationPanel whatsapp={whatsapp} messages={messages} clinicTemplates={clinicTemplates} />,
+      panel: <CommunicationPanel whatsapp={whatsapp} messages={messages} clinicTemplates={clinicTemplates} resend={resend} />,
     },
     {
       id: 'modelos',
@@ -313,10 +323,12 @@ function CommunicationPanel({
   whatsapp,
   messages,
   clinicTemplates,
+  resend,
 }: {
   whatsapp: { status: string; phoneNumber: string | null; official?: boolean };
   messages: MessageSettings;
   clinicTemplates: ClinicTemplatesData | null;
+  resend: ResendSettings | null;
 }) {
   const s = STATUS_WHATSAPP[whatsapp.status] ?? {
     texto: 'Não configurado',
@@ -366,6 +378,8 @@ function CommunicationPanel({
       </section>
 
       <MessagesPanel settings={messages} birthdayElsewhere={clinicTemplates !== null} />
+
+      {resend && <ResendPanel settings={resend} />}
 
       {clinicTemplates && <ClinicTemplatesPanel data={clinicTemplates} />}
 

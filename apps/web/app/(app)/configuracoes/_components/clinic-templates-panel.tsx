@@ -6,7 +6,7 @@ import { ClinicTemplateEditor, MetaStatusBadge, rejectionText } from '@/componen
 import { useTransition } from '@/components/use-transition';
 import { setBirthdayOn, setReturnOn, submitClinicText, type ClinicTemplatesData } from '../clinic-template-actions';
 
-/** Orçamento, aniversário, retorno, prótese e indicação pelo WhatsApp oficial: o texto, a situação na Meta e o liga/desliga. */
+/** Orçamento, aniversário, retorno, prótese, indicação e avaliação pelo WhatsApp oficial: o texto, a situação na Meta e o liga/desliga. */
 export function ClinicTemplatesPanel({ data }: { data: ClinicTemplatesData }) {
   const router = useRouter();
 
@@ -52,6 +52,17 @@ export function ClinicTemplatesPanel({ data }: { data: ClinicTemplatesData }) {
         <div className="space-y-3 border-t border-border px-5 py-5">
           <Cabecalho titulo="Agradecer a indicação" quando="Sai quando você clica em Agradecer, em Indicações. O {link} é o link de indicação de quem recebe. A mensagem não diz quem foi indicado." view={data.referral} />
           <ClinicTemplateEditor purpose="REFERRAL" initial={data.referral.draft} onSubmit={(t) => submitClinicText('REFERRAL', t)} onDone={() => router.refresh()} />
+        </div>
+      )}
+
+      {data.review && (
+        <div className="space-y-3 border-t border-border px-5 py-5">
+          <Cabecalho
+            titulo="Avaliação no Google"
+            quando="Sai depois do atendimento ou quando você clica em Pedir avaliação. O {link} é o do Google, cadastrado em Clínica, na seção Avaliação no Google."
+            view={data.review}
+          />
+          <ClinicTemplateEditor purpose="REVIEW" initial={data.review.draft} onSubmit={(t) => submitClinicText('REVIEW', t)} onDone={() => router.refresh()} />
         </div>
       )}
     </section>

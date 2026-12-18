@@ -16,6 +16,7 @@ export type ReportKey =
   | 'lista-de-espera'
   | 'cadastro'
   | 'informacoes'
+  | 'avaliacoes'
   | 'ocupacao';
 
 export interface ReportDef {
@@ -41,9 +42,13 @@ export const REPORTS: ReportDef[] = [
   { key: 'cadastro', group: 'Pacientes', title: 'Cadastros novos', description: 'Pacientes cadastrados no período, com a origem.', personal: true, period: true },
   { key: 'cidade', group: 'Pacientes', title: 'Por cidade e bairro', description: 'De onde vêm os pacientes atendidos no período.', personal: false, period: true },
   { key: 'informacoes', group: 'Pacientes', title: 'Informações adicionais', description: 'As respostas dos campos que a clínica criou no cadastro.', personal: false, period: false },
+  { key: 'avaliacoes', group: 'Pacientes', title: 'Convites de avaliação no Google', description: 'Quantos convites saíram no período e quantos foram lidos, por unidade. O Google não conta quem avaliou.', personal: false, period: true },
 ];
 
-export const reportDef = (k: string | undefined): ReportDef => REPORTS.find((r) => r.key === k) ?? REPORTS[0];
+/** Os relatórios desta clínica. O de avaliações só entra com a função liberada. */
+export const reportsFor = (o: { reviews: boolean }): ReportDef[] => REPORTS.filter((r) => o.reviews || r.key !== 'avaliacoes');
+
+export const reportDef = (k: string | undefined, list: readonly ReportDef[] = REPORTS): ReportDef => list.find((r) => r.key === k) ?? list[0];
 
 export type Cell = string | number | null;
 
