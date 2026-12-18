@@ -14,6 +14,8 @@ import { notifyPatientCreated } from '@/crm/notify';
 import { recordPatientEvent } from '@/lib/patient-timeline';
 import { ensureDefaultFolders } from '@/lib/patient-docs';
 import { cpfHash, cpfTaken, findPatientByCpf } from '@/lib/cpf-hash';
+import { isReferralOrigin } from '@/lib/referrals';
+import { recordReferral } from '@/lib/referral-record';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
 import { missingRequired, readPatientSettings, type CustomAnswers } from '@/lib/patient-fields';
 import {
@@ -167,6 +169,11 @@ async function readExtra(
   for (const [k, m] of Object.entries(faltam)) errors[k] = [m];
   for (const [k, m] of Object.entries(cfErrors)) errors[`cf_${k}`] = [m];
   if (!base.birthDate) errors.birthDate = ['Informe a data de nascimento'];
+  // Cadastro novo que veio por indicação diz quem indicou. Na edição a tela só lembra.
+  if (!selfId && extra.originId && !extra.referredById && !String(raw.referredBy ?? '').trim()) {
+    const origem = await prisma.patientOrigin.findFirst({ where: { tenantId, id: extra.originId }, select: { name: true } });
+    if (isReferralOrigin(origem?.name)) errors.referredById = ['Escolha o paciente que indicou ou escreva o nome.'];
+  }
   if (extra.controlNumber && !/^\d{1,9}$/.test(extra.controlNumber)) errors.controlNumber = ['Use só números'];
   if (Object.keys(errors).length) {
     return { ok: false, state: { success: false, errors, message: 'Confira os campos marcados.' } };
@@ -475,6 +482,7 @@ export async function createPatient(
   }
 
   if (extra) await syncInsurances(tenantId, patient.id, userId, parseInsurances(extra.extra.insurances));
+  await recordReferral(tenantId, patient.id, userId);
 
   await prisma.auditLog.create({
     data: {
@@ -569,6 +577,7 @@ export async function updatePatient(
     },
   });
   if (extra) await syncInsurances(tenantId, id, userId, parseInsurances(extra.extra.insurances));
+  await recordReferral(tenantId, id, userId);
 
   await prisma.auditLog.create({
     data: { tenantId, userId, action: 'UPDATE', entity: 'Patient', entityId: id },

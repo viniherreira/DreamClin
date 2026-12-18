@@ -5,6 +5,7 @@ import { clinicNow } from '@/lib/availability';
 import { getBookingInfo } from './actions';
 import { BookingFlow } from './booking-flow';
 import { firstLetters } from '@/lib/initials';
+import { linkOwner } from '@/lib/referrals-server';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const info = await getBookingInfo((await params).slug);
@@ -15,10 +16,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 /** A página pública de agendamento de uma clínica: /agendar/[endereço da clínica]. */
-export default async function AgendarPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function AgendarPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ indicacao?: string | string[] }> }) {
+  const [{ slug }, { indicacao }] = await Promise.all([params, searchParams]);
   const info = await getBookingInfo(slug);
   if (!info) notFound();
+  const dono = info.paused ? null : await linkOwner(indicacao).catch(() => null);
+  const indicadoPor = dono?.slug === slug ? dono.firstName : null;
 
   return (
     <div className="min-h-[100dvh] bg-canvas text-foreground">
@@ -52,6 +55,7 @@ export default async function AgendarPage({ params }: { params: Promise<{ slug: 
           <>
             <h1 className="text-2xl font-bold tracking-tight">Agende seu horário</h1>
             <p className="mt-1 text-sm text-muted-foreground">Escolha o profissional, o dia e o horário. A confirmação chega pelo WhatsApp.</p>
+            {indicadoPor && <p className="mt-4 w-fit rounded-lg bg-primary/10 px-3 py-2 text-sm font-medium text-primary-hover">Você veio por indicação de {indicadoPor}</p>}
             <BookingFlow
               slug={slug}
               units={info.units}
@@ -59,6 +63,7 @@ export default async function AgendarPage({ params }: { params: Promise<{ slug: 
               procedures={info.procedures}
               today={clinicNow().date}
               maxDaysAhead={info.maxDaysAhead}
+              referral={indicadoPor ? String(indicacao) : null}
             />
           </>
         )}

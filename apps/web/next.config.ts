@@ -71,6 +71,8 @@ const nextConfig: NextConfig = {
       { source: '/:path*', headers: SECURITY_HEADERS },
       // O link do orçamento é a própria senha: não vai no Referer para fora.
       { source: '/orcamento/:path*', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
+      // O link de indicação também é uma chave.
+      { source: '/indicacao/:path*', headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }] },
     ];
   },
   async redirects() {

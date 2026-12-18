@@ -7,6 +7,7 @@ import { conversionForRole } from './meta-conversions-rules';
 import { reportConversion } from './meta-conversions';
 import { runAfter } from './run-after';
 import { fillInterestFromTags } from './auto-tags';
+import { adoptLeadReferral } from '@/lib/referral-record';
 
 /**
  * Operações do lead. Cada uma grava a mudança e o registro no histórico na
@@ -393,7 +394,7 @@ export async function linkPatient(
   how: 'converted' | 'linked',
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const { tenantId } = actor;
-  return db.$transaction(async (tx) => {
+  const r = await db.$transaction(async (tx) => {
     const [lead, patient] = await Promise.all([
       tx.lead.findFirst({ where: { id: leadId, tenantId, deletedAt: null } }),
       tx.patient.findFirst({ where: { id: patientId, tenantId, deletedAt: null }, select: { id: true, name: true } }),
@@ -412,6 +413,9 @@ export async function linkPatient(
     await tx.conversation.updateMany({ where: { tenantId, leadId: lead.id }, data: { patientId: patient.id } });
     return { ok: true as const };
   });
+  // Chegou pelo link de indicação: quem indicou vai junto para a ficha.
+  if (r.ok) await adoptLeadReferral(tenantId, leadId, patientId);
+  return r;
 }
 
 export async function addNote(db: TenantPrismaClient, actor: Actor, leadId: string, text: string) {
