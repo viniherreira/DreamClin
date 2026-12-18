@@ -97,8 +97,56 @@ Tabelas `referrals` e `referral_rewards`, mais `Patient.referralToken`. O link `
 
 ## F7. Financeiro
 
-- **Bloqueio por inadimplência** (chave `BLOQUEIO_INADIMPLENCIA`, precisa do Financeiro completo): título vencido há mais de N dias, saldo acima de um valor, documento obrigatório sem assinatura. Para cada um: não bloquear, avisar, pedir liberação ou bloquear. No agendamento online a frase é "Entre em contato com a clínica para agendar", sem o motivo.
-- **Receita Saúde** (chave `RECEITA_SAUDE`): tela com os recebimentos do mês por profissional e a lista do que ficou de fora, com o motivo. O arquivo só sai depois de o formato ser confirmado na Receita Federal. Sem confirmação, a fase entrega a tela e pede o modelo oficial ao dono.
+### Bloqueio por pendência (chave `BLOQUEIO_INADIMPLENCIA`, precisa do Financeiro completo)
+
+Regras em `Tenant.settings.finance.debtBlock`, na tela Configurações › Financeiro › Regras, grupo "Pendências ao agendar". Nascem desligadas.
+
+| Pendência | Conta quando |
+|---|---|
+| Conta vencida | a conta mais antiga venceu há mais de N dias |
+| Saldo devedor | a soma em aberto, vencida ou a vencer, passa de R$ X |
+| Documento | o documento mais novo de cada modelo escolhido não foi assinado; com a opção ligada, também quem tem orçamento aprovado e ainda não recebeu o documento |
+
+Cada uma tem seu nível: não bloquear, avisar, pedir liberação ou bloquear. Com mais de uma pendência, vale o nível mais duro.
+
+- **Recepção.** A regra vale ao criar o agendamento e ao trocar o paciente de um agendamento. Arrastar, remarcar e mudar a situação não passam por ela. O servidor confere de novo ao salvar.
+- **Dono e administrador** são quem libera: "pedir liberação", para eles, vira a confirmação. "Bloquear" vale para todos.
+- **Liberação.** Usa as Liberações do financeiro (tipo `BOOKING`). Vale 30 minutos, para um agendamento, de quem pediu, para aquele paciente. É gasta na mesma transação que cria o agendamento.
+- **Quem não vê o financeiro** sabe só que há pendência, sem valor nem motivo.
+- **Agendamento online.** "Pedir liberação" e "bloquear" param o pedido, porque não há quem libere na página pública. A frase é "Entre em contato com a clínica para agendar.", sem o motivo. "Avisar" deixa marcar.
+- **Documento do prontuário** (atestado, receita, laudo, pedido de exame) não pode virar regra: a recepção saberia dele pelo aviso.
+- **Selo** no topo da ficha e na janela do agendamento: em dia, com saldo devedor ou vencido há N dias. Some enquanto o financeiro antigo não foi copiado, para não dizer "em dia" por engano. Clicar mostra as contas e o "Enviar cobrança pelo WhatsApp", com o modelo da régua: o de atraso se venceu, o lembrete se ainda vai vencer. No máximo uma cobrança por conta por dia.
+
+### Receita Saúde (chave `RECEITA_SAUDE`, precisa do Financeiro completo)
+
+Tela Financeiro › Relatórios › Receita Saúde: escolhe o profissional e o mês, mostra o que entra, o que ficou de fora com o motivo, e baixa o arquivo.
+
+**Formato conferido em 18/12/2026** no Manual do Receita Saúde, versão 2.1, pergunta 24, páginas 22 a 25, da Receita Federal: <https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/manuais/orientacao-tributaria/receita-saude-2.1.pdf>. A página do formato do arquivo do Carnê-Leão diz o mesmo: <https://www.gov.br/receitafederal/pt-br/assuntos/meu-imposto-de-renda/pagamento/carne-leao/manual/formato-arquivo>.
+
+CSV com ponto e vírgula, até 1000 linhas, 16 campos por linha:
+
+| # | Campo | O que o sistema põe |
+|---|---|---|
+| 1 | Data do pagamento | DD/MM/AAAA |
+| 2 | Código do rendimento | `R01.001.001` |
+| 3 | Ocupação | 225 médico, 226 dentista, 230 fonoaudiólogo, 231 fisioterapeuta, 232 terapeuta ocupacional, 255 psicólogo |
+| 4 | Valor | vírgula no decimal, sem separador de milhar |
+| 5 | Dedução | vazio |
+| 6 | Descrição | até 255 caracteres, sem o procedimento feito |
+| 7 | Recebido de | `PF` |
+| 8 | CPF de quem pagou | responsável financeiro, ou o próprio paciente |
+| 9 | CPF de quem foi atendido | paciente |
+| 10 a 13 | CPF não informado, CNPJ, IRRF e valor do IRRF | vazios |
+| 14 | Emite o recibo | `S` |
+| 15 | CPF do profissional | o da conta usada no Carnê-Leão |
+| 16 | Registro profissional | opcional, até 15 caracteres |
+
+O manual não fala de cabeçalho (o exemplo não tem) nem de codificação. O arquivo sai sem cabeçalho e sem acento, que é igual em qualquer codificação. O teste `health-receipt.test.ts` compara a linha gerada com o exemplo do manual.
+
+- **Entra:** recebimento já baixado, do profissional escolhido, com CPF válido de quem paga e de quem foi atendido. PIX e cartão do mesmo recebimento viram um recibo. Cada parcela paga é um recibo.
+- **Fica de fora, com o motivo:** estornado, sem profissional, paciente sem CPF, responsável financeiro sem CPF, pago por convênio ou empresa, adiantamento guardado na carteira e conta paga com saldo da carteira.
+- **Avisos:** clínica com CNPJ emite nota fiscal e não usa este caminho; mês já baixado (importar de novo repete os recibos); prazo da Receita encerrado, que é o último dia de fevereiro do ano seguinte (ADE Cofis nº 11/2025).
+- **Dados:** `professionals.cpf` (cifrado), `healthOccupation` e `healthRegistry`. A tela mostra só os dois últimos números do CPF. Só quem vê os relatórios do financeiro baixa, e cada download fica na auditoria.
 
 ## Regras de dados
 
@@ -106,7 +154,7 @@ Toda tabela nova tem `tenantId`, índice por `tenantId` e RLS ligado sem políti
 
 ## Planos
 
-O tipo não muda o preço. Ferramentas de estética, prótese, indicação, reenvio e avaliação no Google entram em todos os planos com a Agenda. Bloqueio e Receita Saúde dependem do Financeiro completo.
+O tipo não muda o preço. Ferramentas de estética, prótese, indicação, reenvio e avaliação no Google entram em todos os planos com a Agenda. Bloqueio e Receita Saúde dependem do Financeiro completo. A tabela está em `lib/products.ts` (`FEATURE_NEEDS`).
 
 ## Fora deste pedido
 

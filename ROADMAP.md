@@ -34,7 +34,9 @@ Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 - [ ] Indicação, nos dois tipos: link de cada paciente, quadro por etapa, recompensa com crédito na carteira e relatório (`INDICACAO=todos`)
 - [ ] Reenvio da confirmação a quem não respondeu, até três vezes (`REENVIO_CONFIRMACAO=todos`)
 - [ ] Convite para avaliar no Google, sozinho ou pelo botão na agenda (`AVALIACAO_GOOGLE=todos`; o texto depende da aprovação da Meta)
-- [ ] Retornos por procedimento nos dois tipos de clínica, com aviso pelo WhatsApp (mesma chave)
+- [ ] Bloqueio por pendência ao agendar, em quatro níveis, e selo financeiro do paciente com cobrança pelo WhatsApp (`BLOQUEIO_INADIMPLENCIA=todos`)
+- [ ] Arquivo do Receita Saúde para o Carnê-Leão de quem atende como pessoa física (`RECEITA_SAUDE=todos`)
+- [ ] Retornos por procedimento nos dois tipos de clínica, com aviso pelo WhatsApp (`ESTETICA_FERRAMENTAS=todos`)
 - [ ] Contador das mensagens grátis do mês em Canais (`WHATSAPP_USO=todos`)
 
 ## Depende do dono
