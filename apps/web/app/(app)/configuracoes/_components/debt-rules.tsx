@@ -20,7 +20,7 @@ export function DebtRules({ rules, templates, onChange }: { rules: DebtBlockRule
   return (
     <>
       <p className="py-3 text-xs text-muted-foreground">
-        Escolha o que acontece quando alguém da equipe marca horário para um paciente com pendência. No agendamento online, “pedir liberação” e “bloquear” mostram só a frase “Entre em contato com a clínica para agendar”, sem dizer o motivo.
+        Escolha o que acontece quando alguém da equipe marca horário para um paciente com pendência. Em “pedir liberação”, um dono ou administrador precisa aprovar. No agendamento online, “pedir liberação” e “bloquear” mostram só a frase “Entre em contato com a clínica para agendar”, sem dizer o motivo.
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -68,7 +68,7 @@ export function DebtRules({ rules, templates, onChange }: { rules: DebtBlockRule
             </fieldset>
           ))}
       </div>
-      {rules.documentLevel !== 'OFF' && <Toggle label="Exigir também de quem ainda não recebeu o documento" hint="Conta como pendência quem tem orçamento aprovado e nenhum dos documentos marcados na ficha." checked={rules.documentOnQuote} onChange={(v) => muda({ documentOnQuote: v })} />}
+      {rules.documentLevel !== 'OFF' && <Toggle label="Exigir também de quem ainda não recebeu o documento" hint="Quem tem orçamento aprovado e ainda está sem o documento na ficha também conta como pendência." checked={rules.documentOnQuote} onChange={(v) => muda({ documentOnQuote: v })} />}
     </>
   );
 }

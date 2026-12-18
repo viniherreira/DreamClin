@@ -12,7 +12,7 @@ export type BlockLevel = (typeof BLOCK_LEVELS)[number];
 export const BLOCK_LEVEL_LABEL: Record<BlockLevel, string> = {
   OFF: 'Não bloquear',
   WARN: 'Avisar e pedir confirmação',
-  RELEASE: 'Pedir liberação do dono ou administrador',
+  RELEASE: 'Pedir liberação',
   BLOCK: 'Bloquear',
 };
 
