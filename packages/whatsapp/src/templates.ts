@@ -18,6 +18,7 @@ export const WHATSAPP_TEMPLATES = {
   procedureReturn: 'procedure_return',
   prosthesisArrived: 'prosthesis_arrived',
   referralThanks: 'referral_thanks',
+  reviewInvite: 'review_invite',
 } as const;
 
 export type WhatsAppTemplateName =

@@ -19,6 +19,7 @@ import { STATUS_STYLES, TYPE_LABELS } from './constants';
 import { AppointmentFinanceTab } from './appointment-finance-tab';
 import { AppointmentAuditTab } from './appointment-audit-tab';
 import { AppointmentStatusPanel } from './appointment-status-panel';
+import { ReviewAsk } from './review-ask';
 import { clinicToday } from '@/lib/tz';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getAppointmentDetail>>>;
@@ -383,6 +384,7 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                             Horário vagou: ver quem da lista de espera combina
                           </Link>
                         )}
+                        {detail.review && appointmentId && <ReviewAsk key={appointmentId} appointmentId={appointmentId} state={detail.review} onSent={() => carregar(appointmentId)} />}
                         {detail.audit && appointmentId && (
                           <AppointmentStatusPanel
                             appointmentId={appointmentId}

@@ -69,13 +69,21 @@ export async function listConfirmations(f: { from: string; to: string; professio
       professional: { select: { id: true, name: true } },
       patient: { select: { id: true, name: true, socialName: true, phoneEncrypted: true } },
       label: { select: { name: true, color: true } },
-      messages: { where: { direction: 'OUTBOUND' }, orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, readAt: true, deliveredAt: true, createdAt: true } },
+      messages: { where: { direction: 'OUTBOUND' }, orderBy: { createdAt: 'desc' }, take: 10, select: { status: true, readAt: true, deliveredAt: true, createdAt: true, resendStep: true, errorMessage: true } },
     },
   });
-  const respostas = await db.whatsAppMessage.findMany({ where: { appointmentId: { in: ags.map((a) => a.id) }, direction: 'INBOUND' }, select: { appointmentId: true } });
+  const [respostas, escreveram] = await Promise.all([
+    db.whatsAppMessage.findMany({ where: { appointmentId: { in: ags.map((a) => a.id) }, direction: 'INBOUND' }, select: { appointmentId: true } }),
+    // Quem escreveu com as próprias palavras: a mensagem é do paciente, não de uma consulta.
+    db.whatsAppMessage.findMany({ where: { patientId: { in: ags.map((a) => a.patient.id) }, appointmentId: null, direction: 'INBOUND' }, orderBy: { createdAt: 'desc' }, distinct: ['patientId'], select: { patientId: true, createdAt: true } }),
+  ]);
   const respondeu = new Set(respostas.map((r) => r.appointmentId));
+  const escreveuEm = new Map(escreveram.map((r) => [r.patientId, r.createdAt]));
   return ags.map((a) => {
     const m = a.messages[0];
+    const primeira = a.messages[a.messages.length - 1];
+    const escreveu = escreveuEm.get(a.patient.id);
+    const temResposta = respondeu.has(a.id) || Boolean(primeira && escreveu && escreveu > primeira.createdAt);
     return {
       id: a.id,
       startTime: a.startTime.toISOString(),
@@ -85,7 +93,17 @@ export async function listConfirmations(f: { from: string; to: string; professio
       professional: a.professional,
       patient: { id: a.patient.id, name: displayName(a.patient), phone: abrir(a.patient.phoneEncrypted, c.tenantId) },
       label: a.label,
-      whatsapp: !m ? 'nenhum' : respondeu.has(a.id) ? 'respondeu' : m.readAt ? 'lido' : m.deliveredAt || m.status === 'DELIVERED' ? 'entregue' : m.status === 'FAILED' ? 'falhou' : 'enviado',
+      /** Os reenvios automáticos, do primeiro ao último, com o motivo do que falhou. */
+      resends: a.messages
+        .filter((x) => x.resendStep !== null)
+        .reverse()
+        .map((x) => ({
+          step: x.resendStep!,
+          at: x.createdAt.toISOString(),
+          status: x.readAt ? 'lido' : x.deliveredAt || x.status === 'DELIVERED' ? 'entregue' : x.status === 'FAILED' ? 'falhou' : 'enviado',
+          error: x.status === 'FAILED' ? x.errorMessage : null,
+        })),
+      whatsapp: !m ? 'nenhum' : temResposta ? 'respondeu' : m.readAt ? 'lido' : m.deliveredAt || m.status === 'DELIVERED' ? 'entregue' : m.status === 'FAILED' ? 'falhou' : 'enviado',
     };
   });
 }

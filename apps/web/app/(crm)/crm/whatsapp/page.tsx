@@ -9,7 +9,8 @@ import { prisma } from '@clinicaiq/db';
 import { GoogleAdsConnect } from '@/components/google-ads-connect';
 import { googleAdsConnection } from '@/crm/google-ads-account';
 import { googleAdsConfigured } from '@/crm/google-ads-api';
-import { googleAdsEnabled, whatsappUsageEnabled } from '@/lib/feature-flags';
+import { confirmationResendEnabled, googleAdsEnabled, whatsappUsageEnabled } from '@/lib/feature-flags';
+import { resendsSince } from '@/lib/confirmation-resend-server';
 import { serviceUsage } from '@/crm/service-usage';
 import { serviceMonth } from '@/crm/service-quota';
 import { GoogleWhatsAppLink } from '@/components/google-whatsapp-link';
@@ -55,6 +56,8 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
     whatsappUsageEnabled(ctx.tenantId).then((on) => (on ? serviceUsage(ctx.tenantId) : null)),
   ]);
 
+  const reenvios = uso && modules.clinic && (await confirmationResendEnabled(ctx.tenantId)) ? await resendsSince(ctx.tenantId, serviceMonth().start) : null;
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <h1 className="text-xl font-semibold tracking-tight">Canais do CRM</h1>
@@ -68,7 +71,7 @@ export default async function CrmWhatsAppPage({ searchParams }: { searchParams: 
         account={account ? { ...account, connectedAt: account.connectedAt.toISOString() } : null}
         templates={templates}
         agenda={modules.clinic}
-        usage={uso ? { ...uso, resetsOn: serviceMonth().resetsOn } : null}
+        usage={uso ? { ...uso, resetsOn: serviceMonth().resetsOn, resends: reenvios } : null}
         signup={
           metaSignupConfigured()
             ? { appId: process.env.META_APP_ID!, configId: process.env.META_ES_CONFIG_ID!, version: graphVersion() }

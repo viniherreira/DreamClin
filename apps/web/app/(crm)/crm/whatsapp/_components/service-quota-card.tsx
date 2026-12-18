@@ -5,6 +5,8 @@ import { formatUsageCost, serviceQuota, type ServiceUsage } from '@/crm/service-
 export type ServiceQuotaUsage = ServiceUsage & {
   /** O dia em que as grátis voltam a zero ("AAAA-MM-DD"). */
   resetsOn: string;
+  /** Reenvios automáticos da confirmação neste mês. Nulo com a função desligada. */
+  resends: number | null;
 };
 
 const n = (v: number) => v.toLocaleString('pt-BR');
@@ -72,6 +74,11 @@ export function ServiceQuotaCard({ usage, agenda = true }: { usage: ServiceQuota
       {usage.adFree > 0 && (
         <p className="mt-1 text-sm text-muted-foreground">
           Outras {n(usage.adFree)} saíram sem custo pela janela do anúncio e não gastam das grátis.
+        </p>
+      )}
+      {usage.resends !== null && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Neste mês {usage.resends === 1 ? 'saiu 1 reenvio' : `saíram ${n(usage.resends)} reenvios`} da confirmação de consulta. Com a conversa aberta nas últimas 24 horas, o reenvio gasta das grátis; fora dela, vai como modelo pago.
         </p>
       )}
       <p className="mt-1 text-sm text-muted-foreground">

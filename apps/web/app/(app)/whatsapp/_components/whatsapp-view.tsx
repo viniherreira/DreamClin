@@ -37,6 +37,7 @@ const TEMPLATE_PT: Record<string, string> = {
   procedure_return: 'Retorno de procedimento',
   prosthesis_arrived: 'Prótese chegou do laboratório',
   referral_thanks: 'Agradecimento pela indicação',
+  review_invite: 'Convite para avaliar no Google',
 };
 
 /** As campanhas ficam no histórico como `campanha_<id>`. */

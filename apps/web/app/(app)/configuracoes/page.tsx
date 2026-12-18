@@ -6,6 +6,7 @@ import { getPrivacySummary, listAudit } from './privacy-actions';
 import { getMessageSettings, getWhatsAppTemplates } from './message-actions';
 import { getDocumentSettings } from './document-actions';
 import { getClinicTemplates } from './clinic-template-actions';
+import { getResendSettings, getReviewSettings } from './followup-actions';
 import { Suspense } from 'react';
 import { SettingsView } from './_components/settings-view';
 import { listUnitsForSettings } from './unit-actions';
@@ -59,6 +60,8 @@ export default async function ConfiguracoesPage() {
       getWhatsAppTemplates(),
     ]);
   const clinicTemplates = await getClinicTemplates();
+  // Só existem com a agenda: clínica só com o CRM não tem consulta para confirmar nem avaliar.
+  const [resend, review] = modules.clinic ? await Promise.all([getResendSettings(), getReviewSettings()]) : [null, null];
   const apiOficial = oficial?.active && oficial.status === 'CONNECTED';
 
   return (
@@ -75,6 +78,8 @@ export default async function ConfiguracoesPage() {
       invites={invites}
       messages={messages}
       clinicTemplates={clinicTemplates}
+      resend={resend}
+      review={review}
       templates={modelos}
       documents={documents}
       podeEquipe={podeEquipe}

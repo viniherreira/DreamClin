@@ -75,12 +75,12 @@ export async function sendDueReminders(opts: { tenantId?: string; deadline?: num
       ],
     };
     // O lembrete deste dia que já conta: os antigos não guardavam o dia (eram
-    // todos de 1 dia), e "enviando" parado há mais de 10 minutos não conta
+    // todos de 1 dia; o reenvio também não guarda, e não conta como lembrete), e "enviando" parado há mais de 10 minutos não conta
     // (a função caiu no meio do envio; tenta de novo).
     const lembreteFeito = {
       direction: 'OUTBOUND' as const,
       templateName: WHATSAPP_TEMPLATES.appointmentConfirmation,
-      OR: days === 1 ? [{ reminderDays: 1 }, { reminderDays: null }] : [{ reminderDays: days }],
+      OR: days === 1 ? [{ reminderDays: 1 }, { reminderDays: null, resendStep: null }] : [{ reminderDays: days }],
       NOT: { status: 'PENDING' as const, createdAt: { lt: new Date(Date.now() - STALE_PENDING_MS) } },
     };
 

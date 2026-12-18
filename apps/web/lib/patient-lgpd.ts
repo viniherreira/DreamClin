@@ -48,7 +48,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
   if (!p) return null;
   const w = { tenantId, patientId };
 
-  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, proteses, planos, indicacoes] =
+  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, proteses, planos, indicacoes, convitesGoogle] =
     await Promise.all([
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
@@ -86,6 +86,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       prisma.prostheticOrder.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { workType: true, workLabel: true, teeth: true, material: true, shade: true, notes: true, createdAt: true, cancelledAt: true, history: { orderBy: { createdAt: 'asc' }, select: { stage: true, onDay: true, note: true } } } }),
       prisma.treatmentPlan.findMany({ where: { tenantId, patientId }, orderBy: { number: 'asc' }, select: { number: true, name: true, status: true, createdAt: true, items: { orderBy: { order: 'asc' }, select: { description: true, region: true, quantity: true, doneAt: true } } } }),
       prisma.referral.findMany({ where: { tenantId, referrerId: patientId, cancelledAt: null }, orderBy: { createdAt: 'asc' }, select: { createdAt: true, reward: { select: { type: true, amount: true, note: true, createdAt: true } } } }),
+      prisma.reviewInvite.findMany({ where: { tenantId, patientId, sent: true }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     ]);
 
   const conversaIds = [...new Set([...conversas.map((c) => c.id)])];
@@ -149,6 +150,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       aceiteCampanhaEm: dia(p.marketingConsentAt),
       cadastradoEm: dia(p.createdAt),
     },
+    convitesParaAvaliarNoGoogle: convitesGoogle.map((c) => c.createdAt.toISOString()),
     // Sem o nome de quem foi indicado, pelo mesmo motivo.
     indicacoesFeitas: indicacoes.map((i) => ({
       em: dia(i.createdAt),

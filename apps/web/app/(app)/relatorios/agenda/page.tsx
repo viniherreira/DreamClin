@@ -4,8 +4,8 @@ import { Download } from 'lucide-react';
 import { getTenantClient } from '@clinicaiq/db';
 import { requireCapability } from '@/lib/guard';
 import { hasCapability } from '@/lib/access';
-import { pacienteAgendaEnabled } from '@/lib/feature-flags';
-import { REPORTS, reportDef } from '@/lib/agenda-reports';
+import { googleReviewEnabled, pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { reportDef, reportsFor } from '@/lib/agenda-reports';
 import { DIMENSIONS, runReport } from '@/lib/agenda-reports-server';
 import { readReportFilters } from './filters';
 
@@ -20,7 +20,8 @@ export default async function RelatoriosAgendaPage({ searchParams }: { searchPar
   const { tenantId } = await requireCapability('agenda_config');
   if (!(await pacienteAgendaEnabled(tenantId))) notFound();
   const sp = await searchParams;
-  const def = reportDef(sp.tipo);
+  const relatorios = reportsFor({ reviews: await googleReviewEnabled(tenantId) });
+  const def = reportDef(sp.tipo, relatorios);
   const filtros = readReportFilters(sp);
   const [tabela, profs, podeExportarPessoal] = await Promise.all([
     runReport(tenantId, def.key, filtros),
@@ -44,7 +45,7 @@ export default async function RelatoriosAgendaPage({ searchParams }: { searchPar
             <div key={g}>
               <h2 className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g}</h2>
               <ul className="mt-1 space-y-0.5">
-                {REPORTS.filter((r) => r.group === g).map((r) => (
+                {relatorios.filter((r) => r.group === g).map((r) => (
                   <li key={r.key}>
                     <Link
                       href={`/relatorios/agenda?${new URLSearchParams({ tipo: r.key, de: filtros.from, ate: filtros.to })}`}

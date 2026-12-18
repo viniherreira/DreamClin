@@ -1,11 +1,11 @@
 /**
  * Os textos da clínica, fora da agenda e da cobrança, como modelos da Meta:
- * orçamento, aniversário, retorno, prótese, indicação e campanhas. Puro e testado; quem fala com a Meta e
+ * orçamento, aniversário, retorno, prótese, indicação, avaliação no Google e campanhas. Puro e testado; quem fala com a Meta e
  * com o banco é `clinic-templates-sync.ts`. As telas usam este arquivo: não importe
  * nada de `@clinicaiq/whatsapp` aqui (puxa código que só roda no servidor).
  */
 
-export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'REFERRAL' | 'CAMPAIGN';
+export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'REFERRAL' | 'REVIEW' | 'CAMPAIGN';
 
 export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link', 'motivo', 'trabalho'] as const;
 export type ClinicKey = (typeof CLINIC_KEYS)[number];
@@ -20,6 +20,8 @@ export const CLINIC_TEMPLATE: Record<ClinicPurpose, { prefix: string; category: 
   PROSTHESIS: { prefix: 'dc_protese', category: 'UTILITY', keys: ['nome', 'clinica', 'trabalho', 'link'], required: [] },
   // Agradecimento e convite para indicar de novo: a Meta trata como marketing.
   REFERRAL: { prefix: 'dc_indicacao', category: 'MARKETING', keys: ['nome', 'clinica', 'link'], required: [] },
+  // Pedir avaliação é convite: a Meta trata como marketing. Sem o link não há o que fazer com a mensagem.
+  REVIEW: { prefix: 'dc_avaliacao', category: 'MARKETING', keys: ['nome', 'clinica', 'link'], required: ['link'] },
   CAMPAIGN: { prefix: 'dc_campanha', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
 };
 
@@ -51,6 +53,11 @@ export const DEFAULT_REFERRAL_TEXT =
   'Olá, {nome}! Aqui é da *{clinica}*. Obrigado por indicar a nossa clínica. A sua confiança vale muito para a gente.\n\n' +
   'Quando quiser indicar mais alguém, é só mandar este link: {link}\n\n' +
   'Se precisar de alguma coisa, responda esta mensagem.';
+
+export const DEFAULT_REVIEW_TEXT =
+  'Olá, {nome}! Aqui é da *{clinica}*. Obrigado pela visita.\n\n' +
+  'Conte como foi o seu atendimento no Google, por este link: {link}\n\n' +
+  'A sua opinião ajuda quem está procurando uma clínica. Leva menos de um minuto.';
 
 export const clinicTemplateName = (p: ClinicPurpose, version: number) => `${CLINIC_TEMPLATE[p].prefix}_${version}`;
 
