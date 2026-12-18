@@ -16,6 +16,7 @@ import {
   isAgendaButton,
   optOutByMessage,
   optOutByPhone,
+  recordPatientWrote,
   resolveAppointmentByPhone,
   resolveAppointmentByReply,
   shortAnswerStatus,
@@ -119,6 +120,9 @@ export async function POST(req: Request) {
           tocouBotaoDaAgenda = aplicou && AGENDA_PAYLOADS.has(buttonReplyId ?? '');
         }
       }
+
+      // Escreveu com as próprias palavras: a consulta não muda, mas o reenvio da confirmação para.
+      if (ev.kind === 'message' && !respondeuAgenda) await recordPatientWrote(tenantId, ev.from, ev.id);
 
       // Pediu para não receber mais: fora das campanhas, do parabéns e das transmissões.
       // Os lembretes de consulta continuam.

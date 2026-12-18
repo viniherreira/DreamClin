@@ -1,4 +1,4 @@
-import { prisma, decrypt, type AppointmentStatus } from '@clinicaiq/db';
+import { prisma, Prisma, decrypt, type AppointmentStatus } from '@clinicaiq/db';
 import { appointmentSnapshot, auditAppointment } from './appointment-audit-server';
 import {
   CloudApiError,
@@ -237,6 +237,8 @@ interface OutboxEntry {
   content: string;
   /** Lembrete da agenda: quantos dias antes da consulta. */
   reminderDays?: number;
+  /** Reenvio da confirmação: 1, 2 ou 3. */
+  resendStep?: number;
 }
 
 /**
@@ -257,6 +259,7 @@ async function recordSkip(error: string, entry: OutboxEntry): Promise<void> {
         templateName: entry.templateName,
         content: entry.content,
         reminderDays: entry.reminderDays ?? null,
+        resendStep: entry.resendStep ?? null,
         status: 'FAILED',
         errorMessage: friendlyError(error),
       },
@@ -284,6 +287,7 @@ async function openOutboxRow(entry: OutboxEntry): Promise<string | null> {
         templateName: entry.templateName,
         content: entry.content,
         reminderDays: entry.reminderDays ?? null,
+        resendStep: entry.resendStep ?? null,
         status: 'PENDING',
         attempts: 1,
         lastAttemptAt: new Date(),
@@ -342,7 +346,7 @@ export type Preparation =
 export async function prepareAppointmentMessage(
   appointmentId: string,
   kind: 'created' | 'reminder',
-  opts: { reminderDays?: number } = {},
+  opts: { reminderDays?: number; resendStep?: number } = {},
 ): Promise<Preparation> {
   const appt = await prisma.appointment.findUnique({
     where: { id: appointmentId },
@@ -380,6 +384,7 @@ export async function prepareAppointmentMessage(
 
   const isReminder = kind === 'reminder';
   const reminderDays = isReminder ? opts.reminderDays : undefined;
+  const resendStep = isReminder ? opts.resendStep : undefined;
   const templateName = isReminder
     ? WHATSAPP_TEMPLATES.appointmentConfirmation
     : WHATSAPP_TEMPLATES.appointmentCreated;
@@ -413,6 +418,7 @@ export async function prepareAppointmentMessage(
       appointmentId: appt.id,
       templateName,
       reminderDays,
+      resendStep,
       purpose: isReminder ? 'APPOINTMENT_REMINDER' : 'APPOINTMENT_CREATED',
       to: normalizeBrazilPhone(phone),
       data,
@@ -428,6 +434,7 @@ export async function prepareAppointmentMessage(
       appointmentId: appt.id,
       templateName,
       reminderDays,
+      resendStep,
       content: body,
     });
     return { kind: 'done', result: { success: false, error: outcome.error } };
@@ -440,6 +447,7 @@ export async function prepareAppointmentMessage(
     appointmentId: appt.id,
     templateName,
     reminderDays,
+    resendStep,
     content: body,
   });
   if (!rowId) return { kind: 'done', result: { success: false, error: 'outbox-write-failed' } };
@@ -477,6 +485,7 @@ async function prepareCloudAppointment(
     appointmentId: string;
     templateName: string;
     reminderDays?: number;
+    resendStep?: number;
     purpose: AgendaPurpose;
     to: string;
     data: AppointmentMessageData;
@@ -489,6 +498,7 @@ async function prepareCloudAppointment(
     appointmentId: m.appointmentId,
     templateName: m.templateName,
     reminderDays: m.reminderDays,
+    resendStep: m.resendStep,
   };
   const modelo = await approvedAgendaTemplate(m.tenantId, m.purpose);
   if (!modelo) {
@@ -553,7 +563,7 @@ export async function deliverPrepared(send: PreparedSend): Promise<SendMessageRe
 export async function dispatchAppointmentMessage(
   appointmentId: string,
   kind: 'created' | 'reminder',
-  opts: { reminderDays?: number } = {},
+  opts: { reminderDays?: number; resendStep?: number } = {},
 ): Promise<SendMessageResult> {
   const prepared = await prepareAppointmentMessage(appointmentId, kind, opts);
   return prepared.kind === 'done' ? prepared.result : deliverPrepared(prepared.send);
@@ -744,6 +754,27 @@ export async function dispatchReferralThanks(tenantId: string, patientId: string
   return { success: r.ok, error: r.error };
 }
 
+/**
+ * O convite para avaliar no Google. Quem pode receber e de quanto em quanto
+ * tempo é com `review-invites-server.ts`. Devolve a linha do histórico, de onde
+ * sai o entregue e o lido.
+ */
+export async function dispatchReviewInvite(tenantId: string, patientId: string, link: string): Promise<{ ok: boolean; messageId: string | null; error?: string }> {
+  const p = await prisma.patient.findFirst({
+    where: { id: patientId, tenantId, active: true, deletedAt: null },
+    select: { name: true, socialName: true, phoneEncrypted: true, whatsappOptOut: true, tenant: { select: { name: true } } },
+  });
+  if (!p) return { ok: false, messageId: null, error: 'patient-unavailable' };
+  if (p.whatsappOptOut) return { ok: false, messageId: null, error: 'patient-opted-out' };
+  const phone = safeDecrypt(p.phoneEncrypted, tenantId);
+  const to = phone && normalizeBrazilPhone(phone);
+  if (!to) return { ok: false, messageId: null, error: 'patient-without-phone' };
+  const pronta = await clinicMessage(tenantId, 'REVIEW', { nome: firstName(p.socialName || p.name), clinica: p.tenant.name, link });
+  if (!pronta) return { ok: false, messageId: null, error: 'review-unavailable' };
+  const r = await sendApprovedTemplate({ ...pronta, tenantId, patientId, historyName: WHATSAPP_TEMPLATES.reviewInvite, to });
+  return { ok: r.ok, messageId: r.messageId, error: r.error };
+}
+
 /** O modelo aprovado deste aviso com os valores já no lugar, ou null (chave desligada ou nada aprovado). */
 async function clinicMessage(tenantId: string, purpose: ClinicPurpose, data: Partial<Record<ClinicKey, string>>) {
   if (!(await clinicTemplatesEnabled(tenantId))) return null;
@@ -888,6 +919,44 @@ export async function applyAppointmentResponse(
   await auditAppointment(appt.tenantId, null, appt.id, `WHATSAPP_RESPONSE_${status}`, antes, { actorLabel: 'Paciente pelo WhatsApp', note: 'resposta do paciente' });
 
   return true;
+}
+
+/** O que fica no histórico quando o paciente escreve com as próprias palavras. O texto em si não é copiado para cá. */
+export const PATIENT_WROTE = 'O paciente escreveu para a clínica.';
+
+/**
+ * O paciente respondeu com as próprias palavras ("vou sim, obrigada"). Isso não
+ * confirma a consulta, mas para o reenvio da confirmação: daqui em diante é com
+ * a recepção. Fica ligado ao paciente, e não a uma consulta, porque não dá para
+ * saber de qual ele fala. Só em clínica que usa o reenvio.
+ */
+export async function recordPatientWrote(tenantId: string, fromPhone: string, externalId: string): Promise<number> {
+  const target = normalizeBrazilPhone(fromPhone);
+  if (!target) return 0;
+  const usa = await prisma.whatsAppSession.findFirst({ where: { tenantId, NOT: { resendRules: { equals: Prisma.DbNull } } }, select: { id: true } });
+  if (!usa || (await prisma.whatsAppMessage.findFirst({ where: { tenantId, externalId, direction: 'INBOUND' }, select: { id: true } }))) return 0;
+  const abertas = await prisma.appointment.findMany({
+    where: {
+      tenantId,
+      status: { in: OPEN_STATUSES },
+      // Folga de um dia: o começo é hora de parede, e aqui não precisa ser exato.
+      startTime: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      messages: { some: { direction: 'OUTBOUND', templateName: { in: AGENDA_TEMPLATES } } },
+    },
+    distinct: ['patientId'],
+    select: { patientId: true, patient: { select: { phoneEncrypted: true } } },
+    take: 5000,
+  });
+  // Mãe e filho no mesmo número: vale para os dois.
+  const quem = abertas.filter((a) => {
+    const phone = safeDecrypt(a.patient.phoneEncrypted, tenantId);
+    return phone && normalizeBrazilPhone(phone) === target;
+  });
+  if (!quem.length) return 0;
+  const r = await prisma.whatsAppMessage.createMany({
+    data: quem.map((a) => ({ tenantId, patientId: a.patientId, direction: 'INBOUND' as const, content: PATIENT_WROTE, status: 'READ' as const, externalId })),
+  });
+  return r.count;
 }
 
 /** A Meta recusou um envio nosso porque a pessoa parou de receber marketing: marca o paciente. */

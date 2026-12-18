@@ -108,3 +108,23 @@ export const referralsEnabled = cache(async (tenantId: string): Promise<boolean>
   const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
+
+/**
+ * Bandeira do reenvio da confirmação a quem não respondeu. Primeiro só na conta
+ * em cortesia do dono; `REENVIO_CONFIRMACAO=todos` na Vercel libera para todas.
+ */
+export const confirmationResendEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.REENVIO_CONFIRMACAO === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});
+
+/**
+ * Bandeira do convite para avaliar a clínica no Google. Primeiro só na conta em
+ * cortesia do dono; `AVALIACAO_GOOGLE=todos` na Vercel libera para todas.
+ */
+export const googleReviewEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.AVALIACAO_GOOGLE === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});

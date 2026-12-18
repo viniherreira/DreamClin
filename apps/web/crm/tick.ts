@@ -4,8 +4,10 @@ import { processCloudQueue } from './cloud-send';
 import { settleWithoutChannel } from './no-channel';
 import { runDueAutomations } from './stage-automations';
 import { runCampaigns } from '@/lib/campaigns';
+import { sendConfirmationResends } from '@/lib/confirmation-resend-server';
 import { fillMissingCpfHashes } from '@/lib/cpf-hash';
 import { reencryptWithCurrentKey } from '@/lib/key-rotation';
+import { sendReviewInvites } from '@/lib/review-invites-server';
 import { reportError } from '@/lib/observability';
 
 /**
@@ -37,7 +39,11 @@ export async function runTick(now: Date = new Date()) {
   const broadcastsStarted = await step('broadcastsStarted', () => startDueBroadcasts(now, 10_000));
   // Campanhas da clínica (Pacientes), na mesma batida do relógio.
   const campaigns = await step('campaigns', () => runCampaigns(now, { budgetMs: 6_000 }));
-  const cloudSent = await step('cloudSent', () => processCloudQueue(now, { budgetMs: 25_000 }));
+  // Avisos da agenda que dependem da hora: reenvio da confirmação e convite de avaliação.
+  const confirmationResends = await step('confirmationResends', () => sendConfirmationResends(now, { budgetMs: 6_000 }));
+  const reviewInvites = await step('reviewInvites', () => sendReviewInvites(now, { budgetMs: 3_000 }));
+  // A fila cedeu 9 segundos para os dois de cima: o total continua dentro dos 60.
+  const cloudSent = await step('cloudSent', () => processCloudQueue(now, { budgetMs: 16_000 }));
   const withoutChannel = await step('withoutChannel', () => settleWithoutChannel(now));
   const broadcastsDone = await step('broadcastsDone', () => finishBroadcasts(now));
   // Robôs com hora marcada ("sem resposta", pausa) antes de expirar os parados.
@@ -52,6 +58,8 @@ export async function runTick(now: Date = new Date()) {
     automations,
     broadcastsStarted,
     campaigns,
+    confirmationResends,
+    reviewInvites,
     cloudSent,
     withoutChannel,
     broadcastsDone,
