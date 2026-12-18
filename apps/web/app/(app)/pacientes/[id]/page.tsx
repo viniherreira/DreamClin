@@ -35,6 +35,8 @@ import { FinancialSection } from './_components/financial-section';
 import { PatientFinancePanel } from './_components/patient-finance-panel';
 import { finContext } from '@/fin/guard';
 import { financeAdvanced } from '@/fin/flag';
+import { patientDebtBadge } from '@/fin/debt-block';
+import { DebtBadge } from '@/components/fin/debt-badge';
 import { financeOptions } from '../../configuracoes/finance-actions';
 import { AnamnesisSection } from './_components/anamnesis-section';
 import { EvolutionsSection } from './_components/evolutions-section';
@@ -166,6 +168,7 @@ export default async function PatientPage({
   const finOpcoes = fin?.can('fin_ver') ? await financeOptions() : null;
   const finAvancado = fin ? await financeAdvanced(fin.tenantId) : false;
   if (!patient) notFound();
+  const selo = await patientDebtBadge(fin, patient.id);
 
   const acesso = await currentAccess();
   // Clínica de estética não tem odontograma nem plano por dente.
@@ -478,6 +481,7 @@ export default async function PatientPage({
           files: record.files.length,
         }}
         finance={financeiro}
+        debt={selo}
         dados={<div id="lgpd">{dados}</div>}
         quotes={record.financial.quotes}
         canExport={podeExportar}
@@ -517,6 +521,7 @@ export default async function PatientPage({
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{patient.name}</h1>
                 <PatientStatusBadge active={patient.active} />
+                {selo && <DebtBadge patientId={patient.id} patientName={patient.name} badge={selo} />}
               </div>
               <p className="mt-0.5 text-sm text-muted-foreground">
                 Ficha nº {String(patient.controlNumber).padStart(4, '0')}

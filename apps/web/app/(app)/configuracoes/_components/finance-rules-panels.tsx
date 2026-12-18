@@ -6,6 +6,8 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge, ErrorText, Field, inputBaseCls, inputCls, MoneyInput, Panel, PercentInput, Toggle, useLoader } from '@/components/fin/ui';
 import { CONTACT_KIND_LABEL, METHOD_KIND_LABEL, METHOD_KINDS } from '@/lib/financeiro/defaults';
 import type { FinanceSettings } from '@/lib/financeiro/settings';
+import { debtRuleOptions } from '../../financeiro/debt-actions';
+import { DebtRules } from './debt-rules';
 import {
   financeOptions,
   getFinanceRules,
@@ -450,10 +452,13 @@ export function FinanceContactsPanel() {
 export function FinanceRulesPanel() {
   const [regras, setRegras] = useState<FinanceSettings | null>(null);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
+  // Nulo enquanto a função não está liberada: o grupo nem aparece.
+  const [pendencias, setPendencias] = useState<Awaited<ReturnType<typeof debtRuleOptions>>>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
     void getFinanceRules().then(setRegras);
+    void debtRuleOptions().then(setPendencias, () => undefined);
   }, []);
 
   if (!regras) {
@@ -567,6 +572,7 @@ export function FinanceRulesPanel() {
             </div>
           </>,
         )}
+        {pendencias && grupo('Pendências ao agendar', <DebtRules rules={regras.debtBlock} templates={pendencias.templates} onChange={(debtBlock) => muda({ debtBlock })} />)}
         {grupo('Comissões', <Toggle label="O profissional vê as próprias comissões" checked={regras.professionalSeesCommissions} onChange={(v) => muda({ professionalSeesCommissions: v })} />)}
       </div>
       <div className="mt-4 flex items-center gap-3">

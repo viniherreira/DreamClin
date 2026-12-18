@@ -198,3 +198,76 @@ export async function collectionHistory(tenantId: string): Promise<DispatchRow[]
     delivery: l.messageId ? (msg.get(l.messageId)?.status ?? null) : null,
   }));
 }
+
+// ─── Cobrança mandada pela equipe (selo do paciente) ─────────────────────────
+
+export interface CollectionReadiness {
+  /** Modelos que a Meta já aprovou. */
+  reminder: boolean;
+  overdue: boolean;
+  /** Motivo de não poder mandar a este paciente, ou nulo. */
+  problem: string | null;
+}
+
+const telefoneDe = (cifrado: string, tenantId: string): string => {
+  try {
+    return normalizeBrazilPhone(decrypt(cifrado, process.env.ENCRYPTION_MASTER_KEY ?? '', tenantId)) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+export async function collectionReadiness(tenantId: string, patientId: string): Promise<CollectionReadiness> {
+  const [p, reminder, overdue] = await Promise.all([
+    getTenantClient(tenantId).patient.findFirst({ where: { id: patientId }, select: { phoneEncrypted: true, whatsappOptOut: true } }),
+    approvedCollectionTemplate(tenantId, 'COLLECTION_REMINDER'),
+    approvedCollectionTemplate(tenantId, 'COLLECTION_OVERDUE'),
+  ]);
+  return {
+    reminder: Boolean(reminder),
+    overdue: Boolean(overdue),
+    problem: !p ? 'Paciente não encontrado.' : p.whatsappOptOut ? 'O paciente pediu para não receber mensagens.' : !telefoneDe(p.phoneEncrypted, tenantId) ? 'Paciente sem WhatsApp válido no cadastro.' : null,
+  };
+}
+
+/**
+ * Manda agora a cobrança de uma conta, com o modelo da régua: o de atraso se
+ * venceu, o lembrete se ainda vai vencer. No máximo uma por conta por dia,
+ * contando a que a régua mandou. A linha é reservada antes do envio: dois
+ * cliques não mandam duas mensagens.
+ */
+export async function sendManualCollection(tenantId: string, titleId: string, today: Day, send: CollectionSender = sendCollectionTemplate): Promise<{ ok: true } | { ok: false; message: string }> {
+  const db = getTenantClient(tenantId);
+  const no = (message: string) => ({ ok: false as const, message });
+  const t = await db.financialTitle.findFirst({
+    where: { id: titleId, direction: 'RECEIVABLE', status: { in: ['OPEN', 'PARTIAL'] }, patientId: { not: null } },
+    select: { id: true, dueDate: true, amount: true, paidAmount: true, patient: { select: { id: true, name: true, phoneEncrypted: true, whatsappOptOut: true, deletedAt: true } } },
+  });
+  const p = t?.patient;
+  if (!t || !p || p.deletedAt) return no('Esta conta não está mais em aberto.');
+  const aberto = Math.max(0, toCents(t.amount) - toCents(t.paidAmount));
+  if (!aberto) return no('Esta conta já foi paga.');
+  if (p.whatsappOptOut) return no('O paciente pediu para não receber mensagens.');
+  const to = telefoneDe(p.phoneEncrypted, tenantId);
+  if (!to) return no('Paciente sem WhatsApp válido no cadastro.');
+  const vencimento = dateToDay(t.dueDate);
+  const modelo = await approvedCollectionTemplate(tenantId, vencimento < today ? 'COLLECTION_OVERDUE' : 'COLLECTION_REMINDER');
+  if (!modelo) return no('O modelo desta mensagem ainda não foi aprovado pela Meta. Veja em Configurações, Régua de cobrança.');
+  if (!(await activeCloudAccount(tenantId))) return no('Conecte a API oficial do WhatsApp primeiro (tela WhatsApp).');
+
+  const step = `M${today}`;
+  const inicio = new Date(`${today}T03:00:00.000Z`);
+  const hoje = await db.collectionDispatch.count({ where: { titleId: t.id, status: 'SENT', createdAt: { gte: inicio, lt: new Date(inicio.getTime() + 86_400_000) } } });
+  if (hoje) return no('Esta cobrança já foi enviada hoje.');
+  const nova = await db.collectionDispatch.createMany({ data: [{ tenantId, titleId: t.id, patientId: p.id, step, status: 'SENDING' }], skipDuplicates: true });
+  // A linha de hoje já existe: só a tentativa que falhou pode ser refeita.
+  const refeita = nova.count ? nova : await db.collectionDispatch.updateMany({ where: { titleId: t.id, step, status: 'FAILED' }, data: { status: 'SENDING', reason: null } });
+  if (!refeita.count) return no('Esta cobrança já foi enviada hoje.');
+
+  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+  const params = collectionParams(modelo.varKeys, { nome: p.name.split(' ')[0], valor: formatCents(aberto), vencimento: dayBR(vencimento), clinica: tenant?.name ?? '' });
+  const r = await send({ tenantId, patientId: p.id, to, templateName: modelo.name, language: modelo.language, params, content: fillCollection(modelo.body, params) }).catch(() => ({ ok: false, messageId: null, error: undefined }));
+  const motivo = r.ok ? null : (r.error ?? 'Não foi possível enviar agora.');
+  await db.collectionDispatch.updateMany({ where: { titleId: t.id, step }, data: { status: r.ok ? 'SENT' : 'FAILED', reason: motivo, messageId: r.messageId } });
+  return r.ok ? { ok: true } : no(motivo ?? 'Não foi possível enviar agora.');
+}

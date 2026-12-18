@@ -20,6 +20,7 @@ import { AppointmentFinanceTab } from './appointment-finance-tab';
 import { AppointmentAuditTab } from './appointment-audit-tab';
 import { AppointmentStatusPanel } from './appointment-status-panel';
 import { ReviewAsk } from './review-ask';
+import { DebtBadge } from '@/components/fin/debt-badge';
 import { clinicToday } from '@/lib/tz';
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getAppointmentDetail>>>;
@@ -237,7 +238,12 @@ export function AppointmentDetailModal({ open, appointmentId, labels, onClose, o
                       )}
                       {detail.patient.email && <Info label="E-mail">{detail.patient.email}</Info>}
                     </dl>
-                    {detail.financial && detail.financial.balance > 0 && (
+                    {detail.debt && (
+                      <div className="mt-2">
+                        <DebtBadge patientId={detail.patient.id} patientName={detail.patient.name} badge={detail.debt} />
+                      </div>
+                    )}
+                    {!detail.debt && detail.financial && detail.financial.balance > 0 && (
                       <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-1 text-sm font-medium text-red-800 dark:bg-red-950/50 dark:text-red-200">
                         <Wallet className="h-3.5 w-3.5" aria-hidden="true" /> Em aberto: {brl(detail.financial.balance)}
                       </p>
