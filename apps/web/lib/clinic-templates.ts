@@ -1,13 +1,13 @@
 /**
  * Os textos da clínica, fora da agenda e da cobrança, como modelos da Meta:
- * orçamento, aniversário, retorno e campanhas. Puro e testado; quem fala com a Meta e
+ * orçamento, aniversário, retorno, prótese e campanhas. Puro e testado; quem fala com a Meta e
  * com o banco é `clinic-templates-sync.ts`. As telas usam este arquivo: não importe
  * nada de `@clinicaiq/whatsapp` aqui (puxa código que só roda no servidor).
  */
 
-export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'CAMPAIGN';
+export type ClinicPurpose = 'QUOTE_SENT' | 'BIRTHDAY' | 'RETURN' | 'PROSTHESIS' | 'CAMPAIGN';
 
-export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link', 'motivo'] as const;
+export const CLINIC_KEYS = ['nome', 'clinica', 'valor', 'validade', 'link', 'motivo', 'trabalho'] as const;
 export type ClinicKey = (typeof CLINIC_KEYS)[number];
 
 /** Orçamento é resposta a um pedido do paciente (utilidade). Parabéns e campanha são marketing para a Meta. */
@@ -16,6 +16,8 @@ export const CLINIC_TEMPLATE: Record<ClinicPurpose, { prefix: string; category: 
   BIRTHDAY: { prefix: 'dc_aniversario', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
   // Chamar de volta para repetir um procedimento é convite: a Meta trata como marketing.
   RETURN: { prefix: 'dc_retorno', category: 'MARKETING', keys: ['nome', 'clinica', 'motivo'], required: ['motivo'] },
+  // A prótese do próprio paciente chegou: é aviso de um serviço já contratado.
+  PROSTHESIS: { prefix: 'dc_protese', category: 'UTILITY', keys: ['nome', 'clinica', 'trabalho', 'link'], required: [] },
   CAMPAIGN: { prefix: 'dc_campanha', category: 'MARKETING', keys: ['nome', 'clinica'], required: [] },
 };
 
@@ -26,6 +28,7 @@ const EXEMPLOS: Record<ClinicKey, string> = {
   validade: '20/12/2026',
   link: 'https://dreamclin.com/orcamento/exemplo',
   motivo: 'Revisão da toxina',
+  trabalho: 'coroa',
 };
 
 export const DEFAULT_QUOTE_TEXT =
@@ -36,6 +39,11 @@ export const DEFAULT_QUOTE_TEXT =
 export const DEFAULT_RETURN_TEXT =
   'Olá, {nome}! Aqui é da *{clinica}*, com um lembrete: {motivo}.\n\n' +
   'Quer marcar um horário? É só responder esta mensagem.';
+
+export const DEFAULT_PROSTHESIS_TEXT =
+  'Olá, {nome}! Aqui é da *{clinica}*. A sua prótese chegou do laboratório e já podemos marcar a instalação.\n\n' +
+  'Escolha o melhor horário por este link: {link}\n\n' +
+  'Se preferir, é só responder esta mensagem.';
 
 export const clinicTemplateName = (p: ClinicPurpose, version: number) => `${CLINIC_TEMPLATE[p].prefix}_${version}`;
 

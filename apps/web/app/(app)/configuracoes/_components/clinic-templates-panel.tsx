@@ -6,7 +6,7 @@ import { ClinicTemplateEditor, MetaStatusBadge, rejectionText } from '@/componen
 import { useTransition } from '@/components/use-transition';
 import { setBirthdayOn, setReturnOn, submitClinicText, type ClinicTemplatesData } from '../clinic-template-actions';
 
-/** Orçamento, aniversário e retorno pelo WhatsApp oficial: o texto, a situação na Meta e o liga/desliga. */
+/** Orçamento, aniversário, retorno e prótese pelo WhatsApp oficial: o texto, a situação na Meta e o liga/desliga. */
 export function ClinicTemplatesPanel({ data }: { data: ClinicTemplatesData }) {
   const router = useRouter();
 
@@ -14,7 +14,7 @@ export function ClinicTemplatesPanel({ data }: { data: ClinicTemplatesData }) {
     <section aria-labelledby="modelos-clinica" className="rounded-xl border border-border bg-surface shadow-card">
       <div className="border-b border-border px-5 py-4">
         <h2 id="modelos-clinica" className="text-base font-semibold">
-          {data.returns ? 'Orçamento, aniversário e retorno pelo WhatsApp' : 'Orçamento e aniversário pelo WhatsApp'}
+          Textos da clínica pelo WhatsApp
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
           A Meta precisa aprovar cada texto antes do primeiro envio. Ela cobra por mensagem enviada, direto na conta do WhatsApp da clínica.
@@ -38,6 +38,13 @@ export function ClinicTemplatesPanel({ data }: { data: ClinicTemplatesData }) {
           <LigaDesliga rotulo="Avisar do retorno sozinho" inicial={data.returns.on} aprovado={data.returns.hasApproved} salvar={setReturnOn} />
           <p className="text-xs text-muted-foreground">O nome do procedimento vai na mensagem, no lugar de {'{motivo}'}. Exemplo: Revisão da toxina.</p>
           <ClinicTemplateEditor purpose="RETURN" initial={data.returns.draft} onSubmit={(t) => submitClinicText('RETURN', t)} onDone={() => router.refresh()} />
+        </div>
+      )}
+
+      {data.prosthesis && (
+        <div className="space-y-3 border-t border-border px-5 py-5">
+          <Cabecalho titulo="Prótese chegou" quando="Sai quando você clica em Avisar o paciente, dentro do pedido que voltou do laboratório. O {link} abre o agendamento online da clínica." view={data.prosthesis} />
+          <ClinicTemplateEditor purpose="PROSTHESIS" initial={data.prosthesis.draft} onSubmit={(t) => submitClinicText('PROSTHESIS', t)} onDone={() => router.refresh()} />
         </div>
       )}
     </section>

@@ -6,7 +6,7 @@ import { clinicToday } from '@/lib/tz';
 export const metadata = { title: 'Agenda' };
 
 interface PageProps {
-  searchParams: Promise<{ date?: string; view?: string; novo?: string; paciente?: string; hora?: string; profissional?: string }>;
+  searchParams: Promise<{ date?: string; view?: string; novo?: string; paciente?: string; hora?: string; profissional?: string; protese?: string }>;
 }
 
 export default async function AgendaPage({ searchParams }: PageProps) {
@@ -19,7 +19,8 @@ export default async function AgendaPage({ searchParams }: PageProps) {
     params.novo === '1' && params.paciente ? getPrefillPatient(params.paciente) : Promise.resolve(null),
   ]);
 
-  const prefillSlot = params.novo === '1' && /^\d{2}:\d{2}$/.test(params.hora ?? '') ? { time: params.hora!, professionalId: params.profissional || undefined } : null;
+  const hora = /^\d{2}:\d{2}$/.test(params.hora ?? '') ? params.hora : undefined;
+  const prefillSlot = params.novo === '1' && (hora || params.profissional || params.protese) ? { time: hora, professionalId: params.profissional || undefined, prostheticOrderId: params.protese || undefined } : null;
 
   return (
     <Suspense>

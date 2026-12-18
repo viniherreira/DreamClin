@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useLiveUnread } from './crm-chat/unread';
 import {
   LayoutDashboard, CalendarDays, Users, Stethoscope, FileText, Wallet,
-  MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap, TrendingUp, Receipt, Banknote, ClipboardList, Percent, Cake, CalendarCheck, Hourglass, Sun, Syringe,
+  MessageCircle, Megaphone, Settings, PhoneCall, KanbanSquare, List, ListChecks, Smartphone, BarChart3, Zap, TrendingUp, Receipt, Banknote, ClipboardList, Percent, Cake, CalendarCheck, Hourglass, Sun, Syringe, FlaskConical,
 } from 'lucide-react';
 import { CrmRail } from './crm-rail';
 import { ClinicSidebar } from './clinic-sidebar';
@@ -75,6 +75,9 @@ export const PATIENT_AGENDA_NAV: Record<string, NavItem[]> = {
 /** Produtos aplicados e lotes: só na clínica de estética e para quem vê o prontuário (o servidor decide). */
 export const PRODUCTS_NAV: NavItem = { href: '/produtos', label: 'Produtos e lotes', icon: Syringe, group: 'Atendimento' };
 
+/** Trabalhos com o laboratório: só na odontologia e para quem vê o prontuário (o servidor decide). */
+export const PROSTHETICS_NAV: NavItem = { href: '/proteses', label: 'Próteses', icon: FlaskConical, group: 'Atendimento' };
+
 /**
  * O menu do espaço CRM. Transmissões e Chatbot entram nas próximas etapas. O
  * próprio espaço só abre para quem tem `crm` (ver `crm/guard.ts`).
@@ -97,13 +100,14 @@ export const CRM_NAV: NavItem[] = [
  * do cargo no CRM (`crmManager`), não do perfil da clínica; sem ele informado,
  * vale o padrão do perfil.
  */
-export function navFor(role: string | null | undefined, space: Space = 'clinic', crmOnly = false, crmManager?: boolean, finance = false, patientAgenda = false, products = false) {
+export function navFor(role: string | null | undefined, space: Space = 'clinic', crmOnly = false, crmManager?: boolean, finance = false, patientAgenda = false, products = false, prosthetics = false) {
   // Os itens do financeiro novo entram logo depois de "Financeiro"; os do paciente e da agenda, depois da tela deles.
   const clinica = CLINIC_NAV.flatMap((item) => [
     item,
     ...(finance && item.href === '/financeiro' ? FINANCE_NAV : []),
     ...(patientAgenda ? (PATIENT_AGENDA_NAV[item.href] ?? []) : []),
     ...(products && item.href === '/pacientes' ? [PRODUCTS_NAV] : []),
+    ...(prosthetics && item.href === '/pacientes' ? [PROSTHETICS_NAV] : []),
   ]);
   const nav = space === 'crm' ? CRM_NAV : clinica.filter((item) => !crmOnly || item.href === '/configuracoes');
   return nav.filter((item) => {
@@ -134,6 +138,7 @@ export function AppSidebar({
   finance = false,
   patientAgenda = false,
   products = false,
+  prosthetics = false,
   standing,
   collapsed,
 }: {
@@ -148,6 +153,7 @@ export function AppSidebar({
   patientAgenda?: boolean;
   /** Ferramentas de estética ligadas e acesso ao prontuário. */
   products?: boolean;
+  prosthetics?: boolean;
   /** É Gestor no CRM (mostra Equipe, WhatsApp e Configurações do CRM). */
   crmManager?: boolean;
   role: string;
@@ -160,7 +166,7 @@ export function AppSidebar({
   counts?: Record<string, number>;
 }) {
   const pathname = usePathname();
-  const itens = navFor(role, space, crmOnly, crmManager, finance, patientAgenda, products);
+  const itens = navFor(role, space, crmOnly, crmManager, finance, patientAgenda, products, prosthetics);
   const unread = useLiveUnread(counts['/crm/conversas'] ?? 0);
   const contagem: Record<string, number> = { ...counts, '/crm/conversas': unread };
   const ativo = activeHref(itens, pathname);

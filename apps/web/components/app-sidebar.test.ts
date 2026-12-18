@@ -125,6 +125,14 @@ describe('produtos e lotes', () => {
   });
 });
 
+describe('próteses', () => {
+  it('só aparecem quando o servidor libera, logo depois de Pacientes', () => {
+    expect(hrefs('OWNER')).not.toContain('/proteses');
+    const com = navFor('OWNER', 'clinic', false, undefined, false, false, false, true).map((i) => i.href);
+    expect(com[com.indexOf('/pacientes') + 1]).toBe('/proteses');
+  });
+});
+
 describe('clínica só com o CRM', () => {
   it('do lado da clínica só sobram as Configurações; o CRM fica inteiro', () => {
     expect(navFor('OWNER', 'clinic', true).map((i) => i.href)).toEqual(['/configuracoes']);

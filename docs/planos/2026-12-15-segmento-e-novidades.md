@@ -57,6 +57,17 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] Antes e depois: câmera com guia, envio pelo celular, comparação, duas autorizações e exportação travada no servidor.
 - [x] Exportação dos dados do paciente leva pacotes, planos e autorizações; anonimizar retira a autorização de divulgação.
 
+## F4 em passos
+
+- [x] Duas tabelas novas com RLS, tipo "Laboratório" no cadastro de fornecedores e anexo ligado ao pedido; SQL de produção em `docs/producao/2026-12-17-protese.sql`.
+- [x] `lib/prosthetics.ts` com testes: etapas, atraso, idas ao laboratório, relatório e sugestão do trabalho pelo nome.
+- [x] Quadro em `/proteses` com seis etapas, filtros, cartão vermelho no atraso e histórico de cada ida, com o prazo dela.
+- [x] Pedido aberto pela ficha, pelo odontograma ou pelo item do orçamento aprovado, já preenchido.
+- [x] Instalação ligada à agenda: marcar move o cartão, comparecer instala, falta ou cancelamento devolve. A etapa é lida do agendamento, sem gravar nada.
+- [x] Custo vira conta a pagar, sem o nome do paciente na descrição. Relatório por laboratório com planilha.
+- [x] "Sua prótese chegou" pelo WhatsApp, só por clique, depois que a Meta aprovar o texto. Uma vez a cada volta.
+- [x] Escaneamento 3D entra compactado em ZIP, até 10 MB. STL e PLY soltos ficam de fora por enquanto.
+
 ## Tarefas do dono
 
 - [x] Liberar as quatro chaves que já estavam prontas (feito em 15/12/2026).

@@ -86,3 +86,14 @@ export const aestheticToolsEnabled = cache(async (tenantId: string): Promise<boo
   const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
   return Boolean(sub?.complimentary);
 });
+
+/**
+ * Bandeira do controle de prótese com o laboratório, só nas clínicas de
+ * odontologia. Primeiro só na conta em cortesia do dono; `PROTESE=todos` na
+ * Vercel libera para todas.
+ */
+export const prostheticsEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.PROTESE === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});

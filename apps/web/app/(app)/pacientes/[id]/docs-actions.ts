@@ -221,12 +221,15 @@ async function folderOf(tenantId: string, patientId: string, folderId: string | 
 }
 
 /** Passo 1 do envio: confere o arquivo e devolve o endereço para o navegador mandar direto ao armazenamento. */
-export async function startUploadAction(patientId: string, input: { name: string; type: string; size: number; folderId?: string | null }): Promise<Result<{ url: string; path: string }>> {
+/** O escaneamento da boca sai em STL ou PLY: só entra compactado, e só no pedido de prótese. */
+const typeOk = (type: string, order: boolean) => ALLOWED_MIME.has(type) || (order && type === 'application/zip');
+
+export async function startUploadAction(patientId: string, input: { name: string; type: string; size: number; folderId?: string | null; prostheticOrderId?: string | null }): Promise<Result<{ url: string; path: string }>> {
   const c = await ctx();
   if (!c.ok) return c;
   if (!storageEnabled()) return { ok: false, message: 'O armazenamento de arquivos não está ligado.' };
   if (!(await ownPatient(c.tenantId, patientId))) return { ok: false, message: 'Paciente não encontrado.' };
-  if (!ALLOWED_MIME.has(input.type)) return { ok: false, message: 'Formato não suportado. Use JPG, PNG, WEBP, HEIC ou PDF.' };
+  if (!typeOk(input.type, Boolean(input.prostheticOrderId))) return { ok: false, message: `Formato não suportado. Use JPG, PNG, WEBP, HEIC${input.prostheticOrderId ? ', PDF ou ZIP' : ' ou PDF'}.` };
   if (!(input.size > 0) || input.size > MAX_BYTES) return { ok: false, message: 'Arquivo muito grande (até 10 MB).' };
   const pasta = await folderOf(c.tenantId, patientId, input.folderId);
   if (input.folderId && !pasta) return { ok: false, message: 'Pasta não encontrada.' };
@@ -239,16 +242,17 @@ export async function startUploadAction(patientId: string, input: { name: string
 }
 
 /** Passo 2: o arquivo chegou? Confere tamanho e tipo de verdade e só então registra. */
-export async function finishUploadAction(patientId: string, input: { path: string; name: string; type: string; folderId?: string | null; appointmentId?: string | null }): Promise<Result> {
+export async function finishUploadAction(patientId: string, input: { path: string; name: string; type: string; folderId?: string | null; appointmentId?: string | null; prostheticOrderId?: string | null }): Promise<Result> {
   const c = await ctx();
   if (!c.ok) return c;
   if (!isPatientUploadPath(input.path, c.tenantId, patientId)) return { ok: false, message: 'Envio inválido.' };
   if (!(await ownPatient(c.tenantId, patientId))) return { ok: false, message: 'Paciente não encontrado.' };
   const pasta = await folderOf(c.tenantId, patientId, input.folderId);
-  const clinico = pasta?.clinical ?? true;
+  const clinico = Boolean(input.prostheticOrderId) || (pasta?.clinical ?? true);
   if (clinico && !c.prontuario) return { ok: false, message: 'Fotos e exames: só quem vê o prontuário.' };
+  if (input.prostheticOrderId && !(await prisma.prostheticOrder.count({ where: { id: input.prostheticOrderId, tenantId: c.tenantId, patientId } }))) return { ok: false, message: 'Pedido de prótese não encontrado.' };
   const head = await objectHead(input.path);
-  if (!head || head.size > MAX_BYTES || !ALLOWED_MIME.has(input.type) || !contentMatchesType(input.type, head.head)) {
+  if (!head || head.size > MAX_BYTES || !typeOk(input.type, Boolean(input.prostheticOrderId)) || !contentMatchesType(input.type, head.head)) {
     await deleteObject(input.path).catch(() => undefined);
     return { ok: false, message: 'O arquivo não é do formato que diz ser, ou passou de 10 MB.' };
   }
@@ -264,6 +268,7 @@ export async function finishUploadAction(patientId: string, input: { path: strin
       folderId: pasta?.id ?? null,
       appointmentId: input.appointmentId || null,
       clinical: clinico,
+      prostheticOrderId: input.prostheticOrderId || null,
       createdById: c.userId,
     },
   });

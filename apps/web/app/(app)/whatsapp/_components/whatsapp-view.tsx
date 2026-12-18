@@ -35,6 +35,7 @@ const TEMPLATE_PT: Record<string, string> = {
   quote_sent: 'Orçamento',
   birthday_greeting: 'Aniversário',
   procedure_return: 'Retorno de procedimento',
+  prosthesis_arrived: 'Prótese chegou do laboratório',
 };
 
 /** As campanhas ficam no histórico como `campanha_<id>`. */

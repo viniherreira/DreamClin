@@ -57,12 +57,15 @@ import { ProfileFull } from './_components/profile-full';
 import { docsOverview } from './docs-actions';
 import { contraindicationAlerts } from '@/lib/aesthetic';
 import { hasAestheticTools } from '@/lib/aesthetic-server';
+import { hasProsthetics, loadOrders } from '@/lib/prosthetics-server';
 import { loadAesthetic } from './aesthetic-data';
 import { loadPackageSection } from './package-data';
 import { loadBeforeAfter } from './before-after-data';
 import { BeforeAfterSection } from './_components/before-after-section';
 import { AssessmentSection } from './_components/assessment-section';
 import { MapSection } from './_components/map-section';
+import { ProstheticsTab } from './_components/prosthetics-tab';
+import { getTenantClient } from '@clinicaiq/db';
 
 export const metadata = { title: 'Ficha do paciente' };
 
@@ -403,7 +406,8 @@ export default async function PatientPage({
   if (acesso && (await pacienteAgendaEnabled(acesso.tenantId))) {
     const ferramentasEstetica = await hasAestheticTools(acesso.tenantId);
     const temEstetica = record.canSeeRecord && ferramentasEstetica;
-    const [extras, modules, podeExportar, docs, estetica, pacotes, fotos] = await Promise.all([
+    const temProtese = record.canSeeRecord && (await hasProsthetics(acesso.tenantId));
+    const [extras, modules, podeExportar, docs, estetica, pacotes, fotos, proteses] = await Promise.all([
       loadProfileExtras(acesso.tenantId, patient.id),
       getTenantModules(acesso.tenantId),
       hasCapability(acesso.tenantId, 'pacientes_exportar'),
@@ -411,6 +415,7 @@ export default async function PatientPage({
       temEstetica ? loadAesthetic(acesso.tenantId, patient.id) : null,
       ferramentasEstetica ? loadPackageSection(acesso.tenantId, patient.id) : null,
       temEstetica ? loadBeforeAfter(acesso.tenantId, patient.id) : null,
+      temProtese ? loadOrders(getTenantClient(acesso.tenantId), { where: { patientId: patient.id }, showCost: false }) : null,
     ]);
     const contra = contraindicationAlerts(estetica?.assessments[0]?.contraindications);
     const travado = <Locked what="ao prontuário" />;
@@ -453,7 +458,7 @@ export default async function PatientPage({
         aestheticAlerts={contra}
         anamnesisMissing={!record.anamnesis}
         clinical={{
-          odontograma: !temOdontograma ? null : record.canSeeRecord ? <Odontogram patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
+          odontograma: !temOdontograma ? null : record.canSeeRecord ? <Odontogram prosthetics={temProtese} patientId={patient.id} findings={record.findings} procedures={record.procedures} professionals={record.professionals} /> : travado,
           anamnese: record.canSeeRecord ? <AnamnesisSection patientId={patient.id} initial={record.anamnesis} /> : travado,
           evolucoes: record.canSeeRecord ? <EvolutionsSection patientId={patient.id} evolutions={record.evolutions} professionals={record.professionals} /> : travado,
           imagens: record.canSeeRecord ? <ImagesSection patientId={patient.id} files={record.files} storageEnabled={record.storageEnabled} /> : travado,
@@ -464,6 +469,9 @@ export default async function PatientPage({
             antesDepois: fotos && <BeforeAfterSection patientId={patient.id} data={fotos} phone={extras.whatsappPhone} />,
             fotos: fotos?.photos.length ?? 0,
           },
+          proteses: proteses && <ProstheticsTab patientId={patient.id} orders={proteses} />,
+          protesesAbertas: proteses?.filter((o) => !o.cancelled && o.stage !== 'INSTALLED').length ?? 0,
+          protesesAtrasadas: proteses?.some((o) => o.late > 0) ?? false,
           planBadge: plano.length,
           evolutions: record.evolutions.length,
           files: record.files.length,

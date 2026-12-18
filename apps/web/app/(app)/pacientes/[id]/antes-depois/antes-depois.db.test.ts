@@ -195,11 +195,13 @@ describe.skipIf(!process.env.DATABASE_URL)('antes e depois (banco)', async () =>
   });
 
   it('conta em só leitura não grava', async () => {
-    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'SUSPENDED', complimentary: false } });
+    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'SUSPENDED', complimentary: false, currentPeriodEnd: new Date('2020-01-01') } });
+    vi.stubEnv('ESTETICA_FERRAMENTAS', 'todos');
     const antes = await prisma.beforeAfterPhoto.count({ where: { tenantId: a.tenantId } });
     expect((await foto(a, a.antes.id)).ok).toBe(false);
     expect((await requestImageConsent(a.paciente.id, 'DISCLOSURE')).ok).toBe(false);
     expect(await prisma.beforeAfterPhoto.count({ where: { tenantId: a.tenantId } })).toBe(antes);
-    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'ACTIVE', complimentary: true } });
+    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'ACTIVE', complimentary: true, currentPeriodEnd: new Date('2099-01-01') } });
+    vi.unstubAllEnvs();
   });
 });

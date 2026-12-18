@@ -45,6 +45,7 @@ import { lockProfessionalAgenda } from '@/lib/agenda-lock';
 import { holidayOn, holidaysBetween } from '@/lib/holidays';
 import { isRepeatKind, occurrences, type RepeatRule } from '@/lib/recurrence';
 import { recordPatientEvent } from '@/lib/patient-timeline';
+import { linkInstallation } from '@/lib/prosthetics-server';
 
 // ─── Auth helper ─────────────────────────────────────────────────────────────
 
@@ -474,6 +475,14 @@ export async function createAppointment(
   after(() => notifyCrm(tenantId, { type: 'appointment.created', patientId, appointmentId: appointment.id }));
   after(() => timelineAppointment(tenantId, appointment.id, 'created', userId));
   await auditAppointment(tenantId, userId, appointment.id, 'APPOINTMENT_CREATED', null);
+
+  // Veio do quadro de próteses: o cartão vai para "Instalação agendada". O
+  // agendamento já está salvo e não volta atrás se isto falhar.
+  const pedidoProtese = formData.get('prostheticOrderId');
+  if (typeof pedidoProtese === 'string' && pedidoProtese) {
+    await linkInstallation(tenantId, userId, pedidoProtese.slice(0, 60), appointment.id).catch((e: unknown) => console.error('[protese] instalação não ligada ao pedido', e instanceof Error ? e.name : 'erro'));
+    revalidatePath('/proteses');
+  }
 
   if (sendWhatsApp) {
     // Record the message *before* returning, while we still control the request.

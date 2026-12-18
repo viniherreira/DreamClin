@@ -264,12 +264,14 @@ describe.skipIf(!process.env.DATABASE_URL)('pacotes de sessões (banco)', async 
     const p = await novoPaciente();
     await aprovado(p.id);
     const pk = await pacote(p.id);
-    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'SUSPENDED', complimentary: false } });
+    await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'SUSPENDED', complimentary: false, currentPeriodEnd: new Date('2020-01-01') } });
+    vi.stubEnv('ESTETICA_FERRAMENTAS', 'todos');
     try {
       expect((await addManualSession(pk.id, { doneOn: hoje, quantity: 1 })).ok).toBe(false);
       expect((await updatePackageExpiry(pk.id, null)).ok).toBe(false);
     } finally {
-      await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'ACTIVE', complimentary: true } });
+      await prisma.subscription.update({ where: { tenantId: a.tenantId }, data: { status: 'ACTIVE', complimentary: true, currentPeriodEnd: new Date('2099-01-01') } });
+      vi.unstubAllEnvs();
     }
     expect((await pacote(p.id)).usage.manual).toBe(0);
   });
