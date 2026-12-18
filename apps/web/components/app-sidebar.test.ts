@@ -133,6 +133,14 @@ describe('próteses', () => {
   });
 });
 
+describe('indicações', () => {
+  it('só aparecem quando o servidor libera, no grupo Relacionamento, também para a recepção', () => {
+    expect(hrefs('OWNER')).not.toContain('/indicacoes');
+    const com = navFor('RECEPTIONIST', 'clinic', false, undefined, false, false, false, false, true).map((i) => i.href);
+    expect(com[com.indexOf('/campanhas') + 1]).toBe('/indicacoes');
+  });
+});
+
 describe('clínica só com o CRM', () => {
   it('do lado da clínica só sobram as Configurações; o CRM fica inteiro', () => {
     expect(navFor('OWNER', 'clinic', true).map((i) => i.href)).toEqual(['/configuracoes']);

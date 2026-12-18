@@ -68,10 +68,23 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] "Sua prótese chegou" pelo WhatsApp, só por clique, depois que a Meta aprovar o texto. Uma vez a cada volta.
 - [x] Escaneamento 3D entra compactado em ZIP, até 10 MB. STL e PLY soltos ficam de fora por enquanto.
 
+## F5 em passos
+
+- [x] Duas tabelas novas com RLS, chave do link no paciente e motivo "Recompensa" na carteira; SQL de produção em `docs/producao/2026-12-18-indicacao.sql`.
+- [x] `lib/referrals.ts` com testes: etapa pelos fatos, recompensa, origem "Indicação" e relatório.
+- [x] Cadastro com origem "Indicação" pede quem indicou: paciente ou nome livre. Na edição, só lembra.
+- [x] Quadro em `/indicacoes` nos dois tipos de clínica. A etapa anda sozinha, só para a frente; "Recompensada" é sempre a recepção.
+- [x] Recompensa única por indicação. O crédito entra na carteira sem mexer no caixa; dono e administrador desfazem um engano enquanto o crédito não foi usado.
+- [x] Link `/indicacao/<token>`: vai para o agendamento online; sem ele, vira lead no CRM; sem os dois, mostra o telefone. Abrir não grava nada.
+- [x] Quem já é paciente e quem abre o próprio link não contam como indicação.
+- [x] Relatório por período com planilha, conversão, valores só para quem vê o financeiro, e quem mais indica.
+- [x] "Agradecer pelo WhatsApp", só por clique, uma vez por indicação, depois que a Meta aprovar o texto. Não diz quem foi indicado.
+- [x] Exportação e anonimização do paciente cobrem a indicação.
+
 ## Tarefas do dono
 
 - [x] Liberar as quatro chaves que já estavam prontas (feito em 15/12/2026).
 - [ ] Cadastrar a forma de pagamento na Meta. Em 30 dias, 145 de 167 lembretes falharam.
 - [ ] Decidir sobre a verificação em duas etapas, que depende do plano pago do Clerk.
 - [ ] Dizer quais clínicas existentes são de Estética. A lista vai pelo chat, porque o repositório é público.
-- [ ] Juntar a branch `chore/dividir-configuracoes` antes do PR da F1.
+- [x] Juntar a branch `chore/dividir-configuracoes` antes do PR da F1. Em 18/12/2026, ela e as fases F1 a F4 já estavam no `main`.

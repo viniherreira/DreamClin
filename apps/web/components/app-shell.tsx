@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@clinicaiq/db';
 import { AppSidebar } from '@/components/app-sidebar';
 import { financeEnabled } from '@/fin/flag';
-import { pacienteAgendaEnabled } from '@/lib/feature-flags';
+import { pacienteAgendaEnabled, referralsEnabled } from '@/lib/feature-flags';
 import { AppHeader } from '@/components/app-header';
 import { SegmentProvider } from '@/components/segment-provider';
 import { SubscriptionBanner } from '@/components/subscription-banner';
@@ -93,6 +93,7 @@ export async function AppShell({
   const patientAgenda = space === 'clinic' && (await pacienteAgendaEnabled(tenant.id));
   const products = space === 'clinic' && !crmOnly && (await hasAestheticTools(tenant.id)) && (await hasCapability(tenant.id, 'prontuario'));
   const prosthetics = space === 'clinic' && !crmOnly && (await hasProsthetics(tenant.id)) && (await hasCapability(tenant.id, 'prontuario'));
+  const referrals = space === 'clinic' && !crmOnly && (await referralsEnabled(tenant.id));
 
   const entraNoCrm = modules.crm && seat && can(role, 'crm');
   // Cada plano vê só o que comprou (ver planScreens).
@@ -144,6 +145,7 @@ export async function AppShell({
         patientAgenda={patientAgenda}
         products={products}
         prosthetics={prosthetics}
+        referrals={referrals}
         standing={standingLabel(access)}
         collapsed={menuRecolhido === undefined ? undefined : menuRecolhido === '1'}
       />
@@ -167,7 +169,8 @@ export async function AppShell({
           patientPalette={patientAgenda}
           finance={finance}
           products={products}
-        prosthetics={prosthetics}
+          prosthetics={prosthetics}
+          referrals={referrals}
         />
         <div className="print:hidden">
           <SubscriptionBanner access={access} canManage={can(me?.role, 'planos')} />
