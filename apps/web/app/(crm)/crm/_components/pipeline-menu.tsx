@@ -112,7 +112,7 @@ export function PipelineMenu({
                 value={nome}
                 onChange={(e) => setNome(e.target.value)}
                 maxLength={40}
-                placeholder="Ex.: Harmonização, Implantes"
+                placeholder="Ex.: Harmonização, Reativação"
                 aria-invalid={erro ? true : undefined}
                 aria-describedby={erro ? 'novo-funil-erro' : undefined}
                 className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

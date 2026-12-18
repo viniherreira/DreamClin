@@ -26,8 +26,9 @@ nomes de pacotes e do repositório.
 
 Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 
-- [ ] Orçamento, aniversário e campanhas pelo WhatsApp oficial (`WHATSAPP_MODELOS=todos`, depois de a Meta aprovar os textos)
-- [ ] Orçamento por link na tela (`ORCAMENTO_LINK=todos`)
+- [x] Orçamento, aniversário e campanhas pelo WhatsApp oficial (`WHATSAPP_MODELOS=todos`, ligado em 15/12/2026; cada texto depende da aprovação da Meta)
+- [x] Orçamento por link na tela (`ORCAMENTO_LINK=todos`, ligado em 15/12/2026)
+- [ ] Tipo de clínica no cadastro, Odontologia ou Estética (`TIPO_DE_CLINICA=todos`)
 - [ ] Contador das mensagens grátis do mês em Canais (`WHATSAPP_USO=todos`)
 
 ## Depende do dono

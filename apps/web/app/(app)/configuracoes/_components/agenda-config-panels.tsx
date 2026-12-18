@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { LABEL_COLORS, LABEL_COLOR_NAMES, labelClasses } from '@/lib/label-colors';
@@ -168,12 +169,13 @@ export function CareTypesPanel() {
 }
 
 export function ResourcesPanel() {
+  const { t } = useSegment();
   const id = useId();
   const { data, pending, run, msgs } = useConfig();
   const [edit, setEdit] = useState<{ id?: string; name: string; color: string; allowOverlap: boolean } | null>(null);
   if (!data) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   return (
-    <Box title="Salas e equipamentos" desc="Agendas além do profissional: sala, cadeira, equipamento (laser, ultrassom) ou canal (avaliação online). A agenda confere o horário do profissional e o da sala.">
+    <Box title="Salas e equipamentos" desc={`Agendas além do profissional: ${t('recursos_lista')} ou canal (avaliação online). A agenda confere o horário do profissional e o da sala.`}>
       {data.resources.length > 0 && (
         <ul className="mb-3 divide-y divide-border rounded-lg border border-border">
           {data.resources.map((r) => (

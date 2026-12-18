@@ -158,7 +158,7 @@ export function ProcedurePicker({ procedures, onPick, onCustom }: { procedures: 
                         ) : null}
                       </span>
                     </span>
-                    <span className="shrink-0 font-semibold tabular-nums">{formatBRL(p.basePrice)}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{p.basePrice > 0 ? formatBRL(p.basePrice) : 'Sem preço'}</span>
                   </div>
                 );
               })}

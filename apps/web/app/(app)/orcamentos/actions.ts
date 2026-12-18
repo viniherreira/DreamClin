@@ -1,6 +1,7 @@
 'use server';
 
 import { auth } from '@clerk/nextjs/server';
+import { segmentBlocked, tenantSegment } from '@/lib/segment-server';
 import { decrypt, prisma, getTenantClient, Prisma } from '@clinicaiq/db';
 import type { ContractDocumentProps, QuoteDocumentProps } from '@clinicaiq/pdf';
 import { revalidatePath } from 'next/cache';
@@ -250,6 +251,7 @@ export async function listQuoteProfessionals() {
  */
 export async function planQuoteItems(patientId: string) {
   const { tenantId } = await requireTenant();
+  if (await segmentBlocked(tenantId, 'odontograma')) return [];
   const plano = await getTenantClient(tenantId).toothFinding.findMany({
     where: { patientId, status: 'PLANNED' },
     orderBy: [{ toothNumber: 'asc' }, { createdAt: 'asc' }],
@@ -273,6 +275,36 @@ export async function planQuoteItems(patientId: string) {
       description: `Dente ${f.toothNumber}${faces ? ` (${faces})` : ''}${p && p.name !== tipo ? ` · ${tipo}` : ''}`.slice(0, 160),
       unitPrice: p ? Number(p.basePrice) : 0,
       quantity: 1,
+      discountPercent: 0,
+      maxDiscount: p ? (p.allowsDiscount ? (p.maxDiscountPercent != null ? Number(p.maxDiscountPercent) : 100) : 0) : 100,
+    };
+  });
+}
+
+/** Os itens que faltam de um plano de tratamento (o caminho das clínicas sem odontograma). */
+export async function treatmentPlanQuoteItems(patientId: string, planId: string) {
+  const { tenantId } = await requireTenant();
+  if (await capabilityBlocked(tenantId, 'prontuario')) return [];
+  const db = getTenantClient(tenantId);
+  const itens = await db.treatmentPlanItem.findMany({
+    where: { planId, plan: { patientId }, doneAt: null },
+    orderBy: { order: 'asc' },
+    select: { id: true, procedureId: true, description: true, quantity: true, priceCents: true },
+  });
+  const procs = await db.procedure.findMany({
+    where: { id: { in: itens.map((i) => i.procedureId).filter((x): x is string => Boolean(x)) } },
+    select: { id: true, name: true, allowsDiscount: true, maxDiscountPercent: true },
+  });
+  const porId = new Map(procs.map((p) => [p.id, p]));
+  return itens.map((i) => {
+    const p = i.procedureId ? porId.get(i.procedureId) : undefined;
+    return {
+      key: `plano-${i.id}`,
+      procedureId: p?.id ?? null,
+      name: (p?.name ?? i.description).slice(0, 160),
+      description: p && i.description !== p.name ? i.description.slice(0, 160) : '',
+      unitPrice: i.priceCents / 100,
+      quantity: i.quantity,
       discountPercent: 0,
       maxDiscount: p ? (p.allowsDiscount ? (p.maxDiscountPercent != null ? Number(p.maxDiscountPercent) : 100) : 0) : 100,
     };
@@ -1051,7 +1083,7 @@ export async function getContractPdfData(id: string): Promise<ContractDocumentPr
       // ninguém precisa de uma tabela para achar um a partir do outro.
       code: `CTR-${pad4(d.quote.number)}`,
       quoteCode: `ORC-${pad4(d.quote.number)}`,
-      title: contractTitle(registroDoTitulo),
+      title: contractTitle(registroDoTitulo, await tenantSegment(d.tenantId)),
       items: d.items,
       subtotal: d.subtotal,
       discountAmount: d.discountAmount,

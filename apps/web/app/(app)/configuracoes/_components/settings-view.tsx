@@ -28,6 +28,7 @@ import type { DocumentSettings } from '../document-actions';
 import type { MessageSettings } from '../message-actions';
 import type { PendingInvite, TeamMember } from '../team-actions';
 import { MessagesPanel } from './messages-panel';
+import { ClinicTypePanel } from './clinic-type-panel';
 import { ClinicTemplatesPanel } from './clinic-templates-panel';
 import type { ClinicTemplatesData } from '../clinic-template-actions';
 import { WhatsAppTemplates } from '@/components/whatsapp-templates';
@@ -45,6 +46,9 @@ interface Professional {
   name: string;
   specialty: string | null;
   registration: string | null;
+  council: string | null;
+  councilNumber: string | null;
+  councilUf: string | null;
   color: string | null;
   commissionPercent: number | null;
   active: boolean;
@@ -99,9 +103,11 @@ interface Props {
   finance?: { advanced: boolean } | null;
   /** Paciente e agenda novos ligados nesta clínica (spec 2026-11-18). */
   patientAgenda?: boolean;
+  /** Dono da clínica com a bandeira do tipo ligada: pode trocar Odontologia e Estética. */
+  canChangeType?: boolean;
 }
 
-const SO_CRM = ['clinica', 'aparencia', 'equipe', 'plano', 'privacidade'];
+const SO_CRM = ['clinica', 'tipo', 'aparencia', 'equipe', 'plano', 'privacidade'];
 
 export function SettingsView({
   clinic,
@@ -127,12 +133,14 @@ export function SettingsView({
   agenda = true,
   finance = null,
   patientAgenda = false,
+  canChangeType = false,
 }: Props) {
   const unidadesAtivas = units.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }));
   // Os grupos e as seções do menu lateral, na ordem do dia a dia da clínica.
   // Equipe, Plano e Privacidade só para quem alcança (e só esses recebem os dados).
   const todas: SettingsSection[] = [
     { id: 'clinica', group: 'Clínica', label: 'Dados da clínica', panel: <ClinicSection clinic={clinic} agenda={agenda} /> },
+    ...(canChangeType ? [{ id: 'tipo', group: 'Clínica', label: 'Tipo de clínica', panel: <ClinicTypePanel agenda={agenda} /> }] : []),
     {
       id: 'unidades',
       group: 'Clínica',
@@ -652,7 +660,7 @@ function ProfessionalsSection({
     setModalOpen(true);
   }
   function openEdit(p: Professional) {
-    setEditing({ id: p.id, name: p.name, specialty: p.specialty, registration: p.registration, color: p.color, commissionPercent: p.commissionPercent });
+    setEditing({ id: p.id, name: p.name, specialty: p.specialty, registration: p.registration, council: p.council, councilNumber: p.councilNumber, councilUf: p.councilUf, color: p.color, commissionPercent: p.commissionPercent });
     setModalOpen(true);
   }
 
@@ -680,7 +688,7 @@ function ProfessionalsSection({
           </div>
           <p className="text-sm font-medium">Nenhum profissional ainda</p>
           <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-            Adicione os dentistas e profissionais da clínica para começar a agendar.
+            Adicione os profissionais da clínica para começar a agendar.
           </p>
           <button
             type="button"

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { instantDateTimeShortBR } from '@/lib/tz';
@@ -31,6 +32,7 @@ const ROTULO_ACAO: Record<string, string> = {
   WHATSAPP_DISCONNECTED: 'desconectou o WhatsApp',
   RECEPTION_RECORD_ON: 'liberou o prontuário para a recepção',
   RECEPTION_RECORD_OFF: 'tirou o prontuário da recepção',
+  CLINIC_TYPE_CHANGED: 'trocou o tipo da clínica',
   RECORD_VIEWED: 'abriu o prontuário',
   PATIENT_EXPORTED: 'exportou os dados do paciente',
   PATIENT_ANONYMIZED: 'anonimizou o paciente',
@@ -114,6 +116,7 @@ export function PrivacyPanel({
   summary: PrivacySummary;
   audit: AuditEntry[];
 }) {
+  const { t } = useSegment();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmando, setConfirmando] = useState(false);
@@ -261,7 +264,7 @@ export function PrivacyPanel({
             Quem vê o prontuário
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Anamnese, evoluções, odontograma e imagens são dados de saúde. Dono, administrador e
+            {t('prontuario_frase')} são dados de saúde. Dono, administrador e
             profissionais sempre veem. A recepção, só se a clínica precisar.
           </p>
         </div>

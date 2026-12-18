@@ -5,7 +5,9 @@ import { prisma } from '@clinicaiq/db';
 import { revalidatePath } from 'next/cache';
 import { z } from '@/lib/zod';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
-import { contractTitle, DEFAULT_QUOTE_TERMS } from '@/lib/document-content';
+import { contractTitle, DEFAULT_QUOTE_TERMS, serviceLabel } from '@/lib/document-content';
+import type { Segment } from '@/lib/segment';
+import { tenantSegment } from '@/lib/segment-server';
 import { loadClinicInfo } from '@/lib/documents';
 import { valorPorExtenso } from '@/lib/extenso';
 import { describePayment } from '@/lib/payment-terms';
@@ -189,6 +191,20 @@ export type SampleDocument =
   | { kind: 'contrato'; props: ContractDocumentProps }
   | { kind: 'recibo'; props: ReceiptDocumentProps };
 
+/** Os três itens de mentira dos documentos de exemplo, do tipo da clínica. */
+const SAMPLE_ITEMS: Record<Segment, { name: string; description?: string }[]> = {
+  ODONTOLOGIA: [
+    { name: 'Restauração em resina composta', description: 'Dentes 16 e 26' },
+    { name: 'Tratamento de canal (endodontia)', description: 'Dente 36' },
+    { name: 'Limpeza e profilaxia' },
+  ],
+  ESTETICA: [
+    { name: 'Toxina botulínica', description: 'Testa e glabela' },
+    { name: 'Preenchimento labial', description: 'Lábios' },
+    { name: 'Limpeza de pele' },
+  ],
+};
+
 /**
  * Os três documentos com os dados reais da clínica e um paciente fictício.
  *
@@ -205,10 +221,12 @@ export async function getSampleDocument(kind: string): Promise<SampleDocument | 
   });
 
   const now = new Date();
+  const segment = await tenantSegment(tenantId);
+  const [item1, item2, item3] = SAMPLE_ITEMS[segment];
   const items = [
-    { name: 'Restauração em resina composta', description: 'Dentes 16 e 26', quantity: 2, unitPrice: 280, discountPercent: 0, total: 560 },
-    { name: 'Tratamento de canal (endodontia)', description: 'Dente 36', quantity: 1, unitPrice: 1200, discountPercent: 0, total: 1200 },
-    { name: 'Limpeza e profilaxia', quantity: 1, unitPrice: 250, discountPercent: 0, total: 250 },
+    { ...item1, quantity: 2, unitPrice: 280, discountPercent: 0, total: 560 },
+    { ...item2, quantity: 1, unitPrice: 1200, discountPercent: 0, total: 1200 },
+    { ...item3, quantity: 1, unitPrice: 250, discountPercent: 0, total: 250 },
   ];
   const subtotal = 2010;
   const total = 1909.5;
@@ -264,7 +282,7 @@ export async function getSampleDocument(kind: string): Promise<SampleDocument | 
         contract: {
           code: 'CTR-EXEMPLO',
           quoteCode: 'ORC-EXEMPLO',
-          title: contractTitle(clinic.technicalRegistration),
+          title: contractTitle(clinic.technicalRegistration, segment),
           items,
           subtotal,
           discountAmount: subtotal - total,
@@ -295,7 +313,7 @@ export async function getSampleDocument(kind: string): Promise<SampleDocument | 
           method: 'PIX',
           paidAt: instantDateBR(now),
           paidAtLong: instantDateLongBR(now),
-          reference: `${/\bCRO\b/i.test(clinic.technicalRegistration ?? '') ? 'tratamento odontológico' : 'serviços prestados'} (Orçamento ORC-EXEMPLO)`,
+          reference: `${serviceLabel(clinic.technicalRegistration, segment)} (Orçamento ORC-EXEMPLO)`,
           services: items.map((it) => (it.description ? `${it.name} (${it.description})` : it.name)),
           generatedAt: instantDateTimeBR(now),
         },

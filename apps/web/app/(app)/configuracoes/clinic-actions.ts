@@ -7,6 +7,8 @@ import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { composeAddress } from '@/lib/address';
 import { readOnlineBooking, type OnlineBookingSettings } from '@/lib/availability';
 import { documentError, formatDocument, onlyDigits } from '@/lib/document';
+import { clinicTypeEnabled } from '@/lib/feature-flags';
+import { parseSegment, SEGMENTS, type Segment } from '@/lib/segment';
 import { requireOwner } from './owner';
 
 export type ClinicFormState =
@@ -102,6 +104,40 @@ export async function updateClinic(
   revalidatePath('/configuracoes');
   revalidatePath('/', 'layout');
   return { success: true };
+}
+
+// ─── Tipo de clínica ─────────────────────────────────────────────────────────
+
+/**
+ * Troca entre Odontologia e Estética. Só o dono, porque muda a tela de todo
+ * mundo. Não apaga nada: o que é do outro tipo some e volta se trocar de novo.
+ */
+export async function changeClinicType(next: Segment): Promise<{ ok: true } | { ok: false; message: string }> {
+  const { tenantId, userId, role } = await requireOwner();
+  const bloqueio = await writeBlocked(tenantId);
+  if (bloqueio) return { ok: false, message: bloqueio };
+  if (role !== 'OWNER') return { ok: false, message: 'Só o dono da clínica troca o tipo.' };
+  if (!(await clinicTypeEnabled(tenantId))) return { ok: false, message: 'Essa troca ainda não está disponível.' };
+  const segment = parseSegment(next);
+  if (!segment) return { ok: false, message: 'Escolha o tipo da clínica.' };
+
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.tenant.updateMany({ where: { id: tenantId, segment: { not: segment } }, data: { segment } });
+    // Já era desse tipo (dois cliques): nada mudou, nada a registrar.
+    if (count === 0) return;
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        userId,
+        action: 'CLINIC_TYPE_CHANGED',
+        entity: 'Tenant',
+        entityId: tenantId,
+        metadata: { from: SEGMENTS.find((s) => s !== segment), to: segment },
+      },
+    });
+  });
+  revalidatePath('/', 'layout');
+  return { ok: true };
 }
 
 // ─── Business hours ────────────────────────────────────────────────────────────

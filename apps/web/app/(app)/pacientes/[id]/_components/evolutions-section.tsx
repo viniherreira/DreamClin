@@ -5,6 +5,7 @@ import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { ClipboardList, Plus, Search, Trash2, X } from 'lucide-react';
 import { addEvolution, deleteEvolution } from '../actions';
+import { useSegment } from '@/components/segment-provider';
 import { VALID_TEETH } from '@/lib/odontogram';
 import { CLINIC_TZ } from '@/lib/tz';
 
@@ -23,11 +24,18 @@ interface Props {
 }
 
 /** Começos de texto comuns: um clique e é só completar. */
-const MODELOS = [
+const MODELOS_ODONTO = [
   { label: 'Avaliação', texto: 'Consulta de avaliação. Queixa principal: \nExame clínico: \nConduta: ' },
   { label: 'Profilaxia', texto: 'Profilaxia e raspagem supragengival. Orientação de higiene oral. Paciente sem intercorrências.' },
   { label: 'Restauração', texto: 'Restauração em resina composta, cor , faces . Anestesia infiltrativa, isolamento relativo. Sem intercorrências.' },
   { label: 'Retorno', texto: 'Retorno para controle. ' },
+  { label: 'Orientações', texto: 'Paciente orientado(a) sobre ' },
+];
+const MODELOS_ESTETICA = [
+  { label: 'Avaliação', texto: 'Consulta de avaliação. Queixa principal: \nExame físico: \nConduta: ' },
+  { label: 'Aplicação', texto: 'Aplicação de , na região . Produto e lote: . Sem intercorrências.' },
+  { label: 'Sessão', texto: 'Sessão  de  de . Parâmetros: . Pele sem intercorrências ao final.' },
+  { label: 'Retorno', texto: 'Retorno para revisão. ' },
   { label: 'Orientações', texto: 'Paciente orientado(a) sobre ' },
 ];
 
@@ -46,6 +54,9 @@ function monthLabel(d: Date | string) {
  */
 export function EvolutionsSection({ patientId, evolutions, professionals }: Props) {
   const router = useRouter();
+  const { has, t } = useSegment();
+  const temDentes = has('odontograma');
+  const MODELOS = temDentes ? MODELOS_ODONTO : MODELOS_ESTETICA;
   const [description, setDescription] = useState('');
   const [professionalId, setProfessionalId] = useState(professionals.length === 1 ? professionals[0].id : '');
   const [teeth, setTeeth] = useState<number[]>([]);
@@ -153,7 +164,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && description.trim().length >= 3) submit();
             }}
             maxLength={4000}
-            placeholder="O que foi feito nesta sessão? Ex: Restauração em resina no 36, anestesia infiltrativa, sem intercorrências..."
+            placeholder={t('evolucao_exemplo')}
             className={`${fieldCls} resize-y py-2`}
           />
         </div>
@@ -170,6 +181,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
             ))}
           </select>
         </div>
+        {temDentes && (
         <div>
           <label htmlFor="evo-teeth" className="text-xs font-medium text-muted-foreground">
             Dentes (opcional)
@@ -204,6 +216,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
             />
           </div>
         </div>
+        )}
         <button type="submit" disabled={isPending || description.trim().length < 3} className="btn-primary btn-md w-full justify-center">
           <Plus className="h-4 w-4" aria-hidden="true" />
           {isPending ? 'Salvando…' : 'Registrar evolução'}
@@ -220,7 +233,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
               type="search"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar no texto ou pelo número do dente"
+              placeholder={t('evolucao_busca')}
               aria-label="Buscar nas evoluções"
               className={`${fieldCls} h-9 pl-9`}
             />
@@ -269,7 +282,7 @@ export function EvolutionsSection({ patientId, evolutions, professionals }: Prop
                             <span>{e.professional.name}</span>
                           </>
                         )}
-                        {e.teeth.length > 0 && (
+                        {temDentes && e.teeth.length > 0 && (
                           <span className="flex flex-wrap gap-1">
                             <span className="sr-only">Dentes:</span>
                             {e.teeth.map((t) => (

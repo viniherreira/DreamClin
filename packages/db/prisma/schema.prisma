@@ -87,6 +87,12 @@ enum ToothFindingStatus {
   EXISTING
 }
 
+/// O tipo da clínica decide o que aparece (lib/segment.ts). Trocar só esconde, nunca apaga.
+enum ClinicSegment {
+  ODONTOLOGIA
+  ESTETICA
+}
+
 // ─── Models ──────────────────────────────────────────────
 
 model Tenant {
@@ -122,9 +128,11 @@ model Tenant {
   /// Cláusulas próprias da clínica, acrescentadas ao contrato padrão.
   contractTerms         String?
 
+  /// Odontologia ou Estética, escolhido no cadastro (spec 2026-12-15).
+  segment   ClinicSegment @default(ODONTOLOGIA)
   settings  Json?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 
   users               User[]
   units               ClinicUnit[]
@@ -920,7 +928,12 @@ model Professional {
   specialty         String?
   /// Registro no conselho de classe (ex.: "CRO-SP 12345"). Sai nos documentos
   /// em que este profissional é o responsável pelo tratamento.
+  /// Quando o conselho está preenchido, este texto é montado com os três campos abaixo.
   registration      String?
+  /// Conselho de classe (CRO, CRM, CRBM, COREN, CREFITO ou o nome escrito pela clínica).
+  council           String?
+  councilNumber     String?
+  councilUf         String?  @db.VarChar(2)
   color             String?
   /// Percentual de comissão (repasse) sobre a produção do profissional. Nulo = sem comissão.
   commissionPercent Decimal? @db.Decimal(5, 2)
@@ -977,21 +990,24 @@ model ProcedureCategory {
 }
 
 model Procedure {
-  id                 String   @id @default(cuid())
+  id                 String         @id @default(cuid())
   tenantId           String
   categoryId         String?
   name               String
   description        String?
-  basePrice          Decimal  @db.Decimal(10, 2)
+  basePrice          Decimal        @db.Decimal(10, 2)
   durationMinutes    Int
   prepTimeMinutes    Int?
   color              String?
   internalCode       String?
   materials          String?
-  allowsDiscount     Boolean  @default(false)
-  maxDiscountPercent Decimal? @db.Decimal(5, 2)
+  allowsDiscount     Boolean        @default(false)
+  maxDiscountPercent Decimal?       @db.Decimal(5, 2)
   /// Custo de material do procedimento (financeiro completo): pode ser descontado da base da comissão.
-  costPrice          Decimal? @db.Decimal(10, 2)
+  costPrice          Decimal?       @db.Decimal(10, 2)
+  /// De que tipo de clínica é este procedimento. Nulo = serve para os dois (é o caso de
+  /// tudo que a clínica cadastrou à mão). Só o catálogo inicial preenche.
+  segment            ClinicSegment?
 
   /// De quantos em quantos dias este procedimento se repete.
   ///
@@ -1572,7 +1588,7 @@ model Subscription {
   /// Prazo do plano, em meses: 3, 6 ou 12 (apps/web/lib/terms.ts). Não existe
   /// plano mensal; a clínica paga o período inteiro de uma vez e o desconto do
   /// prazo sai do código, não daqui.
-  termMonths Int @default(3)
+  termMonths       Int  @default(3)
   /// Valor por mês (já com o desconto do prazo) que o período em curso deixou
   /// pago. Nulo enquanto nenhum período foi pago. Quando a clínica sobe de plano
   /// ou põe mais gente no CRM no meio do período, a diferença para este valor é

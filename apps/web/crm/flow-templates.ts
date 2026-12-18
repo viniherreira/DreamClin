@@ -1,3 +1,4 @@
+import type { Segment } from '@/lib/segment';
 import { DEFAULT_HOURS } from './bot-engine';
 import { autoLayout } from './flow-legacy';
 import { INTERAGIU_PIPELINE_NAME, NAO_INTERAGIU_PIPELINE_NAME } from './defaults';
@@ -86,6 +87,8 @@ export type FlowTrigger = 'NEW_CONTACT' | 'KEYWORD' | 'STAGE' | 'TAG' | 'NO_REPL
 export interface TemplateRefs {
   pipelines: readonly { name: string; columns: readonly { id: string; role: string | null }[] }[];
   tags: readonly { id: string; name: string }[];
+  /** O tipo da clínica: muda os procedimentos que o robô oferece. Sem ele, Odontologia. */
+  segment?: Segment;
 }
 
 export interface FlowTemplate {
@@ -117,7 +120,23 @@ export function tagNamed(refs: TemplateRefs | undefined, names: readonly string[
 }
 
 /** Os procedimentos do modelo de atendimento e os nomes de tag que cada um aceita. */
-const PROCEDIMENTOS = [
+interface ProcOption {
+  id: string;
+  label: string;
+  synonyms: readonly string[];
+  tags: readonly string[];
+}
+const PROCEDIMENTOS_ESTETICA: readonly ProcOption[] = [
+  { id: 'botox', label: 'Botox', synonyms: ['toxina', 'rugas', 'testa'], tags: ['botox', 'toxina', 'toxina botulinica'] },
+  { id: 'preenchimento', label: 'Preenchimento', synonyms: ['preencher', 'labial', 'boca', 'mandíbula'], tags: ['preenchimento', 'preenchimento labial'] },
+  { id: 'harmonizacao', label: 'Harmonização facial', synonyms: ['harmonizar', 'harmonização'], tags: ['harmonizacao', 'harmonizacao facial'] },
+  { id: 'pele', label: 'Tratamento de pele', synonyms: ['limpeza de pele', 'peeling', 'manchas', 'acne'], tags: ['pele', 'limpeza de pele', 'peeling'] },
+  { id: 'laser', label: 'Laser ou depilação', synonyms: ['laser', 'depilação', 'depilar'], tags: ['laser', 'depilacao', 'depilacao a laser'] },
+  { id: 'corporal', label: 'Estética corporal', synonyms: ['corpo', 'gordura', 'drenagem', 'criolipólise'], tags: ['corporal', 'estetica corporal'] },
+  { id: 'urgencia', label: 'Dor ou reação', synonyms: ['dor', 'reação', 'inchaço', 'urgente', 'urgência'], tags: ['urgencia', 'dor'] },
+  { id: 'outros', label: 'Outros', synonyms: ['outro', 'outra coisa'], tags: ['outros', 'outro'] },
+];
+const PROCEDIMENTOS: readonly ProcOption[] = [
   { id: 'limpeza', label: 'Limpeza', synonyms: ['limpar', 'tártaro', 'profilaxia'], tags: ['limpeza'] },
   { id: 'clareamento', label: 'Clareamento', synonyms: ['clarear', 'branquear'], tags: ['clareamento'] },
   { id: 'implante', label: 'Implante', synonyms: ['implantes', 'dente fixo', 'pino'], tags: ['implante', 'implantes'] },
@@ -125,7 +144,7 @@ const PROCEDIMENTOS = [
   { id: 'ortodontia', label: 'Aparelho ou alinhador', synonyms: ['aparelho', 'alinhador', 'ortodontia'], tags: ['ortodontia', 'aparelho'] },
   { id: 'urgencia', label: 'Urgência ou dor', synonyms: ['dor', 'urgente', 'urgência', 'emergência'], tags: ['urgencia', 'urgencia dor', 'dor'] },
   { id: 'outros', label: 'Outros', synonyms: ['outro', 'outra coisa'], tags: ['outros', 'outro'] },
-] as const;
+];
 
 /** Condição "dentro do horário" (o horário é o do robô). */
 const dentroDoHorario = (id: string, sim: string, nao: string): ConditionStep => ({
@@ -144,8 +163,9 @@ const dentroDoHorario = (id: string, sim: string, nao: string): ConditionStep =>
 function atendimentoDoc(refs?: TemplateRefs): FlowDoc {
   const interagiu = entryOf(refs, INTERAGIU_PIPELINE_NAME);
   const naoInteragiu = entryOf(refs, NAO_INTERAGIU_PIPELINE_NAME);
+  const procedimentos = refs?.segment === 'ESTETICA' ? PROCEDIMENTOS_ESTETICA : PROCEDIMENTOS;
   const passosProc: Record<string, FlowStep> = {};
-  for (const p of PROCEDIMENTOS) {
+  for (const p of procedimentos) {
     const tagId = tagNamed(refs, p.tags);
     const actions: FlowAction[] = [{ type: 'createLead' }];
     if (tagId) actions.push({ type: 'tag', tagId });
@@ -183,8 +203,8 @@ function atendimentoDoc(refs?: TemplateRefs): FlowDoc {
       proc: msg(
         'proc',
         'Prazer, {{primeiro_nome}}! Qual destes procedimentos você procura?',
-        { ...Object.fromEntries(PROCEDIMENTOS.map((p) => [`b:${p.id}`, `p_${p.id}`])), other: 'p_outros', timeout: 'semResposta' },
-        { buttons: PROCEDIMENTOS.map((p) => btn(p.id, p.label, [...p.synonyms])), waitReply: true, timeoutMinutes: 60 },
+        { ...Object.fromEntries(procedimentos.map((p) => [`b:${p.id}`, `p_${p.id}`])), other: 'p_outros', timeout: 'semResposta' },
+        { buttons: procedimentos.map((p) => btn(p.id, p.label, [...p.synonyms])), waitReply: true, timeoutMinutes: 60 },
       ),
       ...passosProc,
       fim: dentroDoHorario('fim', 'equipe', 'equipeFora'),
@@ -285,14 +305,17 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
     description: 'Pergunta o tratamento e quando a pessoa quer começar, põe as tags e passa o lead pronto para a equipe.',
     name: 'Qualificação',
     trigger: 'NEW_CONTACT',
-    doc: () =>
+    doc: (refs) =>
       comLayout({
         version: 2,
         start: 'trat',
         hours: DEFAULT_HOURS,
         steps: {
           trat: msg('trat', 'Oi, {{primeiro_nome}}! Qual tratamento você procura?', { 'b:impl': 'tagImpl', 'b:est': 'tagEst', 'b:out': 'quando', other: 'quando' }, {
-            buttons: [btn('impl', 'Implante', ['implante', 'dente fixo']), btn('est', 'Estética', ['clareamento', 'lente', 'botox']), btn('out', 'Outro')],
+            buttons:
+              refs?.segment === 'ESTETICA'
+                ? [btn('impl', 'Rosto', ['botox', 'preenchimento', 'harmonização', 'pele']), btn('est', 'Corpo', ['laser', 'gordura', 'drenagem']), btn('out', 'Outro')]
+                : [btn('impl', 'Implante', ['implante', 'dente fixo']), btn('est', 'Estética', ['clareamento', 'lente', 'botox']), btn('out', 'Outro')],
             waitReply: true,
           }),
           tagImpl: { id: 'tagImpl', type: 'action', actions: [{ type: 'createLead' }, { type: 'tag', tagId: '' }], out: { next: 'quando' } },

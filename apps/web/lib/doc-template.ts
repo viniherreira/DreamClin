@@ -39,7 +39,7 @@ export const DOC_VARIABLES = [
   { key: 'data', label: 'Data de hoje' },
   { key: 'hora', label: 'Hora de agora' },
   { key: 'profissional', label: 'Profissional' },
-  { key: 'registro_profissional', label: 'Registro do profissional (CRO/CRM)' },
+  { key: 'registro_profissional', label: 'Registro do profissional no conselho' },
   { key: 'clinica', label: 'Nome da clínica' },
   { key: 'cidade', label: 'Cidade da clínica' },
   { key: 'procedimento', label: 'Procedimento' },

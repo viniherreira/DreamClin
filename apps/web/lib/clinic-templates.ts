@@ -19,7 +19,7 @@ export const CLINIC_TEMPLATE: Record<ClinicPurpose, { prefix: string; category: 
 
 const EXEMPLOS: Record<ClinicKey, string> = {
   nome: 'Ana',
-  clinica: 'Clínica Sorriso',
+  clinica: 'Clínica Bem-Estar',
   valor: 'R$ 1.250,00',
   validade: '20/12/2026',
   link: 'https://dreamclin.com/orcamento/exemplo',

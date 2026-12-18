@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from '@/lib/zod';
 import { PROFESSIONAL_PALETTE } from './_components/constants';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
+import { formatRegistration, KEEP_COUNCIL, readCouncil } from '@/lib/segment';
 import { requireOwner } from './owner';
 
 export type ProfessionalFormState =
@@ -14,7 +15,10 @@ export type ProfessionalFormState =
 const professionalSchema = z.object({
   name: z.string().trim().min(2, 'Nome deve ter ao menos 2 caracteres').max(100),
   specialty: z.string().trim().max(80).optional().or(z.literal('')),
-  registration: z.string().trim().max(40).optional().or(z.literal('')),
+  council: z.string().trim().max(20).optional().or(z.literal('')),
+  councilOther: z.string().trim().max(20).optional().or(z.literal('')),
+  councilNumber: z.string().trim().max(20).optional().or(z.literal('')),
+  councilUf: z.string().trim().max(2).optional().or(z.literal('')),
   // Vazio = sem comissão. Aceita vírgula: "35,5".
   commissionPercent: z
     .string()
@@ -24,6 +28,14 @@ const professionalSchema = z.object({
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 100), 'Comissão entre 0 e 100%'),
   color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Cor inválida'),
 });
+
+/** Os campos do conselho prontos para gravar: o texto impresso sai dos três. */
+function councilData(d: z.infer<typeof professionalSchema>) {
+  const r = readCouncil(d);
+  if (!r.ok) return { ok: false as const, errors: { [r.field]: [r.message] } };
+  const vazio = { council: null, councilNumber: null, councilUf: null, registration: null };
+  return { ok: true as const, data: r.value ? { ...r.value, registration: formatRegistration(r.value) } : vazio };
+}
 
 // ─── Professionals ─────────────────────────────────────────────────────────────
 
@@ -37,6 +49,9 @@ export async function listProfessionals() {
       name: true,
       specialty: true,
       registration: true,
+      council: true,
+      councilNumber: true,
+      councilUf: true,
       color: true,
       commissionPercent: true,
       active: true,
@@ -81,10 +96,12 @@ export async function createProfessional(
   if (!parsed.success) {
     return { success: false, errors: parsed.error.flatten().fieldErrors };
   }
-  const { name, specialty, registration, color, commissionPercent } = parsed.data;
+  const { name, specialty, color, commissionPercent } = parsed.data;
+  const conselho = councilData(parsed.data);
+  if (!conselho.ok) return { success: false, errors: conselho.errors };
 
   const professional = await prisma.professional.create({
-    data: { tenantId, name, specialty: specialty || null, registration: registration || null, color, commissionPercent },
+    data: { tenantId, name, specialty: specialty || null, ...conselho.data, color, commissionPercent },
   });
 
   await prisma.auditLog.create({
@@ -112,11 +129,15 @@ export async function updateProfessional(
   if (!parsed.success) {
     return { success: false, errors: parsed.error.flatten().fieldErrors };
   }
-  const { name, specialty, registration, color, commissionPercent } = parsed.data;
+  const { name, specialty, color, commissionPercent } = parsed.data;
+  // Registro escrito à mão antes dos três campos: fica como está se a clínica escolher manter.
+  const manter = parsed.data.council === KEEP_COUNCIL;
+  const conselho = manter ? null : councilData(parsed.data);
+  if (conselho && !conselho.ok) return { success: false, errors: conselho.errors };
 
   await prisma.professional.update({
     where: { id, tenantId },
-    data: { name, specialty: specialty || null, registration: registration || null, color, commissionPercent },
+    data: { name, specialty: specialty || null, ...(conselho?.data ?? {}), color, commissionPercent },
   });
 
   await prisma.auditLog.create({

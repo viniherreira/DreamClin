@@ -1,7 +1,7 @@
 import { clinicToday } from '@/lib/tz';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
-import { listQuoteProcedures, listQuoteProfessionals, defaultValidUntil, getQuotePatient, planQuoteItems } from '../actions';
+import { listQuoteProcedures, listQuoteProfessionals, defaultValidUntil, getQuotePatient, planQuoteItems, treatmentPlanQuoteItems } from '../actions';
 import { QuoteBuilder } from '../_components/quote-builder';
 
 export const metadata = { title: 'Novo orçamento' };
@@ -9,7 +9,7 @@ export const metadata = { title: 'Novo orçamento' };
 export default async function NovoOrcamentoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ patientId?: string; plano?: string }>;
+  searchParams: Promise<{ patientId?: string; plano?: string; planoId?: string }>;
 }) {
   const sp = await searchParams;
   const [procedures, professionals, validUntil, patient, plano] = await Promise.all([
@@ -18,7 +18,11 @@ export default async function NovoOrcamentoPage({
     defaultValidUntil(),
     sp.patientId ? getQuotePatient(sp.patientId) : Promise.resolve(null),
     // Vindo do odontograma: o plano de tratamento já entra como itens.
-    sp.patientId && sp.plano === '1' ? planQuoteItems(sp.patientId) : Promise.resolve([]),
+    sp.patientId && sp.planoId
+      ? treatmentPlanQuoteItems(sp.patientId, sp.planoId)
+      : sp.patientId && sp.plano === '1'
+        ? planQuoteItems(sp.patientId)
+        : Promise.resolve([]),
   ]);
 
   return (

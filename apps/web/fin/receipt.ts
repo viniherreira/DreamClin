@@ -1,6 +1,8 @@
 import 'server-only';
 
 import type { CouponDocumentProps, ReceiptDocumentProps } from '@clinicaiq/pdf';
+import { serviceLabel } from '@/lib/document-content';
+import { tenantSegment } from '@/lib/segment-server';
 import { loadClinicInfo, loadPatientDocData } from '@/lib/documents';
 import { valorPorExtenso } from '@/lib/extenso';
 import { dateToDay, dayBR } from '@/lib/financeiro/dates';
@@ -76,7 +78,7 @@ export async function receiptBundle(idOrGroup: string): Promise<ReceiptBundle | 
   const assinante = quote?.professional ?? profissional;
   const signer = assinante ? { name: assinante.name, registration: assinante.registration ?? undefined } : undefined;
   const registro = signer?.registration ?? clinic.technicalRegistration ?? '';
-  const servico = /\bCRO\b/i.test(registro) ? 'tratamento odontológico' : 'serviços prestados';
+  const servico = serviceLabel(registro, await tenantSegment(tenantId));
   const descricoes = [...new Set(movimentos.map((m) => m.title?.description ?? m.description).filter((x): x is string => Boolean(x)))];
   const reference = quote ? `${servico} (Orçamento ORC-${String(quote.number).padStart(4, '0')})` : descricoes.length ? `${servico} (${descricoes.join('; ')})` : servico;
   const number = `REC-${String(primeiro.code).padStart(6, '0')}`;

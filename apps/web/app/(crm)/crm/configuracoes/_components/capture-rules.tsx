@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Search, Tag, Trash2 } from 'lucide-react';
@@ -20,6 +21,7 @@ const inputCls =
  * tag, funil e origem, antes do robô responder (`crm/capture.ts`).
  */
 export function CaptureRules({ rules, tags, pipelines }: { rules: CaptureRow[]; tags: Option[]; pipelines: Option[] }) {
+  const { t } = useSegment();
   const router = useRouter();
   const id = useId();
   const [pending, start] = useTransition();
@@ -57,7 +59,7 @@ export function CaptureRules({ rules, tags, pipelines }: { rules: CaptureRow[]; 
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Quando um número manda a primeira mensagem com uma destas palavras, o lead já entra com a tag, no funil e com a origem que você
-            escolher, antes de o robô responder. Ex.: quem chega do anúncio com “Quero saber do implante” entra com a tag implante.
+            escolher, antes de o robô responder. Ex.: quem chega do anúncio com “Quero saber do {t('procedimento_exemplo').toLowerCase()}” entra com a tag {t('procedimento_exemplo').toLowerCase()}.
           </p>
         </div>
         {!editando && (
@@ -122,7 +124,7 @@ export function CaptureRules({ rules, tags, pipelines }: { rules: CaptureRow[]; 
       </ul>
       {rules.length === 0 && !editando && (
         <p className="mt-4 rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-          Nenhuma regra ainda. Crie uma para cada tratamento ou anúncio (implante, clareamento, harmonização…).
+          Nenhuma regra ainda. Crie uma para cada tratamento ou anúncio ({t('procedimentos_exemplo')}…).
         </p>
       )}
 
@@ -135,7 +137,7 @@ export function CaptureRules({ rules, tags, pipelines }: { rules: CaptureRow[]; 
             id={`${id}-teste`}
             value={teste}
             onChange={(e) => setTeste(e.target.value)}
-            placeholder="Ex.: Oi, vi o anúncio do implante"
+            placeholder={`Ex.: ${t('mensagem_exemplo')}`}
             className={`${inputCls} mt-1`}
           />
           <p role="status" aria-live="polite" className="mt-2 text-sm">
@@ -172,6 +174,7 @@ function RuleForm({
   onSave: (r: { id?: string; name: string; keywords: string[]; tagIds: string[]; pipelineId: string | null; source: CaptureRow['source']; active: boolean }) => void;
   onNewTag: (name: string) => void;
 }) {
+  const { t } = useSegment();
   const id = useId();
   const [name, setName] = useState(rule.name);
   const [palavras, setPalavras] = useState(rule.keywords.join(', '));
@@ -202,7 +205,7 @@ function RuleForm({
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor={`${id}-nome`} className="block text-xs font-medium text-muted-foreground">Nome da regra</label>
-          <input id={`${id}-nome`} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Ex.: Implante" className={`${inputCls} mt-1`} />
+          <input id={`${id}-nome`} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={`Ex.: ${t('procedimento_exemplo')}`} className={`${inputCls} mt-1`} />
         </div>
         <div>
           <label htmlFor={`${id}-palavras`} className="block text-xs font-medium text-muted-foreground">Palavras (separadas por vírgula)</label>
@@ -210,7 +213,7 @@ function RuleForm({
             id={`${id}-palavras`}
             value={palavras}
             onChange={(e) => setPalavras(e.target.value)}
-            placeholder="implante, protese, dente fixo"
+            placeholder={t('palavras_exemplo')}
             aria-describedby={`${id}-palavras-d`}
             className={`${inputCls} mt-1`}
           />

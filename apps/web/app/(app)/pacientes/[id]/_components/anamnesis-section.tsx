@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Check, CheckCheck, FileHeart, ShieldAlert } from 'lucide-react';
 import { saveAnamnesis } from '../actions';
-import { ANAMNESIS_GROUPS, ANAMNESIS_QUESTIONS, type AnamnesisAnswer, type AnamnesisAnswers } from './anamnesis-questions';
+import { ANAMNESIS_GROUPS, ANAMNESIS_QUESTIONS, anamnesisQuestions, type AnamnesisAnswer, type AnamnesisAnswers } from './anamnesis-questions';
 import { CLINIC_TZ } from '@/lib/tz';
 
 interface Props {
@@ -28,7 +29,8 @@ export function AnamnesisSection({ patientId, initial }: Props) {
 
   const total = ANAMNESIS_QUESTIONS.length;
   const answered = ANAMNESIS_QUESTIONS.filter((q) => items[q.key]).length;
-  const sims = ANAMNESIS_QUESTIONS.filter((q) => items[q.key]?.value === 'yes');
+  const { segment } = useSegment();
+  const sims = anamnesisQuestions(segment).filter((q) => items[q.key]?.value === 'yes');
   const criticalYes = sims.filter((q) => q.critical);
 
   function change(fn: (prev: Record<string, AnamnesisAnswer>) => Record<string, AnamnesisAnswer>) {
@@ -131,7 +133,7 @@ export function AnamnesisSection({ patientId, initial }: Props) {
       </div>
 
       {ANAMNESIS_GROUPS.map((g) => {
-        const perguntas = ANAMNESIS_QUESTIONS.filter((q) => q.group === g.id);
+        const perguntas = anamnesisQuestions(segment).filter((q) => q.group === g.id);
         return (
           <section key={g.id} aria-labelledby={`anam-${g.id}`} className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
             <div className="border-b border-border px-4 py-3 sm:px-5">
@@ -218,7 +220,7 @@ export function AnamnesisSection({ patientId, initial }: Props) {
             setSaved(false);
           }}
           maxLength={2000}
-          placeholder="Outras informações de saúde que o dentista precisa saber..."
+          placeholder="Outras informações de saúde que a equipe precisa saber..."
           className="mt-2 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         />
       </section>

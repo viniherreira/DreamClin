@@ -1,3 +1,5 @@
+import { term, type Segment } from './segment';
+
 /**
  * Textos e regras dos documentos da clínica (orçamento, contrato, recibo).
  *
@@ -15,10 +17,18 @@ export const DEFAULT_QUOTE_TERMS =
  * clínica de estética, e um contrato de harmonização dizendo "serviços
  * odontológicos" é um erro que o paciente lê na primeira linha.
  */
-export function contractTitle(registration: string | null | undefined): string {
+export function contractTitle(registration: string | null | undefined, segment: Segment = 'ODONTOLOGIA'): string {
+  // Na clínica de estética quem decide é o tipo dela, mesmo com dentista (harmonização orofacial) assinando.
+  if (segment === 'ESTETICA') return term(segment, 'contrato_titulo');
   return /\bCRO\b/i.test(registration ?? '')
     ? 'Contrato de prestação de serviços odontológicos'
     : 'Contrato de prestação de serviços';
+}
+
+/** Do que é o recibo: segue a mesma régua do título do contrato. */
+export function serviceLabel(registration: string | null | undefined, segment: Segment = 'ODONTOLOGIA'): string {
+  if (segment === 'ESTETICA') return term(segment, 'tratamento');
+  return /\bCRO\b/i.test(registration ?? '') ? term(segment, 'tratamento') : 'serviços prestados';
 }
 
 const MARITAL: Record<string, string> = {

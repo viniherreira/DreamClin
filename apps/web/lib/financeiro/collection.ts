@@ -30,7 +30,7 @@ export function collectionTemplateVersion(p: CollectionPurpose, name: string): n
 export const COLLECTION_KEYS = ['nome', 'valor', 'vencimento', 'clinica'] as const;
 export type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
-const EXEMPLOS: Record<CollectionKey, string> = { nome: 'Ana', valor: 'R$ 150,00', vencimento: '20/11/2026', clinica: 'Clínica Sorriso' };
+const EXEMPLOS: Record<CollectionKey, string> = { nome: 'Ana', valor: 'R$ 150,00', vencimento: '20/11/2026', clinica: 'Clínica Bem-Estar' };
 
 export const DEFAULT_COLLECTION_TEXT: Record<CollectionPurpose, string> = {
   COLLECTION_REMINDER: 'Olá, {nome}! Passando para lembrar que a parcela de {valor} com a {clinica} vence em {vencimento}. Se já pagou, desconsidere esta mensagem.',

@@ -26,7 +26,7 @@ export const PRODUCT_INFO: Record<Product, { name: string; tagline: string; incl
     tagline: 'A rotina da clínica: agenda, prontuário, orçamentos e financeiro.',
     includes: [
       'Agenda por profissional e agendamento online',
-      'Pacientes, prontuário e odontograma',
+      'Pacientes e prontuário completo',
       'Orçamentos com link de aprovação e PDF',
       'Financeiro e relatórios',
       'Confirmação e lembretes no WhatsApp oficial',

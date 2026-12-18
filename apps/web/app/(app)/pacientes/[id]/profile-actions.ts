@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { segmentBlocked } from '@/lib/segment-server';
 import { after } from 'next/server';
 import { getTenantClient, prisma, Prisma } from '@clinicaiq/db';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
@@ -100,6 +101,8 @@ async function nextPlanNumber(tx: Prisma.TransactionClient, tenantId: string) {
 export async function createPlanFromOdontogram(patientId: string, name?: string): Promise<Result> {
   const c = await ctx('prontuario');
   if (!c.ok) return c;
+  const outroTipo = await segmentBlocked(c.tenantId, 'odontograma');
+  if (outroTipo) return { ok: false, message: outroTipo };
   if (!(await ownPatient(c.tenantId, patientId))) return { ok: false, message: 'Paciente não encontrado.' };
   const db = getTenantClient(c.tenantId);
   const [achados, emUso] = await Promise.all([

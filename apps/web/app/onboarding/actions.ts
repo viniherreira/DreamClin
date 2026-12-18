@@ -9,6 +9,8 @@ import { syncBillingValue } from '@/crm/addon';
 import { extraSeatCovered } from '@/lib/plan-change';
 import { trialEndFrom } from '@/lib/subscription';
 import { DEFAULT_CHOICE, modulesOf, parseProduct, parseTier, productAvailable } from '@/lib/products';
+import { clinicTypeAtSignUp } from '@/lib/feature-flags';
+import { initialCatalog, parseSegment, type Segment } from '@/lib/segment';
 import { MIN_TERM, parseTerm } from '@/lib/terms';
 import { redirect } from 'next/navigation';
 import { z } from '@/lib/zod';
@@ -261,6 +263,20 @@ export async function acessoEncerrado(): Promise<{ clinica: string; em: Date | n
   return { clinica: linha.tenant.name, em: linha.deactivatedAt };
 }
 
+/** Categorias e procedimentos com que a clínica nova começa (lib/segment.ts). */
+async function seedCatalog(tx: Prisma.TransactionClient, tenantId: string, segment: Segment) {
+  for (const c of initialCatalog(segment)) {
+    const categoria = await tx.procedureCategory.create({
+      data: { tenantId, name: c.name, color: c.color, isDefault: true },
+      select: { id: true },
+    });
+    if (!c.procedures.length) continue;
+    await tx.procedure.createMany({
+      data: c.procedures.map((p) => ({ tenantId, categoryId: categoria.id, name: p.name, durationMinutes: p.minutes, basePrice: 0, segment })),
+    });
+  }
+}
+
 export async function completeOnboarding(
   _prev: OnboardingState | null,
   formData: FormData,
@@ -290,6 +306,13 @@ export async function completeOnboarding(
   }
 
   const { name, document, phone } = parsed.data;
+
+  // O tipo decide o que a clínica vê: sem resposta, não segue (o formulário já
+  // pede, mas quem confere é o servidor). Com a bandeira desligada a pergunta
+  // não existe e a clínica nasce em Odontologia, como sempre foi.
+  const perguntaTipo = clinicTypeAtSignUp();
+  const segment: Segment | null = perguntaTipo ? parseSegment(formData.get('segment')) : 'ODONTOLOGIA';
+  if (!segment) return { success: false, errors: { segment: ['Escolha o tipo da sua clínica.'] } };
   const slug = await uniqueSlug(slugify(name));
 
   // O plano do teste: o que a pessoa marcou (vindo do site ou trocado aqui).
@@ -320,6 +343,7 @@ export async function completeOnboarding(
           slug,
           document: document ?? null,
           phone: phone ?? null,
+          segment,
           // Clínica nova começa com a recepção sem prontuário clínico; o dono abre
           // em Configurações › Privacidade se precisar (lib/privacy-settings.ts).
           settings: { privacy: { ...NEW_CLINIC_PRIVACY } },
@@ -360,6 +384,14 @@ export async function completeOnboarding(
         ...modulos,
       },
     });
+
+    // Catálogo inicial do tipo escolhido, sem preço: a clínica completa os valores.
+    if (perguntaTipo) {
+      // Clínica reaproveitada de uma tentativa que caiu: vale o tipo escolhido agora.
+      if (sobra) await tx.tenant.update({ where: { id: t.id }, data: { segment } });
+      const jaTem = sobra ? await tx.procedureCategory.count({ where: { tenantId: t.id } }) : 0;
+      if (modulos.clinicEnabled && !jaTem) await seedCatalog(tx, t.id, segment);
+    }
     return t;
   });
 

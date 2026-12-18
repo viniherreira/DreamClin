@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
+import { useSegment } from '@/components/segment-provider';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -38,6 +39,7 @@ const isImage = (f: FileItem) => f.mimeType.startsWith('image/');
  * com filtro e um visualizador que passa de uma imagem para outra pelas setas.
  */
 export function ImagesSection({ patientId, files, storageEnabled }: Props) {
+  const { t } = useSegment();
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -145,7 +147,7 @@ export function ImagesSection({ patientId, files, storageEnabled }: Props) {
                 type="text"
                 name="description"
                 maxLength={200}
-                placeholder="Ex: RX panorâmica inicial, foto do sorriso antes"
+                placeholder={t('imagem_exemplo')}
                 className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
             </div>

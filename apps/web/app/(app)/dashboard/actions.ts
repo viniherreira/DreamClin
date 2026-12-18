@@ -25,13 +25,15 @@ export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 export async function getSetupStatus() {
   const { tenantId } = await requireTenant();
   const db = getTenantClient(tenantId);
-  const [professionals, procedures, appointments, quotes] = await Promise.all([
+  const [professionals, procedures, priced, appointments, quotes] = await Promise.all([
     db.professional.count(),
     db.procedure.count({ where: { deletedAt: null } }),
+    // O catálogo inicial nasce sem preço: cadastrar não basta, falta o valor.
+    db.procedure.count({ where: { deletedAt: null, basePrice: { gt: 0 } } }),
     db.appointment.count(),
     db.quote.count(),
   ]);
-  return { professionals, procedures, appointments, quotes };
+  return { professionals, procedures, priced, appointments, quotes };
 }
 
 /**

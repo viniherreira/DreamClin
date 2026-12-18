@@ -181,7 +181,8 @@ export async function ProfileFull({
   aba?: string;
   anamnesisAlerts: { key: string; texto: string; detalhe?: string }[];
   anamnesisMissing: boolean;
-  clinical: { odontograma: React.ReactNode; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; planBadge: number; evolutions: number; files: number };
+  /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
+  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
@@ -415,7 +416,7 @@ export async function ProfileFull({
       id: 'clinico',
       label: 'Clínico',
       tabs: [
-        { id: 'odontograma', label: 'Odontograma', badge: clinical.planBadge, locked: !x.canSeeRecord, content: clinical.odontograma },
+        ...(clinical.odontograma ? [{ id: 'odontograma', label: 'Odontograma', badge: clinical.planBadge, locked: !x.canSeeRecord, content: clinical.odontograma }] : []),
         { id: 'anamnese', label: 'Anamnese', badge: anamnesisAlerts.length, alert: anamnesisAlerts.length > 0, locked: !x.canSeeRecord, content: clinical.anamnese },
         { id: 'evolucoes', label: 'Evoluções', badge: clinical.evolutions, locked: !x.canSeeRecord, content: clinical.evolucoes },
         { id: 'imagens', label: 'Imagens', badge: clinical.files, locked: !x.canSeeRecord, content: clinical.imagens },

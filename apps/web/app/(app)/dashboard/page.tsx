@@ -5,6 +5,7 @@ import { getDashboardData, getSetupStatus, getWhatsAppTrouble } from './actions'
 import { SetupChecklist, type SetupStep } from './_components/setup-checklist';
 import { currentAccess } from '@/lib/guard';
 import { can } from '@/lib/permissions';
+import { isSegmentFeature, otherSegmentMessage } from '@/lib/segment';
 
 export const metadata = { title: 'Dashboard' };
 
@@ -21,7 +22,10 @@ const STATUS_META: Record<string, { label: string; dot: string; text: string }> 
   RESCHEDULED: { label: 'Remarcado', dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400' },
 };
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ 'outro-tipo'?: string }> }) {
+  // Quem abriu o endereço de uma tela do outro tipo de clínica cai aqui, com o motivo.
+  const outroTipo = (await searchParams)['outro-tipo'];
+  const avisoTipo = isSegmentFeature(outroTipo) ? otherSegmentMessage(outroTipo) : null;
   const [{ today, counts, series, quoteStats, finance, todayIso, dateLabel }, setup, acesso, whatsapp] =
     await Promise.all([getDashboardData(), getSetupStatus(), currentAccess(), getWhatsAppTrouble()]);
 
@@ -40,7 +44,10 @@ export default async function DashboardPage() {
   // A lista de primeiros passos só mostra passos que a pessoa consegue dar.
   const setupSteps: SetupStep[] = [
     veConfig && { key: 'prof', label: 'Cadastrar um profissional', desc: 'A equipe que aparece na agenda', href: '/configuracoes', cta: 'Adicionar', done: setup.professionals > 0 },
-    veConfig && { key: 'proc', label: 'Cadastrar um procedimento', desc: 'Com valor e duração', href: '/procedimentos', cta: 'Adicionar', done: setup.procedures > 0 },
+    veConfig &&
+      (setup.procedures > 0 && setup.priced === 0
+        ? { key: 'proc', label: 'Colocar preço nos procedimentos', desc: 'A lista já vem pronta, falta o valor de cada um', href: '/procedimentos', cta: 'Abrir', done: false }
+        : { key: 'proc', label: 'Cadastrar um procedimento', desc: 'Com valor e duração', href: '/procedimentos', cta: 'Adicionar', done: setup.priced > 0 }),
     { key: 'appt', label: 'Fazer o primeiro agendamento', desc: 'Marque um horário na agenda', href: '/agenda', cta: 'Agendar', done: setup.appointments > 0 },
     veDinheiro && { key: 'quote', label: 'Criar o primeiro orçamento', desc: 'Envie por link ou PDF', href: '/orcamentos/novo', cta: 'Criar', done: setup.quotes > 0 },
   ].filter((s): s is SetupStep => Boolean(s));
@@ -63,6 +70,12 @@ export default async function DashboardPage() {
           )}
         </div>
       </header>
+
+      {avisoTipo && (
+        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          {avisoTipo}
+        </p>
+      )}
 
       {whatsapp && <WhatsAppAlert health={whatsapp} className="rounded-lg border px-4 text-sm" />}
 

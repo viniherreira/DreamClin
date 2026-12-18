@@ -3,9 +3,7 @@
 import { useState } from 'react';
 import { useClerk } from '@clerk/nextjs';
 import { DoorClosed } from 'lucide-react';
-import { CreateClinicForm, type TrialPlan } from './create-clinic-form';
-import type { Product, Tier } from '@/lib/products';
-import type { TermMonths } from '@/lib/terms';
+import { CreateClinicForm, type InitialChoice, type TrialPlan } from './create-clinic-form';
 import { instantDateBR } from '@/lib/tz';
 
 /**
@@ -25,7 +23,7 @@ export function AcessoEncerrado({
   clinica: string;
   em: Date | string | null;
   plans: TrialPlan[];
-  initial: { product: Product; tier: Tier; term?: TermMonths | null };
+  initial: InitialChoice;
 }) {
   const { signOut } = useClerk();
   const [abrindoPropria, setAbrindoPropria] = useState(false);

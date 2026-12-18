@@ -60,3 +60,18 @@ describe('modelo de robô "Atendimento"', () => {
     expect(flowProblem(atendimento.doc())).toMatch(/escolha a etapa/);
   });
 });
+
+describe('modelos de robô por tipo de clínica', () => {
+  const rotulos = (doc: FlowDoc) => JSON.stringify(doc);
+  it('na Estética nenhum modelo fala de dente, e todos continuam prontos para salvar', () => {
+    for (const modelo of FLOW_TEMPLATES) {
+      const doc = modelo.doc({ ...refs, segment: 'ESTETICA' });
+      expect(rotulos(doc), modelo.key).not.toMatch(/dente|implante|clareamento|aparelho|ortodont|canal dent/i);
+      expect(flowProblem(doc), modelo.key).toBe(flowProblem(modelo.doc(refs)));
+    }
+  });
+
+  it('sem o tipo, segue o de odontologia', () => {
+    expect(rotulos(atendimento.doc(refs))).toBe(rotulos(atendimento.doc({ ...refs, segment: 'ODONTOLOGIA' })));
+  });
+});

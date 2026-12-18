@@ -3,6 +3,7 @@ import { requireCrm } from '@/crm/guard';
 import { readFlow } from '@/crm/flow-legacy';
 import { blankFlow, FLOW_TEMPLATES } from '@/crm/flow-templates';
 import { loadCrmBasics, stageOptions } from '@/crm/page-data';
+import { tenantSegment } from '@/lib/segment-server';
 import { FlowEditor, type FlowBotMeta } from '../_components/flow-editor';
 
 export const metadata = { title: 'Robô' };
@@ -33,7 +34,7 @@ export default async function BotEditorPage({
     const modelo = FLOW_TEMPLATES.find((t) => t.key === sp.modelo);
     meta = { id: null, name: modelo?.name ?? 'Meu robô', trigger: modelo?.trigger ?? 'KEYWORD', keywords: ['menu'], active: false };
     // O modelo já aponta para os funis e as tags da clínica, quando ela tem.
-    doc = modelo ? modelo.doc({ pipelines: basics.pipelines, tags: basics.tags }) : blankFlow();
+    doc = modelo ? modelo.doc({ pipelines: basics.pipelines, tags: basics.tags, segment: await tenantSegment(ctx.tenantId) }) : blankFlow();
   } else {
     const bot = await ctx.db.chatbotFlow.findFirst({ where: { id } });
     doc = bot ? readFlow(bot.steps) : null;
