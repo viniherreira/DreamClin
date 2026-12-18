@@ -6,10 +6,11 @@ import { ContractDocument, type ContractDocumentProps } from './contract-templat
 import { CouponDocument, type CouponDocumentProps } from './receipt-coupon';
 import { CashReportDocument, type CashReportProps } from './cash-report';
 import { RichDocument, type RichDocumentProps, type RichBlock, type SignatureProof } from './rich-document';
+import { ApplicationMapDocument, type ApplicationMapProps } from './application-map';
 import { PatientCardDocument, PatientSheetDocument, type PatientCardProps, type PatientSheetProps } from './patient-sheet';
 
 export { QuoteDocument, ReceiptDocument, ContractDocument, CouponDocument, CashReportDocument };
-export type { QuoteDocumentProps, ReceiptDocumentProps, ContractDocumentProps, CouponDocumentProps, CashReportProps, PatientSheetProps, PatientCardProps, RichDocumentProps, RichBlock, SignatureProof };
+export type { QuoteDocumentProps, ReceiptDocumentProps, ContractDocumentProps, CouponDocumentProps, CashReportProps, PatientSheetProps, PatientCardProps, ApplicationMapProps, RichDocumentProps, RichBlock, SignatureProof };
 export type { ClinicInfo, Person, TreatmentItem } from './theme';
 
 // `renderToBuffer` is typed for a root <Document>; every template renders one,
@@ -49,6 +50,11 @@ export async function renderPatientSheetPdf(props: PatientSheetProps): Promise<U
 /** Cartão do paciente no tamanho de cartão de visita, com o QR do agendamento online. */
 export async function renderPatientCardPdf(props: PatientCardProps): Promise<Uint8Array> {
   return renderToBuffer(createElement(PatientCardDocument, props) as never);
+}
+
+/** Mapa de aplicação da clínica de estética: desenho, pontos, lotes e assinatura. */
+export async function renderApplicationMapPdf(props: ApplicationMapProps): Promise<Uint8Array> {
+  return renderToBuffer(createElement(ApplicationMapDocument, props) as never);
 }
 
 /** Documento do paciente feito de um modelo (atestado, receita, termo), com a comprovação da assinatura quando houver. */

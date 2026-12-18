@@ -48,6 +48,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       (setup.procedures > 0 && setup.priced === 0
         ? { key: 'proc', label: 'Colocar preço nos procedimentos', desc: 'A lista já vem pronta, falta o valor de cada um', href: '/procedimentos', cta: 'Abrir', done: false }
         : { key: 'proc', label: 'Cadastrar um procedimento', desc: 'Com valor e duração', href: '/procedimentos', cta: 'Adicionar', done: setup.priced > 0 }),
+    setup.lots !== null && { key: 'lotes', label: 'Cadastrar seus produtos e lotes', desc: 'Com validade, para usar no mapa de aplicação', href: '/produtos', cta: 'Cadastrar', done: setup.lots > 0 },
     { key: 'appt', label: 'Fazer o primeiro agendamento', desc: 'Marque um horário na agenda', href: '/agenda', cta: 'Agendar', done: setup.appointments > 0 },
     veDinheiro && { key: 'quote', label: 'Criar o primeiro orçamento', desc: 'Envie por link ou PDF', href: '/orcamentos/novo', cta: 'Criar', done: setup.quotes > 0 },
   ].filter((s): s is SetupStep => Boolean(s));

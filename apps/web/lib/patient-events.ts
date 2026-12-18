@@ -35,6 +35,7 @@ export const EVENT_TYPES = {
   'quote.sent': { group: 'financeiro', label: 'Orçamento enviado' },
   'quote.accepted': { group: 'financeiro', label: 'Orçamento aprovado' },
   'payment.received': { group: 'financeiro', label: 'Pagamento recebido' },
+  'assessment.created': { group: 'clinico', label: 'Ficha de avaliação' },
   'plan.created': { group: 'clinico', label: 'Plano de tratamento' },
   'document.issued': { group: 'documentos', label: 'Documento emitido' },
   'document.signed': { group: 'documentos', label: 'Documento assinado' },

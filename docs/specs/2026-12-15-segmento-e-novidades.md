@@ -72,7 +72,7 @@ Fases F0 a F7, uma branch e um PR por fase. O plano de trabalho está em `docs/p
 ## F2. Estética 1 (chave `ESTETICA_FERRAMENTAS`)
 
 - **Ficha de avaliação** (`aesthetic_assessments`): queixa, objetivo, fototipo de I a VI, biotipo de pele, Glogau, áreas de interesse e contraindicações, cada uma com observação. Cada avaliação nova guarda as anteriores. Contraindicação marcada vira alerta no topo da ficha e na janela do agendamento.
-- **Produtos e lotes** (`products`, `product_lots`, `lot_usages`): tipo, unidade, rendimento da embalagem, validade depois de aberto (30 dias, ou o que a clínica definir), lote descartado. Avisos de lote vencendo em 30 dias, vencido com saldo e saldo baixo. Consulta "quem recebeu o lote". A entrada pode criar uma conta a pagar.
+- **Produtos e lotes** (`aesthetic_products`, `product_lots`, `lot_usages`): tipo, unidade, rendimento da embalagem, validade depois de aberto (30 dias, ou o que a clínica definir), lote descartado. Avisos de lote vencendo em 30 dias, vencido com saldo e saldo baixo. Consulta "quem recebeu o lote". A entrada pode criar uma conta a pagar.
 - **Mapa de aplicação** (`application_maps`, `application_points`): desenhos próprios de rosto (frente e perfil) e corpo (frente e costas). Cada ponto tem produto, lote, quantidade na unidade do produto, plano, técnica e nota. Concluir cria a evolução e baixa o lote na mesma transação. Lote vencido ou descartado não pode ser escolhido. Dá para comparar dois mapas e imprimir.
 
 ## F3. Estética 2

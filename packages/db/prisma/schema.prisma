@@ -220,6 +220,12 @@ model Tenant {
   patientEvents          PatientEvent[]
   treatmentPlans         TreatmentPlan[]
   treatmentPlanItems     TreatmentPlanItem[]
+  aestheticAssessments   AestheticAssessment[]
+  aestheticProducts      AestheticProduct[]
+  productLots            ProductLot[]
+  lotUsages              LotUsage[]
+  applicationMaps        ApplicationMap[]
+  applicationPoints      ApplicationPoint[]
   documentTemplates      DocumentTemplate[]
   cancelReasons          CancelReason[]
   careTypes              CareType[]
@@ -385,25 +391,28 @@ model Patient {
   /// Informações adicionais da clínica: { [campoId]: { v: valor, obs?: texto } }.
   customFields             Json?
 
-  tenant             Tenant              @relation(fields: [tenantId], references: [id])
-  origin             PatientOrigin?      @relation(fields: [originId], references: [id], onDelete: SetNull)
-  insurances         PatientInsurance[]
-  events             PatientEvent[]
-  treatmentPlans     TreatmentPlan[]
-  patientNotes       PatientNote[]
-  appointments       Appointment[]
-  quotes             Quote[]
-  messages           WhatsAppMessage[]
-  toothFindings      ToothFinding[]
-  payments           Payment[]
-  anamnesis          Anamnesis?
-  evolutions         Evolution[]
-  files              PatientFile[]
-  campaignRecipients CampaignRecipient[]
-  leads              Lead[]
-  conversations      Conversation[]
-  financialTitles    FinancialTitle[]
-  walletEntries      WalletEntry[]
+  tenant               Tenant                @relation(fields: [tenantId], references: [id])
+  origin               PatientOrigin?        @relation(fields: [originId], references: [id], onDelete: SetNull)
+  insurances           PatientInsurance[]
+  events               PatientEvent[]
+  aestheticAssessments AestheticAssessment[]
+  applicationMaps      ApplicationMap[]
+  lotUsages            LotUsage[]
+  treatmentPlans       TreatmentPlan[]
+  patientNotes         PatientNote[]
+  appointments         Appointment[]
+  quotes               Quote[]
+  messages             WhatsAppMessage[]
+  toothFindings        ToothFinding[]
+  payments             Payment[]
+  anamnesis            Anamnesis?
+  evolutions           Evolution[]
+  files                PatientFile[]
+  campaignRecipients   CampaignRecipient[]
+  leads                Lead[]
+  conversations        Conversation[]
+  financialTitles      FinancialTitle[]
+  walletEntries        WalletEntry[]
 
   @@unique([tenantId, controlNumber])
   @@index([tenantId])
@@ -487,6 +496,171 @@ model TreatmentPlanItem {
 
   @@index([tenantId, planId])
   @@map("treatment_plan_items")
+}
+
+// ─── Clínica de estética (spec 2026-12-15, F2) ──────────────────────────────
+
+/// Ficha de avaliação estética. Cada avaliação é uma linha nova: a de antes fica.
+/// Dado de saúde: mesma proteção do prontuário.
+model AestheticAssessment {
+  id                String   @id @default(cuid())
+  tenantId          String
+  patientId         String
+  professionalId    String?
+  complaint         String?
+  goal              String?
+  /// Fitzpatrick, de 1 a 6.
+  phototype         Int?
+  /// `SKIN_TYPES` em lib/aesthetic.ts.
+  skinType          String?
+  /// Glogau, de 1 a 4.
+  glogau            Int?
+  areas             String[] @default([])
+  /// { [chave]: observação } das contraindicações marcadas.
+  contraindications Json     @default("{}")
+  notes             String?
+  createdById       String?
+  createdAt         DateTime @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId, patientId, createdAt(sort: Desc)])
+  @@map("aesthetic_assessments")
+}
+
+/// Produto aplicado em paciente (toxina, preenchedor, fio...). Não é estoque geral.
+model AestheticProduct {
+  id              String   @id @default(cuid())
+  tenantId        String
+  name            String
+  brand           String?
+  /// `PRODUCT_KINDS` em lib/aesthetic.ts.
+  kind            String
+  /// "U", "mL", "seringa", "fio"...
+  unit            String
+  /// Quanto rende uma embalagem, na unidade (ex.: 100 U). Sugere a entrada do lote.
+  yieldPerPackage Decimal? @db.Decimal(10, 2)
+  /// Dias de validade depois de aberto. Nulo = só vale a validade do lote.
+  openDays        Int?     @default(30)
+  /// Avisa quando o saldo dos lotes bons fica abaixo disto.
+  lowBalance      Decimal? @db.Decimal(10, 2)
+  active          Boolean  @default(true)
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id])
+  lots   ProductLot[]
+
+  @@index([tenantId, active, name])
+  @@map("aesthetic_products")
+}
+
+model ProductLot {
+  id            String    @id @default(cuid())
+  tenantId      String
+  productId     String
+  number        String
+  /// Dia de parede em UTC. Vale até o fim deste dia.
+  expiresOn     DateTime
+  receivedOn    DateTime
+  received      Decimal   @db.Decimal(10, 2)
+  used          Decimal   @default(0) @db.Decimal(10, 2)
+  /// Dia em que foi aberto (na primeira aplicação, ou à mão).
+  openedOn      DateTime?
+  discardedAt   DateTime?
+  discardReason String?
+  /// Conta a pagar criada na entrada, quando houver.
+  titleId       String?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant  Tenant           @relation(fields: [tenantId], references: [id])
+  product AestheticProduct @relation(fields: [productId], references: [id])
+  usages  LotUsage[]
+
+  @@unique([tenantId, productId, number])
+  @@index([tenantId, expiresOn])
+  @@map("product_lots")
+}
+
+/// Baixa do lote: quem recebeu, quando e quanto. É a resposta de "quem recebeu o lote X".
+model LotUsage {
+  id          String   @id @default(cuid())
+  tenantId    String
+  lotId       String
+  patientId   String
+  mapId       String?
+  quantity    Decimal  @db.Decimal(10, 2)
+  usedAt      DateTime @default(now())
+  createdById String?
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id])
+  lot     ProductLot @relation(fields: [lotId], references: [id])
+  patient Patient    @relation(fields: [patientId], references: [id])
+
+  @@index([tenantId, lotId, usedAt(sort: Desc)])
+  @@index([tenantId, patientId])
+  @@map("lot_usages")
+}
+
+/// Mapa de aplicação de um atendimento. Concluído, não muda mais.
+model ApplicationMap {
+  id             String    @id @default(cuid())
+  tenantId       String
+  patientId      String
+  appointmentId  String?
+  professionalId String?
+  title          String
+  notes          String?
+  /// DRAFT ou DONE.
+  status         String    @default("DRAFT")
+  concludedAt    DateTime?
+  concludedById  String?
+  evolutionId    String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  tenant  Tenant             @relation(fields: [tenantId], references: [id])
+  patient Patient            @relation(fields: [patientId], references: [id])
+  points  ApplicationPoint[]
+
+  @@index([tenantId, patientId, createdAt(sort: Desc)])
+  @@index([tenantId, appointmentId])
+  @@map("application_maps")
+}
+
+model ApplicationPoint {
+  id          String  @id @default(cuid())
+  tenantId    String
+  mapId       String
+  /// FACE_FRONT, FACE_RIGHT, FACE_LEFT, BODY_FRONT ou BODY_BACK.
+  view        String
+  /// POINT ou AREA (área é um círculo com raio).
+  shape       String  @default("POINT")
+  /// Posição no desenho, de 0 a 1000.
+  x           Int
+  y           Int
+  radius      Int?
+  region      String?
+  productName String
+  lotId       String?
+  lotNumber   String?
+  quantity    Decimal @db.Decimal(10, 2)
+  unit        String
+  plane       String?
+  technique   String?
+  note        String?
+  order       Int     @default(0)
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id])
+  map    ApplicationMap @relation(fields: [mapId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, mapId])
+  @@map("application_points")
 }
 
 /// Escala do profissional (spec 2026-11-18, F7): em que dias e horários atende,

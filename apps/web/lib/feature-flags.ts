@@ -75,3 +75,14 @@ export const clinicTypeEnabled = cache(async (tenantId: string): Promise<boolean
 
 /** No cadastro ainda não existe clínica: só a liberação geral conta. */
 export const clinicTypeAtSignUp = (): boolean => process.env.TIPO_DE_CLINICA === 'todos';
+
+/**
+ * Bandeira das ferramentas da clínica de estética (ficha de avaliação, produtos
+ * e lotes, mapa de aplicação). Primeiro só na conta em cortesia do dono;
+ * `ESTETICA_FERRAMENTAS=todos` na Vercel libera para todas as de estética.
+ */
+export const aestheticToolsEnabled = cache(async (tenantId: string): Promise<boolean> => {
+  if (process.env.ESTETICA_FERRAMENTAS === 'todos') return true;
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return Boolean(sub?.complimentary);
+});

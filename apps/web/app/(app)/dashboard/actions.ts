@@ -5,6 +5,8 @@ import { prisma, getTenantClient } from '@clinicaiq/db';
 import { redirect } from 'next/navigation';
 import { subDays, format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { hasCapability } from '@/lib/access';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
 import { clinicToday, wallClockTime } from '@/lib/tz';
 import { getWhatsAppHealth, type WhatsAppHealth } from '@/lib/whatsapp';
 
@@ -25,15 +27,18 @@ export type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 export async function getSetupStatus() {
   const { tenantId } = await requireTenant();
   const db = getTenantClient(tenantId);
-  const [professionals, procedures, priced, appointments, quotes] = await Promise.all([
+  const estetica = (await hasAestheticTools(tenantId)) && (await hasCapability(tenantId, 'prontuario'));
+  const [professionals, procedures, priced, appointments, quotes, lots] = await Promise.all([
     db.professional.count(),
     db.procedure.count({ where: { deletedAt: null } }),
     // O catálogo inicial nasce sem preço: cadastrar não basta, falta o valor.
     db.procedure.count({ where: { deletedAt: null, basePrice: { gt: 0 } } }),
     db.appointment.count(),
     db.quote.count(),
+    estetica ? db.productLot.count() : null,
   ]);
-  return { professionals, procedures, priced, appointments, quotes };
+  /** `lots` nulo: a clínica não usa produtos e lotes (ou a pessoa não vê). */
+  return { professionals, procedures, priced, appointments, quotes, lots };
 }
 
 /**

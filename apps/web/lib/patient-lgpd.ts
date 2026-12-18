@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { decrypt, encrypt, getTenantClient, prisma, Prisma } from '@clinicaiq/db';
+import { contraindicationAlerts, glogauLabel, phototypeLabel, skinTypeLabel, VIEWS, type MapView } from '@/lib/aesthetic';
 import { hasFeature } from '@/lib/segment';
 import { eraseLeadPersonalData, ERASED_NAME } from '@/crm/anonymize';
 
@@ -42,7 +43,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
   if (!p) return null;
   const w = { tenantId, patientId };
 
-  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas] =
+  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas] =
     await Promise.all([
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
@@ -72,6 +73,8 @@ export async function exportPatientData(tenantId: string, patientId: string) {
       prisma.whatsAppMessage.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, templateName: true, status: true, createdAt: true } }),
       prisma.lead.findMany({ where: w, select: { id: true, name: true, title: true, source: true, createdAt: true } }),
       prisma.conversation.findMany({ where: w, select: { id: true } }),
+      prisma.aestheticAssessment.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' } }),
+      prisma.applicationMap.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, include: { points: { orderBy: { order: 'asc' } } } }),
     ]);
 
   const conversaIds = [...new Set([...conversas.map((c) => c.id)])];
@@ -162,6 +165,32 @@ export async function exportPatientData(tenantId: string, patientId: string) {
             situacao: f.status,
             observacao: f.note,
             feitoEm: dia(f.doneAt),
+          })),
+        }
+      : {}),
+    ...(avaliacoes.length
+      ? {
+          avaliacoesEsteticas: avaliacoes.map((a) => ({
+            em: dia(a.createdAt),
+            queixa: a.complaint,
+            deseja: a.goal,
+            fototipo: phototypeLabel(a.phototype),
+            tipoDePele: skinTypeLabel(a.skinType),
+            glogau: glogauLabel(a.glogau),
+            areas: a.areas,
+            contraindicacoes: contraindicationAlerts(a.contraindications).map((c) => c.text),
+            observacoes: a.notes,
+          })),
+        }
+      : {}),
+    ...(mapas.length
+      ? {
+          mapasDeAplicacao: mapas.map((m) => ({
+            em: dia(m.concludedAt ?? m.createdAt),
+            nome: m.title,
+            situacao: m.status === 'DONE' ? 'concluido' : 'rascunho',
+            observacoes: m.notes,
+            pontos: m.points.map((p) => ({ desenho: VIEWS[p.view as MapView] ?? p.view, regiao: p.region, produto: p.productName, lote: p.lotNumber, quantidade: Number(p.quantity), unidade: p.unit, observacao: p.note })),
           })),
         }
       : {}),

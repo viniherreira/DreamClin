@@ -37,6 +37,16 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] Configurações › Tipo de clínica, só para o dono, com registro no histórico.
 - [x] Teste: ir para Estética e voltar não perde nada; Odontologia continua idêntica.
 
+## F2 em passos
+
+- [x] Seis tabelas novas com RLS; SQL de produção em `docs/producao/2026-12-16-estetica-1.sql`.
+- [x] `lib/aesthetic.ts` com testes: saldo em centésimos, validade depois de aberto, avisos, regiões e texto da evolução.
+- [x] Ficha de avaliação com histórico e alertas no topo da ficha e na janela do agendamento.
+- [x] Produtos e lotes, com avisos, descarte, "quem recebeu" e conta a pagar da compra.
+- [x] Mapa de aplicação: desenhos próprios, rascunho que salva sozinho, comparação, PDF e conclusão com baixa do lote.
+- [x] Exportação dos dados do paciente leva avaliações e mapas; primeiros passos ganham "Cadastrar seus produtos e lotes".
+- [ ] Região no item do orçamento: entra na F3, junto com o plano por itens.
+
 ## Tarefas do dono
 
 - [x] Liberar as quatro chaves que já estavam prontas (feito em 15/12/2026).
