@@ -159,14 +159,20 @@ test('questionário: cobra a pergunta obrigatória e grava a resposta', async ({
 test('agendamento online: o paciente marca um horário e ele sai da lista', async ({ page }) => {
   // Telefone novo a cada vez: há limite de pedidos por telefone.
   const fone = `119${String(Date.now()).slice(-8)}`;
+  const horarios = page.getByRole('radiogroup', { name: /Qual horário/ }).getByRole('radio');
   const escolheDia = async () => {
     await page.goto(`/agendar/${SLUG}`);
     await expect(page.getByRole('heading', { name: 'Agende seu horário' })).toBeVisible();
-    // Semana que vem: longe da antecedência mínima.
+    // Semana que vem: longe da antecedência mínima. Feriado não tem horário (Natal, Ano-Novo,
+    // Carnaval): fica com o primeiro dia que tiver.
     await page.getByRole('button', { name: 'Próximos dias' }).click();
-    await page.getByRole('radiogroup', { name: /Qual dia/ }).getByRole('radio').first().click();
+    for (const dia of await page.getByRole('radiogroup', { name: /Qual dia/ }).getByRole('radio').all()) {
+      await dia.click();
+      await expect(horarios.first().or(page.getByText('Não há horários livres neste dia'))).toBeVisible();
+      if (await horarios.count()) return;
+    }
+    throw new Error('Nenhum dia da semana que vem tem horário livre.');
   };
-  const horarios = page.getByRole('radiogroup', { name: /Qual horário/ }).getByRole('radio');
 
   await escolheDia();
   const hora = (await horarios.first().innerText()).trim();

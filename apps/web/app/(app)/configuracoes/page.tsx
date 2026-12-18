@@ -1,17 +1,10 @@
 import { prisma } from '@clinicaiq/db';
-import {
-  getClinic,
-  listProfessionals,
-  suggestColor,
-  getBusinessHours,
-  listTeam,
-  getPrivacySummary,
-  listAudit,
-  listInvites,
-  getMessageSettings,
-  getDocumentSettings,
-  getWhatsAppTemplates,
-} from './actions';
+import { getClinic, getBusinessHours } from './clinic-actions';
+import { listProfessionals, suggestColor } from './professional-actions';
+import { listTeam, listInvites } from './team-actions';
+import { getPrivacySummary, listAudit } from './privacy-actions';
+import { getMessageSettings, getWhatsAppTemplates } from './message-actions';
+import { getDocumentSettings } from './document-actions';
 import { getClinicTemplates } from './clinic-template-actions';
 import { Suspense } from 'react';
 import { SettingsView } from './_components/settings-view';

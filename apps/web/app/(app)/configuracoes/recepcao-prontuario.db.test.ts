@@ -26,7 +26,7 @@ process.env.ENCRYPTION_MASTER_KEY ??= 'unit-test-master-key-not-a-real-secret';
 describe.skipIf(!process.env.DATABASE_URL)('recepção e prontuário (banco)', async () => {
   const { prisma, encrypt } = await import('@clinicaiq/db');
   const { getPatientRecord, addEvolution } = await import('../pacientes/[id]/actions');
-  const { savePrivacySettings, getPrivacySummary } = await import('./actions');
+  const { savePrivacySettings, getPrivacySummary } = await import('./privacy-actions');
 
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const tenant = await prisma.tenant.create({

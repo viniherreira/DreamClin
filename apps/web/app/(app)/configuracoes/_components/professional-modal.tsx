@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useId, useState } from 'react';
-import { createProfessional, updateProfessional, type ProfessionalFormState } from '../actions';
+import { createProfessional, updateProfessional, type ProfessionalFormState } from '../professional-actions';
 import { useModalFocus } from '@/components/use-modal-focus';
 import { PROFESSIONAL_PALETTE } from './constants';
 

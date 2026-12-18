@@ -3,14 +3,8 @@
 import { useActionState, useEffect, useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
-import {
-  updateClinic,
-  toggleProfessionalActive,
-  deleteProfessional,
-  updateBusinessHours,
-  type ClinicFormState,
-  type DayHours,
-} from '../actions';
+import { updateClinic, updateBusinessHours, type ClinicFormState, type DayHours } from '../clinic-actions';
+import { toggleProfessionalActive, deleteProfessional } from '../professional-actions';
 import Link from 'next/link';
 import { ProfessionalModal, type ProfessionalModalData } from './professional-modal';
 import { ScheduleModal } from './schedule-modal';
@@ -29,20 +23,16 @@ import { SchedulesPanel } from './schedules-panel';
 import type { AgendaRules } from '@/lib/agenda-rules';
 import { TeamPanel } from './team-panel';
 import { PrivacyPanel } from './privacy-panel';
-import type {
-  AuditEntry,
-  DocumentSettings,
-  MessageSettings,
-  PendingInvite,
-  PrivacySummary,
-  TeamMember,
-} from '../actions';
+import type { AuditEntry, PrivacySummary } from '../privacy-actions';
+import type { DocumentSettings } from '../document-actions';
+import type { MessageSettings } from '../message-actions';
+import type { PendingInvite, TeamMember } from '../team-actions';
 import { MessagesPanel } from './messages-panel';
 import { ClinicTemplatesPanel } from './clinic-templates-panel';
 import type { ClinicTemplatesData } from '../clinic-template-actions';
 import { WhatsAppTemplates } from '@/components/whatsapp-templates';
 import type { TemplateRow } from '@/lib/whatsapp-templates';
-import { createWhatsAppTemplate, syncWhatsAppTemplates } from '../actions';
+import { createWhatsAppTemplate, syncWhatsAppTemplates } from '../message-actions';
 import { DocumentsPanel } from './documents-panel';
 import { LabelsPanel } from './labels-panel';
 import { OnlineBookingPanel } from './online-booking-panel';

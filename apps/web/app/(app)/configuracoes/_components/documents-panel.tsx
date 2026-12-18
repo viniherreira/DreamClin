@@ -4,12 +4,7 @@ import { useRef, useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Circle, ExternalLink, ImagePlus, Loader2, Trash2 } from 'lucide-react';
-import {
-  removeClinicLogo,
-  saveDocumentSettings,
-  uploadClinicLogo,
-  type DocumentSettings,
-} from '../actions';
+import { removeClinicLogo, saveDocumentSettings, uploadClinicLogo, type DocumentSettings } from '../document-actions';
 
 const inputCls =
   'h-10 w-full rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';

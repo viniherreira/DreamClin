@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { setUserUnits } from '../unit-actions';
-import type { TeamMember } from '../actions';
+import type { TeamMember } from '../team-actions';
 
 /**
  * Em quais unidades cada pessoa trabalha. Quem não tem nenhuma marcada vê

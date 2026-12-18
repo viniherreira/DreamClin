@@ -4,12 +4,8 @@ import { useState } from 'react';
 import { useTransition } from '@/components/use-transition';
 import { useRouter } from 'next/navigation';
 import { instantDateTimeShortBR } from '@/lib/tz';
-import {
-  declararAceiteDeCampanhaParaTodos,
-  savePrivacySettings,
-  type AuditEntry,
-  type PrivacySummary,
-} from '../actions';
+import { declararAceiteDeCampanhaParaTodos } from '../message-actions';
+import { savePrivacySettings, type AuditEntry, type PrivacySummary } from '../privacy-actions';
 
 /**
  * O que a clínica precisa conseguir responder se um paciente — ou um fiscal —

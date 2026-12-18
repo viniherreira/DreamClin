@@ -26,6 +26,7 @@ nomes de pacotes e do repositório.
 
 Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 
+- [ ] Orçamento, aniversário e campanhas pelo WhatsApp oficial (`WHATSAPP_MODELOS=todos`, depois de a Meta aprovar os textos)
 - [ ] Orçamento por link na tela (`ORCAMENTO_LINK=todos`)
 - [ ] Contador das mensagens grátis do mês em Canais (`WHATSAPP_USO=todos`)
 
@@ -33,13 +34,15 @@ Aparece só na conta de cortesia do dono até a chave ser ligada na Vercel.
 
 - [ ] Forma de pagamento na conta do WhatsApp na Meta (sem ela os lembretes não saem)
 - [ ] Resposta do Google sobre a verificação do aplicativo
+- [ ] Cópia de segurança diária: criar o depósito e os segredos (`docs/COPIA-DE-SEGURANCA.md`)
 - [ ] Teste de uma cobrança real por PIX
 - [ ] Aviso de fim do teste grátis por e-mail (precisa de uma conta num serviço de envio)
 - [ ] Nome e e-mail do responsável pelos dados (LGPD)
 
 ## Arrumação interna
 
-- [ ] Dividir arquivos muito grandes, a começar por `apps/web/app/(app)/configuracoes/actions.ts`
+- [x] Configurações dividida por assunto (clínica, profissionais, equipe, privacidade, mensagens, documentos)
+- [ ] Dividir os outros arquivos grandes quando forem mexidos: `agenda/actions.ts` e `orcamentos/actions.ts`
 
 ## Ideias para depois
 
