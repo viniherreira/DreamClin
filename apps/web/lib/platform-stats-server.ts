@@ -3,6 +3,7 @@ import 'server-only';
 import { prisma } from '@clinicaiq/db';
 import { requirePlatformAdmin } from './platform-admin-server';
 import { summarize, viewClinic, type ClinicRow, type ClinicView, type Summary } from './platform-stats';
+import { desde30, inicioDosMeses, type RevenueRaw } from './platform-revenue';
 
 const DAY_MS = 86_400_000;
 
@@ -195,4 +196,87 @@ export async function loadPlatformOverview(
   };
 
   return { clinics, summary: summarize(clinics, now), billing };
+}
+
+type PorMes = { mes: string; n: bigint }[];
+
+/**
+ * As contagens da página de Receita, já agrupadas por mês no fuso de Brasília:
+ * quanto entrou, quem pagou pela primeira vez e quem cancelou.
+ */
+export async function loadRevenueRaw(now: Date, meses: number): Promise<RevenueRaw> {
+  await requirePlatformAdmin();
+  const desde = inicioDosMeses(meses, now);
+  const [recebido, novas, canceladas, canceladas30d] = await Promise.all([
+    prisma.$queryRaw<{ mes: string; cents: bigint; n: bigint }[]>`
+      SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS mes,
+             sum("amountCents")::bigint AS cents, count(*) AS n
+      FROM charges WHERE status = 'PAID' AND "paidAt" >= ${desde} GROUP BY 1`,
+    prisma.$queryRaw<PorMes>`
+      SELECT to_char((p AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS mes, count(*) AS n
+      FROM (SELECT min("paidAt") AS p FROM charges WHERE status = 'PAID' GROUP BY "tenantId") t
+      WHERE p >= ${desde} GROUP BY 1`,
+    prisma.$queryRaw<PorMes>`
+      SELECT to_char(("cancelledAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS mes, count(*) AS n
+      FROM subscriptions WHERE "cancelledAt" >= ${desde} GROUP BY 1`,
+    prisma.subscription.count({ where: { cancelledAt: { gte: desde30(now) } } }),
+  ]);
+  return {
+    recebido: recebido.map((r) => ({ mes: r.mes, cents: Number(r.cents), n: Number(r.n) })),
+    novas: novas.map((r) => ({ mes: r.mes, n: Number(r.n) })),
+    canceladas: canceladas.map((r) => ({ mes: r.mes, n: Number(r.n) })),
+    canceladas30d,
+  };
+}
+
+/** O que a busca do painel (Ctrl+K) procura: nome, cidade e situação de cada clínica. */
+export async function loadClinicDirectory(): Promise<{ id: string; name: string; place: string }[]> {
+  await requirePlatformAdmin();
+  const rows = await prisma.tenant.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, city: true, state: true } });
+  return rows.map((r) => ({ id: r.id, name: r.name, place: [r.city, r.state].filter(Boolean).join('/') }));
+}
+
+export const ADMIN_ACTION_LABEL: Record<string, string> = {
+  ADMIN_COMPLIMENTARY_GRANTED: 'Cortesia concedida',
+  ADMIN_COMPLIMENTARY_REMOVED: 'Cortesia retirada',
+  ADMIN_TRIAL_EXTENDED: 'Teste estendido',
+  ADMIN_CRM_ENABLED: 'CRM ligado',
+  ADMIN_CRM_DISABLED: 'CRM desligado',
+  ADMIN_NOTE_ADDED: 'Nota adicionada',
+  ADMIN_NOTE_DELETED: 'Nota apagada',
+};
+
+export interface AdminActivity {
+  id: string;
+  tenantId: string;
+  clinicName: string;
+  action: string;
+  metadata: Record<string, unknown>;
+  createdAt: Date;
+}
+
+/** Tudo o que o painel mudou nas clínicas, do mais recente ao mais antigo. */
+export async function loadAdminActivity(opts: { action: string | null; page: number; perPage: number }) {
+  await requirePlatformAdmin();
+  const where = opts.action ? { action: opts.action } : { action: { startsWith: 'ADMIN_' } };
+  const [total, rows, porTipo] = await Promise.all([
+    prisma.auditLog.count({ where }),
+    prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (opts.page - 1) * opts.perPage,
+      take: opts.perPage,
+      select: { id: true, tenantId: true, action: true, metadata: true, createdAt: true, tenant: { select: { name: true } } },
+    }),
+    prisma.auditLog.groupBy({ by: ['action'], where: { action: { startsWith: 'ADMIN_' } }, _count: { _all: true } }),
+  ]);
+  const itens: AdminActivity[] = rows.map((r) => ({
+    id: r.id,
+    tenantId: r.tenantId,
+    clinicName: r.tenant.name,
+    action: r.action,
+    metadata: (r.metadata ?? {}) as Record<string, unknown>,
+    createdAt: r.createdAt,
+  }));
+  return { total, itens, porTipo: Object.fromEntries(porTipo.map((p) => [p.action, p._count._all])) as Record<string, number> };
 }

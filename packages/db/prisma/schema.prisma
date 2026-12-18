@@ -253,6 +253,9 @@ model Tenant {
   referrals              Referral[]
   referralRewards        ReferralReward[]
 
+  // Painel do DreamClin
+  adminNotes AdminNote[]
+
   @@map("tenants")
 }
 
@@ -3962,4 +3965,21 @@ model ReturnNotice {
 
   @@unique([tenantId, patientId, procedureId, kind, dueOn])
   @@map("return_notices")
+}
+
+/// Nota interna do painel do DreamClin sobre uma clínica: conversa com o dono,
+/// combinado de desconto, motivo de um cancelamento. Só quem cuida do DreamClin
+/// lê e escreve; a clínica nunca vê. Quem escreveu fica pelo e-mail, porque o
+/// admin não é da equipe da clínica (não há `userId` para apontar).
+model AdminNote {
+  id          String   @id @default(cuid())
+  tenantId    String
+  body        String
+  authorEmail String
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@map("admin_notes")
 }
