@@ -29,6 +29,8 @@ const itemSchema = z.object({
   unitPriceCents: z.number().int().min(0).nullable().optional(),
   discountCents: z.number().int().min(0).nullable().optional(),
   quoteItemId: z.string().min(1).nullable().optional(),
+  /** "Cobrar à parte": o paciente tem pacote, mas esta vez é cobrada. */
+  charge: z.boolean().optional(),
 });
 const itemsSchema = z.array(itemSchema).max(30);
 
@@ -100,6 +102,7 @@ export async function agendaFinance(tenantId: string): Promise<AgendaFinance | n
           unitPriceCents: semPreco ? (antigo ? toCents(antigo.unitPrice) : (base.get(i.procedureId ?? '') ?? 0)) : i.unitPriceCents!,
           discountCents: semPreco ? (antigo && antigo.quantity === i.quantity ? toCents(antigo.discount) : 0) : (i.discountCents ?? 0),
           quoteItemId: i.quoteItemId ?? null,
+          charge: i.charge,
         };
       });
       const r = await saveItemsTx(tx, env, appointmentId, completos);

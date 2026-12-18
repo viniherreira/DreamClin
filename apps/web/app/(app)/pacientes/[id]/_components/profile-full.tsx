@@ -21,6 +21,8 @@ import { PatientPhoto } from './patient-photo';
 import { ProfileTimeline } from './profile-timeline';
 import { ProfileNotes } from './profile-notes';
 import { ProfilePlans } from './profile-plans';
+import { PackageSection } from './package-section';
+import type { PackageRow } from '../package-data';
 import { ProfileMore } from './profile-more';
 import { AppointmentQuick } from './appointment-quick';
 import { RememberPatient } from '@/components/patient-palette';
@@ -171,7 +173,13 @@ export async function ProfileFull({
   canEdit,
   toggleActive,
   docs,
+  packages,
+  planProcedures,
 }: {
+  /** Pacotes de sessões; nulo quando a clínica não vende pacote. */
+  packages: PackageRow[] | null;
+  /** Catálogo para montar o plano por itens (estética). */
+  planProcedures: { id: string; name: string; price: number }[] | null;
   /** Documentos, assinaturas, anexos e questionários (F3). */
   docs: DocsOverview | null;
   tenantId: string;
@@ -185,7 +193,7 @@ export async function ProfileFull({
   aestheticAlerts: { key: string; text: string }[];
   anamnesisMissing: boolean;
   /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
-  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number } | null; planBadge: number; evolutions: number; files: number };
+  clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number; antesDepois: React.ReactNode; fotos: number } | null; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
@@ -426,6 +434,7 @@ export async function ProfileFull({
           ? [
               { id: 'avaliacao-estetica', label: 'Ficha de avaliação', badge: aestheticAlerts.length, alert: aestheticAlerts.length > 0, content: clinical.estetica.avaliacao },
               { id: 'mapa-aplicacao', label: 'Mapa de aplicação', badge: clinical.estetica.rascunhos, content: clinical.estetica.mapa },
+              { id: 'antes-e-depois', label: 'Antes e depois', badge: clinical.estetica.fotos, content: clinical.estetica.antesDepois },
             ]
           : []),
         { id: 'evolucoes', label: 'Evoluções', badge: clinical.evolutions, locked: !x.canSeeRecord, content: clinical.evolucoes },
@@ -449,7 +458,8 @@ export async function ProfileFull({
       label: 'Comercial',
       tabs: [
         { id: 'orcamentos', label: 'Orçamentos', badge: quotes.length, content: orcamentos },
-        { id: 'planos', label: 'Planos de tratamento', badge: x.plans.filter((p) => p.status === 'IN_PROGRESS').length, locked: !x.canSeeRecord, content: x.canSeeRecord ? <ProfilePlans patientId={patient.id} plans={x.plans} canFinance={canFinance} /> : <p className="text-sm text-muted-foreground">Sem acesso ao prontuário.</p> },
+        ...(packages ? [{ id: 'pacotes', label: 'Pacotes', badge: packages.filter((p) => p.state !== 'DONE').length, alert: packages.some((p) => p.state === 'EXPIRING' || p.state === 'EXPIRED'), content: <PackageSection patientId={patient.id} packages={packages} canChange={canEdit && (canFinance || x.canSeeRecord)} /> }] : []),
+        { id: 'planos', label: 'Planos de tratamento', badge: x.plans.filter((p) => p.status === 'IN_PROGRESS').length, locked: !x.canSeeRecord, content: x.canSeeRecord ? <ProfilePlans patientId={patient.id} plans={x.plans} canFinance={canFinance} procedures={planProcedures} /> : <p className="text-sm text-muted-foreground">Sem acesso ao prontuário.</p> },
         { id: 'convenios', label: 'Convênios', content: convenios },
       ],
     },

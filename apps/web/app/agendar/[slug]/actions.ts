@@ -4,7 +4,9 @@ import { headers } from 'next/headers';
 import { after } from 'next/server';
 import { timelineAppointment } from '@/lib/timeline-hooks';
 import { z } from '@/lib/zod';
-import { prisma, encrypt, decrypt, Prisma } from '@clinicaiq/db';
+import { prisma, encrypt, decrypt, getTenantClient, Prisma } from '@clinicaiq/db';
+import { attachPackageTx } from '@/fin/billing-sync';
+import { financeEnabled } from '@/fin/flag';
 import { addDays, format, parseISO } from 'date-fns';
 import {
   clinicNow,
@@ -356,6 +358,8 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
   await prisma.auditLog.create({
     data: { tenantId, action: 'ONLINE_BOOKING', entity: 'Appointment', entityId: appointment.id, metadata: { actorLabel: 'Paciente pelo agendamento online' } },
   });
+  // Paciente com pacote de sessões: a marcação já sai do pacote, sem cobrança nova.
+  if (await financeEnabled(tenantId)) await attachPackageTx(getTenantClient(tenantId), tenantId, appointment.id).catch((e) => console.error('[agendar] pacote', e));
   after(() => notifyCrm(tenantId, { type: 'appointment.created', patientId: appointment.patientId, appointmentId: appointment.id }));
   after(() => timelineAppointment(tenantId, appointment.id, 'created', null, { actorLabel: 'Agendamento online' }));
 

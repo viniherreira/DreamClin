@@ -34,6 +34,7 @@ const TEMPLATE_PT: Record<string, string> = {
   appointment_confirmation: 'Lembrete / confirmação',
   quote_sent: 'Orçamento',
   birthday_greeting: 'Aniversário',
+  procedure_return: 'Retorno de procedimento',
 };
 
 /** As campanhas ficam no histórico como `campanha_<id>`. */

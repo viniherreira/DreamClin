@@ -7,6 +7,7 @@ import { clinicTemplatesEnabled } from '@/lib/feature-flags';
 import { readonlyTenants } from '@/lib/tenant-standing';
 import { birthdayCandidates } from '@/lib/birthday-candidates';
 import { reportError } from '@/lib/observability';
+import { sendReturnReminders } from '@/lib/return-reminders';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -17,17 +18,31 @@ function authorized(req: Request): boolean {
 }
 
 /**
- * O parabéns do dia. Só entram clínicas com a API oficial ligada, a mensagem de
- * aniversário ligada e um texto de aniversário aprovado pela Meta.
+ * O parabéns do dia e, no tempo que sobra, os avisos de retorno por
+ * procedimento. Um não derruba o outro.
  */
 export async function GET(req: Request) {
   if (!authorized(req)) {
     return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
   }
-
   const today = clinicToday(); // yyyy-MM-dd in the clinic timezone
-
   const inicio = Date.now();
+  const parabens = await birthdays(today, inicio).catch((error: unknown) => {
+    after(reportError(error, { cron: 'aniversarios', etapa: 'parabens' }));
+    return { tenants: 0, candidates: 0, sent: 0, failed: 1, late: 0 };
+  });
+  const retornos = await sendReturnReminders(today, inicio + 50_000).catch((error: unknown) => ({ sent: 0, failed: 1, late: 0, error }));
+  if (retornos.failed > 0 || retornos.late > 0) {
+    after(reportError(retornos.error ?? new Error('retornos: não deu tempo de mandar todos'), { cron: 'aniversarios', etapa: 'retornos', falhas: retornos.failed, enviados: retornos.sent, semTempo: retornos.late }));
+  }
+  return NextResponse.json({ ok: true, date: today, ...parabens, returns: { sent: retornos.sent, failed: retornos.failed, late: retornos.late } });
+}
+
+/**
+ * O parabéns. Só entram clínicas com a API oficial ligada, a mensagem de
+ * aniversário ligada e um texto de aniversário aprovado pela Meta.
+ */
+async function birthdays(today: string, inicio: number) {
   const aprovados = await prisma.messageTemplate.findMany({
     where: {
       purpose: 'BIRTHDAY',
@@ -43,7 +58,7 @@ export async function GET(req: Request) {
   const semPlano = await readonlyTenants(conectadas.map((t) => t.tenantId));
   const tenants = conectadas.filter((t) => !semPlano.has(t.tenantId));
   if (tenants.length === 0) {
-    return NextResponse.json({ ok: true, date: today, tenants: 0, candidates: 0, sent: 0, failed: 0 });
+    return { tenants: 0, candidates: 0, sent: 0, failed: 0, late: 0 };
   }
 
   const birthdayToday = await birthdayCandidates(
@@ -57,7 +72,7 @@ export async function GET(req: Request) {
   let primeiroErro: unknown = null;
   for (const patient of birthdayToday) {
     // A função tem 60 segundos: para antes, para a resposta sair com as contas certas.
-    if (Date.now() - inicio > 45_000) {
+    if (Date.now() - inicio > 40_000) {
       late++;
       continue;
     }
@@ -79,13 +94,5 @@ export async function GET(req: Request) {
     after(reportError(primeiroErro, { cron: 'aniversarios', etapa: 'envio', falhas: failed, enviados: sent, semTempo: late }));
   }
 
-  return NextResponse.json({
-    ok: true,
-    date: today,
-    tenants: tenants.length,
-    candidates: birthdayToday.length,
-    sent,
-    failed,
-    late,
-  });
+  return { tenants: tenants.length, candidates: birthdayToday.length, sent, failed, late };
 }

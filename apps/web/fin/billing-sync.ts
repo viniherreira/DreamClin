@@ -3,6 +3,9 @@ import 'server-only';
 import type { TenantPrismaClient } from '@clinicaiq/db';
 import { billingOf, type Billing } from '@/lib/financeiro/billing';
 import { toCents } from '@/lib/financeiro/money';
+import { dateToDay } from '@/lib/financeiro/dates';
+import { coveringPackage, loadPackages, lockPackagesTx } from '@/lib/packages-server';
+import { fromCents } from '@/lib/financeiro/money';
 import type { Tx } from './titles';
 
 /**
@@ -15,13 +18,20 @@ import type { Tx } from './titles';
 
 type Db = Tx | TenantPrismaClient;
 
-/** Agendamento sem itens gravados (criado antes dos itens, pelo site ou pelo CRM): nasce um item do procedimento. */
+/**
+ * Agendamento sem itens gravados (criado antes dos itens, pelo site, pelo CRM ou
+ * pela repetição): nasce um item do procedimento. Se o paciente tem pacote desse
+ * procedimento, a sessão sai do pacote.
+ */
 export async function ensureItemsTx(db: Db, tenantId: string, appointmentId: string): Promise<void> {
-  const a = await db.appointment.findFirst({ where: { tenantId, id: appointmentId }, select: { procedureId: true, _count: { select: { items: true } } } });
+  const a = await db.appointment.findFirst({ where: { tenantId, id: appointmentId }, select: { procedureId: true, patientId: true, startTime: true, _count: { select: { items: true } } } });
   if (!a || a._count.items > 0 || !a.procedureId) return;
   const p = await db.procedure.findFirst({ where: { tenantId, id: a.procedureId }, select: { id: true, name: true, basePrice: true } });
   if (!p) return;
-  await db.appointmentItem.create({ data: { tenantId, appointmentId, procedureId: p.id, name: p.name, quantity: 1, unitPrice: p.basePrice, discount: 0, total: p.basePrice, order: 0 } });
+  await lockPackagesTx(db, tenantId, a.patientId);
+  const pacote = coveringPackage(await loadPackages(db, tenantId, { patientId: a.patientId }), p.id, dateToDay(a.startTime), 1);
+  const preco = pacote ? fromCents(pacote.sessionPriceCents) : p.basePrice;
+  await db.appointmentItem.create({ data: { tenantId, appointmentId, procedureId: p.id, name: p.name, quantity: 1, unitPrice: preco, discount: 0, total: preco, quoteItemId: pacote?.quoteItemId ?? null, order: 0 } });
 }
 
 export async function billingFor(db: Db, tenantId: string, appointmentId: string): Promise<Billing | null> {
@@ -46,6 +56,15 @@ export async function refreshBillingTx(db: Db, tenantId: string, appointmentId: 
   if (!b) return null;
   await db.appointment.updateMany({ where: { tenantId, id: appointmentId }, data: { billingStatus: b.status } });
   return b;
+}
+
+/**
+ * Agendamento que nasceu sem itens (pelo site ou pela repetição) de um paciente
+ * com pacote: já sai ligado ao pacote, para a sessão aparecer como marcada.
+ */
+export async function attachPackageTx(db: Db, tenantId: string, appointmentId: string): Promise<void> {
+  const a = await db.appointment.findFirst({ where: { tenantId, id: appointmentId }, select: { patientId: true } });
+  if (a && (await db.patientPackage.count({ where: { tenantId, patientId: a.patientId, cancelledAt: null } }))) await refreshBillingTx(db, tenantId, appointmentId);
 }
 
 /** Depois de mexer em títulos: recalcula os agendamentos ligados a eles. */

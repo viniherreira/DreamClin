@@ -13,6 +13,10 @@ import { capabilityBlocked } from '@/lib/access';
 import { financeEnabled } from '@/fin/flag';
 import { ensureLegacyMigrated } from '@/fin/quotes';
 import { ensureFinanceSetup } from '@/fin/setup';
+import { dateToDay, daysBetween } from '@/lib/financeiro/dates';
+import { packageAlertsByPatient } from '@/lib/packages-server';
+import { reviewIsDue, reviewReason } from '@/lib/procedure-returns';
+import { clinicToday } from '@/lib/tz';
 
 async function requireTenant() {
   const { userId } = await auth();
@@ -77,14 +81,14 @@ export async function getFunil(): Promise<FunilData> {
 
   const agora = new Date();
 
-  const [pacientes, agendamentos, procedimentos, orcamentos, pagamentos] = await Promise.all([
+  const [pacientes, agendamentos, procedimentos, orcamentos, pagamentos, clinica] = await Promise.all([
     prisma.patient.findMany({
       where: { tenantId, deletedAt: null, active: true },
       select: { id: true, name: true, phoneEncrypted: true, whatsappOptOut: true },
     }),
     prisma.appointment.findMany({
       where: { tenantId },
-      select: { patientId: true, procedureId: true, startTime: true, status: true },
+      select: { patientId: true, procedureId: true, startTime: true, status: true, items: { select: { procedureId: true } } },
     }),
     prisma.procedure.findMany({
       where: { tenantId, deletedAt: null },
@@ -93,6 +97,7 @@ export async function getFunil(): Promise<FunilData> {
         name: true,
         recurrenceIntervalDays: true,
         recurrenceGraceDays: true,
+        reviewAfterDays: true,
       },
     }),
     prisma.quote.findMany({
@@ -103,7 +108,11 @@ export async function getFunil(): Promise<FunilData> {
       where: { tenantId },
       select: { patientId: true, amount: true },
     }),
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { settings: true } }),
   ]);
+  const hoje = clinicToday();
+  const pacotes = await packageAlertsByPatient(getTenantClient(tenantId), tenantId, clinica?.settings, hoje);
+  const comRevisao = new Map(procedimentos.filter((p) => p.reviewAfterDays).map((p) => [p.id, { nome: p.name, dias: p.reviewAfterDays! }]));
 
   const recorrentes = new Map(
     procedimentos
@@ -160,11 +169,11 @@ export async function getFunil(): Promise<FunilData> {
     a.visitas += 1;
     if (!a.ultimaVisita || ag.startTime > a.ultimaVisita) a.ultimaVisita = ag.startTime;
 
-    if (ag.procedureId && recorrentes.has(ag.procedureId)) {
-      const anterior = a.ultimoPorProcedimento.get(ag.procedureId);
-      if (!anterior || ag.startTime > anterior) {
-        a.ultimoPorProcedimento.set(ag.procedureId, ag.startTime);
-      }
+    // O procedimento principal e os outros itens do mesmo atendimento.
+    for (const procId of new Set([ag.procedureId, ...ag.items.map((i) => i.procedureId)])) {
+      if (!procId || !(recorrentes.has(procId) || comRevisao.has(procId))) continue;
+      const anterior = a.ultimoPorProcedimento.get(procId);
+      if (!anterior || ag.startTime > anterior) a.ultimoPorProcedimento.set(procId, ag.startTime);
     }
   }
 
@@ -206,6 +215,21 @@ export async function getFunil(): Promise<FunilData> {
       }
     }
 
+    // A revisão que está há mais tempo esperando, entre os procedimentos da última visita.
+    let revisao: EntradaPaciente['revisao'] = null;
+    let maisEspera = -Infinity;
+    for (const [procId, quando] of a?.ultimoPorProcedimento ?? []) {
+      const r = comRevisao.get(procId);
+      const feito = dateToDay(quando);
+      if (!r || !a?.ultimaVisita || !reviewIsDue(feito, r.dias, dateToDay(a.ultimaVisita), hoje)) continue;
+      const espera = daysBetween(feito, hoje) - r.dias;
+      if (espera > maisEspera) {
+        maisEspera = espera;
+        revisao = { motivo: reviewReason(r.nome), realizadoEm: quando, dias: r.dias };
+      }
+    }
+    const pacote = pacotes.get(p.id);
+
     const aprovado = aprovadoPorPaciente.get(p.id) ?? 0;
     const pago = pagoPorPaciente.get(p.id) ?? 0;
 
@@ -214,6 +238,8 @@ export async function getFunil(): Promise<FunilData> {
       nome: p.name,
       ultimaVisita: a?.ultimaVisita ?? null,
       recorrencia,
+      revisao,
+      pacote: pacote ? { motivo: pacote.text, urgente: pacote.kind !== 'IDLE' } : null,
       temAgendamentoFuturo: a?.futuro ?? false,
       naoQuerContato: p.whatsappOptOut,
       temTelefone: Boolean(p.phoneEncrypted),

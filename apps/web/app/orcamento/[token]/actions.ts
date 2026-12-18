@@ -9,7 +9,9 @@ import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { describePayment } from '@/lib/payment-terms';
 import { quoteStillValid, quoteValidSince } from '@/lib/quote-validity';
 import { clinicToday } from '@/lib/tz';
+import { itemPackageText } from '@/lib/packages';
 import { bridgePublicQuoteAccepted } from '@/fin/bridge';
+import { createPackagesTx } from '@/lib/packages-server';
 
 export type PublicResult = { ok: boolean; message?: string };
 
@@ -70,6 +72,7 @@ export async function getPublicQuote(token: string) {
       unitPrice: Number(it.unitPrice),
       discountPercent: Number(it.discountPercent ?? 0),
       total: Number(it.total),
+      package: itemPackageText(it),
     })),
   };
 }
@@ -118,12 +121,17 @@ async function respond(
   }
 
   // Grava só se ninguém respondeu no meio tempo (dois cliques, duas abas, a clínica aprovando junto).
-  const mudou = await prisma.quote.updateMany({
-    where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] }, sentAt: quote.sentAt, validUntil: { gte: quoteValidSince(hoje) } },
-    data:
-      decision === 'ACCEPTED'
-        ? { status: 'ACCEPTED', acceptedAt: new Date() }
-        : { status: 'REJECTED', rejectedAt: new Date(), rejectReason: reason?.slice(0, 500) || null },
+  const mudou = await prisma.$transaction(async (tx) => {
+    const r = await tx.quote.updateMany({
+      where: { id: quote.id, status: { in: ['SENT', 'VIEWED'] }, sentAt: quote.sentAt, validUntil: { gte: quoteValidSince(hoje) } },
+      data:
+        decision === 'ACCEPTED'
+          ? { status: 'ACCEPTED', acceptedAt: new Date() }
+          : { status: 'REJECTED', rejectedAt: new Date(), rejectReason: reason?.slice(0, 500) || null },
+    });
+    // Item vendido como pacote: as sessões do paciente nascem junto com a aprovação.
+    if (r.count && decision === 'ACCEPTED') await createPackagesTx(tx, quote.tenantId, quote.id);
+    return r;
   });
   if (mudou.count === 0) return { ok: false, message: 'Este orçamento já foi respondido.' };
 

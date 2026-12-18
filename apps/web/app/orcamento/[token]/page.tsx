@@ -71,6 +71,7 @@ export default async function PublicQuotePage({ params }: { params: Promise<{ to
                     {it.description && (
                       <span className="block text-xs text-muted-foreground">{it.description}</span>
                     )}
+                    {it.package && <span className="block text-xs text-muted-foreground">{it.package}</span>}
                   </td>
                   <td className="px-2 py-3 text-center tabular-nums text-muted-foreground">{it.quantity}</td>
                   <td className="px-5 py-3 text-right font-medium tabular-nums sm:px-6">{brl(it.total)}</td>

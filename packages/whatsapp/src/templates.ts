@@ -14,6 +14,8 @@ export const WHATSAPP_TEMPLATES = {
   quoteSent: 'quote_sent',
   /** Birthday greetings only go out over a clinic's own paired line. */
   birthday: 'birthday_greeting',
+  /** Revisão ou hora de repetir um procedimento. */
+  procedureReturn: 'procedure_return',
 } as const;
 
 export type WhatsAppTemplateName =

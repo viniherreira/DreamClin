@@ -2,6 +2,9 @@ import 'server-only';
 
 import { decrypt, encrypt, getTenantClient, prisma, Prisma } from '@clinicaiq/db';
 import { contraindicationAlerts, glogauLabel, phototypeLabel, skinTypeLabel, VIEWS, type MapView } from '@/lib/aesthetic';
+import { angleName, CONSENT_LABEL, CONSENT_STATE_LABEL, consentState, type Angle, type ConsentKind } from '@/lib/before-after';
+import { packageDone } from '@/lib/packages';
+import { loadPackages } from '@/lib/packages-server';
 import { hasFeature } from '@/lib/segment';
 import { eraseLeadPersonalData, ERASED_NAME } from '@/crm/anonymize';
 
@@ -43,7 +46,7 @@ export async function exportPatientData(tenantId: string, patientId: string) {
   if (!p) return null;
   const w = { tenantId, patientId };
 
-  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas] =
+  const [clinica, notas, consultas, orcamentos, pagamentos, anamnese, evolucoes, achados, arquivos, avisos, negocios, conversas, avaliacoes, mapas, pacotes, sessoes, autorizacoes, planos] =
     await Promise.all([
       prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, segment: true } }),
       prisma.patientNote.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, createdAt: true, user: { select: { name: true } } } }),
@@ -69,12 +72,16 @@ export async function exportPatientData(tenantId: string, patientId: string) {
         orderBy: [{ toothNumber: 'asc' }, { createdAt: 'asc' }],
         select: { toothNumber: true, surfaces: true, kind: true, status: true, note: true, doneAt: true },
       }),
-      prisma.patientFile.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { filename: true, mimeType: true, sizeBytes: true, description: true, createdAt: true } }),
+      prisma.patientFile.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { filename: true, mimeType: true, sizeBytes: true, description: true, createdAt: true, beforeAfter: { select: { angle: true, angleLabel: true, takenOn: true } } } }),
       prisma.whatsAppMessage.findMany({ where: w, orderBy: { createdAt: 'asc' }, select: { content: true, templateName: true, status: true, createdAt: true } }),
       prisma.lead.findMany({ where: w, select: { id: true, name: true, title: true, source: true, createdAt: true } }),
       prisma.conversation.findMany({ where: w, select: { id: true } }),
       prisma.aestheticAssessment.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' } }),
       prisma.applicationMap.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, include: { points: { orderBy: { order: 'asc' } } } }),
+      loadPackages(prisma, tenantId, { patientId, includeCancelled: true }),
+      prisma.packageSession.findMany({ where: { tenantId, package: { tenantId, patientId } }, orderBy: { doneOn: 'asc' }, select: { packageId: true, quantity: true, doneOn: true, note: true } }),
+      prisma.imageConsent.findMany({ where: { tenantId, patientId }, orderBy: { createdAt: 'asc' }, select: { kind: true, createdAt: true, revokedAt: true, document: { select: { signatures: { select: { status: true, expiresAt: true, signedAt: true } } } } } }),
+      prisma.treatmentPlan.findMany({ where: { tenantId, patientId }, orderBy: { number: 'asc' }, select: { number: true, name: true, status: true, createdAt: true, items: { orderBy: { order: 'asc' }, select: { description: true, region: true, quantity: true, doneAt: true } } } }),
     ]);
 
   const conversaIds = [...new Set([...conversas.map((c) => c.id)])];
@@ -194,7 +201,41 @@ export async function exportPatientData(tenantId: string, patientId: string) {
           })),
         }
       : {}),
-    arquivos: arquivos.map((f) => ({ nome: f.filename, tipo: f.mimeType, bytes: f.sizeBytes, descricao: f.description, enviadoEm: dia(f.createdAt) })),
+    ...(pacotes.length
+      ? {
+          pacotes: pacotes.map((k) => ({
+            nome: k.name,
+            compradoEm: k.boughtOn,
+            validade: k.expiresOn,
+            cancelado: k.cancelled,
+            sessoes: k.sessions,
+            feitas: packageDone(k.usage),
+            lancadasAMao: sessoes.filter((x) => x.packageId === k.id).map((x) => ({ em: dia(x.doneOn), quantidade: x.quantity, observacao: x.note })),
+          })),
+        }
+      : {}),
+    ...(planos.length
+      ? { planosDeTratamento: planos.map((x) => ({ numero: x.number, nome: x.name, situacao: x.status, criadoEm: dia(x.createdAt), itens: x.items.map((i) => ({ descricao: i.description, regiao: i.region, quantidade: i.quantity, feitoEm: dia(i.doneAt) })) })) }
+      : {}),
+    ...(autorizacoes.length
+      ? {
+          autorizacoesDeImagem: autorizacoes.map((x) => ({
+            tipo: CONSENT_LABEL[x.kind as ConsentKind] ?? x.kind,
+            situacao: CONSENT_STATE_LABEL[consentState({ revokedAt: x.revokedAt, signatures: x.document.signatures })],
+            pedidaEm: dia(x.createdAt),
+            assinadaEm: dia(x.document.signatures.find((s) => s.status === 'SIGNED')?.signedAt ?? null),
+            retiradaEm: dia(x.revokedAt),
+          })),
+        }
+      : {}),
+    arquivos: arquivos.map((f) => ({
+      nome: f.filename,
+      tipo: f.mimeType,
+      bytes: f.sizeBytes,
+      descricao: f.description,
+      enviadoEm: dia(f.createdAt),
+      ...(f.beforeAfter ? { antesEDepois: { angulo: angleName(f.beforeAfter.angle as Angle, f.beforeAfter.angleLabel), dia: dia(f.beforeAfter.takenOn) } } : {}),
+    })),
     avisosWhatsapp: avisos.map((m) => ({ em: dia(m.createdAt), modelo: m.templateName, situacao: m.status, texto: m.content })),
     crm: {
       negocios: negocios.map((l) => ({ nome: l.name, titulo: l.title, origem: l.source, criadoEm: dia(l.createdAt) })),
@@ -240,6 +281,8 @@ export async function anonymizePatient(tenantId: string, userId: string, patient
     prisma.chatMessage.deleteMany({ where: { tenantId, conversationId: { in: ids } } }),
     prisma.conversation.deleteMany({ where: { tenantId, id: { in: ids } } }),
     prisma.patientNote.deleteMany({ where: { tenantId, patientId } }),
+    // Quem pediu para sair não tem mais foto publicada: a autorização de divulgação para de valer.
+    prisma.imageConsent.updateMany({ where: { tenantId, patientId, kind: 'DISCLOSURE', revokedAt: null }, data: { revokedAt: new Date(), revokedById: userId } }),
     prisma.patientInsurance.updateMany({ where: { tenantId, patientId }, data: { cardNumber: null, active: false } }),
     // Os avisos de consulta levam o nome do paciente no texto.
     prisma.whatsAppMessage.updateMany({ where: { tenantId, patientId }, data: { content: '' } }),

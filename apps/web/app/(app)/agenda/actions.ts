@@ -31,6 +31,8 @@ import type { Preparation } from '@/lib/whatsapp';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { appointmentStatusEvent, notifyCrm } from '@/crm/notify';
 import { agendaFinance, AgendaAbort } from '@/fin/agenda-bridge';
+import { attachPackageTx } from '@/fin/billing-sync';
+import { financeEnabled } from '@/fin/flag';
 import { timelineAppointment } from '@/lib/timeline-hooks';
 import { appointmentSnapshot, auditAppointment, auditAppointmentDeleted, loadAppointmentAudit } from '@/lib/appointment-audit-server';
 import { pacienteAgendaEnabled } from '@/lib/feature-flags';
@@ -1436,6 +1438,7 @@ async function createSeries(
       return tx.appointment.create({ data: { ...(dados as Parameters<typeof prisma.appointment.create>[0]['data']), startTime: start, endTime: end, seriesId: firstId, seriesIndex: indice } });
     });
     if (!criado) continue;
+    if (await financeEnabled(tenantId)) await attachPackageTx(getTenantClient(tenantId), tenantId, criado.id);
     i++;
     await auditAppointment(tenantId, userId, criado.id, 'APPOINTMENT_CREATED', null, { note: 'repetição' });
   }

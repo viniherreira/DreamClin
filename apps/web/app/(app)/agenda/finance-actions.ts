@@ -93,7 +93,9 @@ export async function patientQuoteItems(patientId: string, appointmentId?: strin
   const gate = await finRead('fin_ver');
   if (!gate.ok) return [];
   const lista = await quoteItemsFor(gate.ctx.db, gate.ctx.tenantId, patientId, appointmentId ?? null);
-  return lista.filter((q) => q.remaining > 0).map((q) => ({ ...q, quoteLabel: `ORC-${String(q.quoteNumber).padStart(4, '0')}` }));
+  const hoje = clinicToday();
+  // Pacote vencido não aparece para usar: a validade muda na ficha do paciente.
+  return lista.filter((q) => q.remaining > 0 && (!q.expiresOn || q.expiresOn >= hoje)).map((q) => ({ ...q, quoteLabel: `ORC-${String(q.quoteNumber).padStart(4, '0')}` }));
 }
 
 const billSchema = z.object({

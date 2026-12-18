@@ -254,6 +254,7 @@ export function AppointmentModal({
                       quantity: i.quantity,
                       unitPriceCents: finance.showPrices ? i.unitPriceCents : null,
                       discountCents: finance.showPrices ? i.discountCents : null,
+                      charge: Boolean(i.charge),
                       quoteItemId: i.quoteItemId,
                     })),
                   )}

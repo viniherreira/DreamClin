@@ -5,6 +5,8 @@ import { prisma, type Prisma } from '@clinicaiq/db';
 import { capabilityBlocked, writeBlocked } from '@/lib/access';
 import { readAgendaRules, type AgendaRules } from '@/lib/agenda-rules';
 import { currentAccess } from '@/lib/guard';
+import { hasAestheticTools } from '@/lib/aesthetic-server';
+import { readAestheticRules, type AestheticRules } from '@/lib/packages';
 import { cleanReceiptMethods, readReceiptMethods } from '@/lib/payment-methods';
 
 /**
@@ -46,6 +48,20 @@ export async function updateAgendaRules(input: AgendaRules): Promise<Result> {
   const regras = readAgendaRules({ agenda: input });
   if (input.endHour <= input.startHour) return { ok: false, message: 'A agenda precisa terminar depois de começar.' };
   return save({ agenda: regras }, 'UPDATE_AGENDA_RULES');
+}
+
+/** Regras dos pacotes de sessões; nulo quando a clínica não tem pacotes. */
+export async function getPackageRules(): Promise<AestheticRules | null> {
+  const acesso = await currentAccess();
+  return acesso && (await hasAestheticTools(acesso.tenantId)) ? readAestheticRules(await settingsOf(acesso.tenantId)) : null;
+}
+
+export async function updatePackageRules(input: AestheticRules): Promise<Result> {
+  const acesso = await currentAccess();
+  if (!acesso || !(await hasAestheticTools(acesso.tenantId))) return { ok: false, message: 'Função ainda não liberada para esta clínica.' };
+  const dias = Number(input.idleDays);
+  if (!Number.isInteger(dias) || dias < 7 || dias > 365) return { ok: false, message: 'Use de 7 a 365 dias.' };
+  return save({ aesthetic: { missConsumes: input.missConsumes === true, idleDays: dias } }, 'UPDATE_PACKAGE_RULES');
 }
 
 export async function updateReceiptMethods(methods: string[]): Promise<Result> {

@@ -13,6 +13,9 @@ import { paymentSchedule } from '@/lib/payment-schedule';
 import { parseTeeth, teethLabel } from '@/lib/teeth';
 import { ProcedurePicker, type ProcedureOption } from './procedure-picker';
 import { ToothPicker } from './tooth-picker';
+import { RegionPicker } from '@/components/region-picker';
+import { parseRegions, regionsLabel } from '@/lib/aesthetic';
+import { MAX_PACKAGE_INTERVAL, MAX_PACKAGE_MONTHS, MAX_PACKAGE_SESSIONS, packageName } from '@/lib/packages';
 import { clinicToday } from '@/lib/tz';
 import { computeQuoteTotals, quoteDiscountError } from '@/lib/quote-totals';
 
@@ -35,6 +38,10 @@ export interface QuoteItemDraft {
   quantity: number;
   discountPercent: number;
   maxDiscount: number | null;
+  /** Item vendido como pacote de sessões; nulo ou ausente no item comum. */
+  packageSessions?: number | null;
+  packageValidityMonths?: number | null;
+  packageIntervalDays?: number | null;
 }
 interface ProfessionalOption {
   id: string;
@@ -66,6 +73,8 @@ interface Props {
   initialPatient?: Patient;
   /** Itens já preenchidos (o plano de tratamento do odontograma). */
   initialItems?: QuoteItemDraft[];
+  /** A clínica vende pacotes de sessões (estética). */
+  sellsPackages?: boolean;
 }
 
 let keySeq = 0;
@@ -81,6 +90,7 @@ export function QuoteBuilder({
   initial,
   initialPatient,
   initialItems,
+  sellsPackages = false,
 }: Props) {
   const router = useRouter();
   const { has, t } = useSegment();
@@ -160,6 +170,35 @@ export function QuoteBuilder({
     updateItem(key, { description: teethLabel(teeth), quantity: Math.max(1, teeth.length) });
   }
 
+  /** Liga ou desliga o pacote do item, com o que o cadastro do procedimento sugere. */
+  function togglePackage(it: QuoteItemDraft) {
+    const proc = procedures.find((p) => p.id === it.procedureId);
+    if (it.packageSessions) {
+      updateItem(it.key, { packageSessions: null, packageValidityMonths: null, packageIntervalDays: null, ...(proc ? { name: proc.name, unitPrice: proc.basePrice } : {}) });
+      return;
+    }
+    const sessions = proc?.package?.sessions ?? 10;
+    updateItem(it.key, {
+      packageSessions: sessions,
+      packageValidityMonths: proc?.package?.months ?? 12,
+      packageIntervalDays: proc?.package?.intervalDays ?? null,
+      name: packageName(proc?.name ?? (it.name || 'Pacote'), sessions),
+      unitPrice: proc ? (proc.package?.price ?? Math.round(proc.basePrice * sessions * 100) / 100) : it.unitPrice,
+      quantity: 1,
+    });
+  }
+
+  /** Mudar o número de sessões acompanha o nome e, sem preço de pacote no cadastro, o valor. */
+  function setSessions(it: QuoteItemDraft, sessions: number) {
+    const proc = procedures.find((p) => p.id === it.procedureId);
+    const antes = proc ? packageName(proc.name, it.packageSessions ?? 0) : null;
+    updateItem(it.key, {
+      packageSessions: sessions,
+      ...(proc && it.name === antes ? { name: packageName(proc.name, sessions) } : {}),
+      ...(proc && it.unitPrice === Math.round(proc.basePrice * (it.packageSessions ?? 0) * 100) / 100 ? { unitPrice: Math.round(proc.basePrice * sessions * 100) / 100 } : {}),
+    });
+  }
+
   function addCustom() {
     setItems((prev) => [...prev, { key: newKey(), procedureId: null, name: '', description: '', unitPrice: 0, quantity: 1, discountPercent: 0, maxDiscount: 100 }]);
   }
@@ -207,7 +246,7 @@ export function QuoteBuilder({
     formData.set('paymentMethod', paymentMethod === NENHUM ? '' : paymentMethod);
     formData.set('downPayment', String(effectiveDown));
     formData.set('installments', String(installments));
-    formData.set('items', JSON.stringify(items.map(({ procedureId, name, description, unitPrice, quantity, discountPercent }) => ({ procedureId, name, description, unitPrice, quantity, discountPercent }))));
+    formData.set('items', JSON.stringify(items.map(({ procedureId, name, description, unitPrice, quantity, discountPercent, packageSessions, packageValidityMonths, packageIntervalDays }) => ({ procedureId, name, description, unitPrice, quantity, discountPercent, packageSessions, packageValidityMonths, packageIntervalDays }))));
     formAction(formData);
   }
 
@@ -303,10 +342,11 @@ export function QuoteBuilder({
                             className="h-9 w-40 rounded-md border border-border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:w-48"
                           />
                           {has('odontograma') && <ToothPicker value={dentes} onChange={(d) => setTeeth(it.key, d)} itemName={it.name} />}
+                          {has('avaliacao_estetica') && <RegionPicker value={parseRegions(it.description)} onChange={(r) => updateItem(it.key, { description: regionsLabel(r) })} itemName={it.name} />}
                         </div>
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_80px_100px_1fr]">
                           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                            Valor unitário
+                            {it.packageSessions ? 'Valor do pacote' : 'Valor unitário'}
                             <div className="relative">
                               <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span>
                               <input inputMode="numeric" value={it.unitPrice ? maskBRLInput(String(Math.round(it.unitPrice * 100))) : ''} onChange={(e) => updateItem(it.key, { unitPrice: brlToNumber(e.target.value) })} className="h-9 w-full rounded-md border border-border bg-background pl-8 pr-2 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" placeholder="0,00" aria-label="Valor unitário" />
@@ -336,6 +376,41 @@ export function QuoteBuilder({
                             <span className="flex h-9 items-center justify-end text-base font-semibold tabular-nums text-foreground">{formatBRL(linha)}</span>
                           </div>
                         </div>
+                        {(sellsPackages || it.packageSessions) && (
+                          <div className="rounded-md border border-border bg-surface-alt/40 px-2.5 py-2">
+                            <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-medium">
+                              <input type="checkbox" checked={Boolean(it.packageSessions)} onChange={() => togglePackage(it)} className="h-4 w-4 rounded border-border text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+                              Vender como pacote de sessões
+                            </label>
+                            {it.packageSessions ? (
+                              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                {(
+                                  [
+                                    ['Sessões', it.packageSessions, 2, MAX_PACKAGE_SESSIONS, (n: number | null) => setSessions(it, n ?? 2), ''],
+                                    ['Validade em meses', it.packageValidityMonths, 1, MAX_PACKAGE_MONTHS, (n: number | null) => updateItem(it.key, { packageValidityMonths: n }), 'Sem validade'],
+                                    ['Intervalo sugerido (dias)', it.packageIntervalDays, 1, MAX_PACKAGE_INTERVAL, (n: number | null) => updateItem(it.key, { packageIntervalDays: n }), 'Livre'],
+                                  ] as const
+                                ).map(([rotulo, valor, min, max, muda, vazio]) => (
+                                  <label key={rotulo} className="flex flex-col gap-1 text-xs text-muted-foreground">
+                                    {rotulo}
+                                    <input
+                                      type="number"
+                                      min={min}
+                                      max={max}
+                                      value={valor ?? ''}
+                                      placeholder={vazio}
+                                      onChange={(e) => muda(e.target.value ? Math.min(max, Math.max(1, Math.floor(Number(e.target.value)) || 1)) : null)}
+                                      onBlur={(e) => {
+                                        if (Number(e.target.value) < min && e.target.value) muda(min);
+                                      }}
+                                      className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
                       </div>
                       <div className="flex shrink-0 flex-col gap-1">
                         <button type="button" onClick={() => duplicateItem(it.key)} aria-label={`Duplicar ${it.name || 'item'}`} title={t('item_duplicar')} className="rounded-md p-2 text-muted-foreground hover:bg-surface-alt hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">

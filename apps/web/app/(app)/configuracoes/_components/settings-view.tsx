@@ -28,6 +28,8 @@ import type { DocumentSettings } from '../document-actions';
 import type { MessageSettings } from '../message-actions';
 import type { PendingInvite, TeamMember } from '../team-actions';
 import { MessagesPanel } from './messages-panel';
+import type { AestheticRules } from '@/lib/packages';
+import { PackageRulesPanel } from './package-rules-panel';
 import { ClinicTypePanel } from './clinic-type-panel';
 import { ClinicTemplatesPanel } from './clinic-templates-panel';
 import type { ClinicTemplatesData } from '../clinic-template-actions';
@@ -105,6 +107,8 @@ interface Props {
   patientAgenda?: boolean;
   /** Dono da clínica com a bandeira do tipo ligada: pode trocar Odontologia e Estética. */
   canChangeType?: boolean;
+  /** Regras dos pacotes de sessões; nulo fora da clínica de estética. */
+  packageRules?: AestheticRules | null;
 }
 
 const SO_CRM = ['clinica', 'tipo', 'aparencia', 'equipe', 'plano', 'privacidade'];
@@ -134,6 +138,7 @@ export function SettingsView({
   finance = null,
   patientAgenda = false,
   canChangeType = false,
+  packageRules = null,
 }: Props) {
   const unidadesAtivas = units.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name }));
   // Os grupos e as seções do menu lateral, na ordem do dia a dia da clínica.
@@ -197,6 +202,7 @@ export function SettingsView({
         />
       ),
     },
+    ...(packageRules ? [{ id: 'pacotes', group: 'Atendimento', label: 'Pacotes de sessões', panel: <PackageRulesPanel rules={packageRules} /> }] : []),
     { id: 'documentos', group: 'Atendimento', label: 'Documentos', panel: <DocumentsPanel settings={documents} /> },
     ...(patientAgenda
       ? [

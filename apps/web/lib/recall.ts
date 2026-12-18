@@ -17,11 +17,17 @@
  * modelo que ninguém usa.
  */
 
+import { repeatReason } from './procedure-returns';
+
 export type Estagio =
   /** Tem consulta marcada. Fora do funil: cobrar quem já agendou irrita. */
   | 'JA_AGENDADO'
   /** Pediu para não receber contato. Fora do funil, sempre. */
   | 'NAO_CONTATAR'
+  /** Fez um procedimento com revisão marcada no cadastro, e a revisão está na hora. */
+  | 'REVISAO'
+  /** Tem pacote de sessões com saldo: parado, vencendo ou vencido. */
+  | 'PACOTE'
   /** Tem valor em aberto. O dinheiro já foi prometido — é o mais fácil de virar caixa. */
   | 'DEVENDO'
   /** Passou do vencimento e da tolerância. */
@@ -50,6 +56,8 @@ export type Estagio =
 export const ESTAGIO_LABEL: Record<Estagio, string> = {
   JA_AGENDADO: 'Já agendado',
   NAO_CONTATAR: 'Não contatar',
+  REVISAO: 'Revisão',
+  PACOTE: 'Pacote com saldo',
   DEVENDO: 'Devendo',
   ATRASADO: 'Atrasado',
   VENCIDO: 'Vencido',
@@ -60,7 +68,7 @@ export const ESTAGIO_LABEL: Record<Estagio, string> = {
 };
 
 /** Os estágios que valem uma ligação, na ordem em que a clínica deve atacar. */
-export const ESTAGIOS_ACIONAVEIS: Estagio[] = ['DEVENDO', 'ATRASADO', 'VENCIDO', 'A_VENCER', 'SUMIDO'];
+export const ESTAGIOS_ACIONAVEIS: Estagio[] = ['REVISAO', 'PACOTE', 'DEVENDO', 'ATRASADO', 'VENCIDO', 'A_VENCER', 'SUMIDO'];
 
 /** Dias antes do vencimento em que o paciente já entra no radar. */
 export const ANTECEDENCIA_DIAS = 30;
@@ -79,6 +87,10 @@ export interface EntradaPaciente {
     intervaloDias: number;
     toleranciaDias: number;
   } | null;
+  /** A revisão que está na hora, com o motivo já escrito ("Revisão da toxina"). */
+  revisao?: { motivo: string; realizadoEm: Date; dias: number } | null;
+  /** O pacote que pede contato, com o motivo já escrito. */
+  pacote?: { motivo: string; urgente: boolean } | null;
   /** Tem consulta marcada para o futuro. */
   temAgendamentoFuturo: boolean;
   /** Respondeu SAIR ou nunca autorizou contato. */
@@ -126,11 +138,21 @@ export function vencimentoDe(r: NonNullable<EntradaPaciente['recorrencia']>): Da
   return new Date(r.realizadoEm.getTime() + r.intervaloDias * dia);
 }
 
+function revisaoTexto(r: NonNullable<EntradaPaciente['revisao']>, hoje: Date): string {
+  const passou = diasEntre(new Date(r.realizadoEm.getTime() + r.dias * dia), hoje);
+  const quando = passou === 0 ? 'é hoje' : passou > 0 ? `era há ${passou} ${passou === 1 ? 'dia' : 'dias'}` : `é em ${-passou} ${passou === -1 ? 'dia' : 'dias'}`;
+  return `${r.motivo}: ${quando}.`;
+}
+
 function estagioDe(p: EntradaPaciente, hoje: Date, atraso: number | null): Estagio {
   // Duas saídas antes de qualquer conta. Ninguém deveria aparecer numa lista de
   // "chamar de volta" tendo consulta marcada, nem depois de pedir para sair.
   if (p.temAgendamentoFuturo) return 'JA_AGENDADO';
   if (p.naoQuerContato) return 'NAO_CONTATAR';
+
+  // A revisão tem dia certo e o pacote já foi pago: esperar é perder os dois.
+  if (p.revisao) return 'REVISAO';
+  if (p.pacote) return 'PACOTE';
 
   // Dinheiro prometido vem antes de retorno vencido: o paciente já disse sim, o
   // procedimento já foi aprovado, e falta só a clínica cobrar.
@@ -172,7 +194,11 @@ function componentes(p: EntradaPaciente, hoje: Date, atraso: number | null): Com
   const out: Componente[] = [];
 
   // ── Atraso ──────────────────────────────────────────────────────────────
-  if (atraso !== null && p.recorrencia) {
+  if (p.revisao) {
+    out.push({ rotulo: 'Revisão', pontos: PESOS.atraso, explicacao: revisaoTexto(p.revisao, hoje) });
+  } else if (p.pacote) {
+    out.push({ rotulo: 'Pacote', pontos: p.pacote.urgente ? PESOS.atraso : Math.round(PESOS.atraso * 0.7), explicacao: p.pacote.motivo });
+  } else if (atraso !== null && p.recorrencia) {
     const { procedimento, intervaloDias } = p.recorrencia;
     // Relativo ao intervalo: 30 dias de atraso numa manutenção mensal é muito,
     // e numa limpeza semestral é pouco.
@@ -253,22 +279,26 @@ function componentes(p: EntradaPaciente, hoje: Date, atraso: number | null): Com
   return out;
 }
 
-function resumoDe(estagio: Estagio, p: EntradaPaciente, atraso: number | null): string {
+function resumoDe(estagio: Estagio, p: EntradaPaciente, atraso: number | null, hoje: Date): string {
   switch (estagio) {
     case 'JA_AGENDADO':
       return 'Já tem consulta marcada.';
     case 'NAO_CONTATAR':
       return 'Pediu para não receber contato.';
+    case 'REVISAO':
+      return revisaoTexto(p.revisao!, hoje);
+    case 'PACOTE':
+      return p.pacote!.motivo;
     case 'DEVENDO':
       return `Deve ${brl(p.emAbertoCents)} de orçamento aprovado.`;
     case 'ATRASADO':
     case 'VENCIDO':
-      return `${p.recorrencia?.procedimento} venceu há ${atraso} ${atraso === 1 ? 'dia' : 'dias'}.`;
+      return `${repeatReason(p.recorrencia?.procedimento ?? '')}. Venceu há ${atraso} ${atraso === 1 ? 'dia' : 'dias'}.`;
     case 'A_VENCER':
-      return `${p.recorrencia?.procedimento} vence em ${Math.abs(atraso ?? 0)} dias.`;
+      return atraso === 0 ? `${repeatReason(p.recorrencia?.procedimento ?? '')}. É hoje.` : `${repeatReason(p.recorrencia?.procedimento ?? '')} em ${Math.abs(atraso ?? 0)} ${Math.abs(atraso ?? 0) === 1 ? 'dia' : 'dias'}.`;
     case 'SUMIDO':
       return p.ultimaVisita
-        ? `Veio pela última vez há ${diasEntre(p.ultimaVisita, new Date())} dias.`
+        ? `Veio pela última vez há ${diasEntre(p.ultimaVisita, hoje)} dias.`
         : 'Sem histórico de visita.';
     case 'SEM_HISTORICO':
       return 'Está no cadastro, mas nunca agendou aqui.';
@@ -298,7 +328,7 @@ export function avaliarPaciente(p: EntradaPaciente, hoje: Date): Prioridade {
       diasDeAtraso: atraso,
       emAbertoCents: p.emAbertoCents,
       componentes: [],
-      resumo: resumoDe(estagio, p, atraso),
+      resumo: resumoDe(estagio, p, atraso, hoje),
     };
   }
 
@@ -313,7 +343,7 @@ export function avaliarPaciente(p: EntradaPaciente, hoje: Date): Prioridade {
     diasDeAtraso: atraso,
     emAbertoCents: p.emAbertoCents,
     componentes: comps,
-    resumo: resumoDe(estagio, p, atraso),
+    resumo: resumoDe(estagio, p, atraso, hoje),
   };
 }
 
