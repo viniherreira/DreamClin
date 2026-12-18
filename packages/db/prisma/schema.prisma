@@ -246,6 +246,8 @@ model Tenant {
   beforeAfterPhotos      BeforeAfterPhoto[]
   imageConsents          ImageConsent[]
   returnNotices          ReturnNotice[]
+  confirmationResends    ConfirmationResend[]
+  reviewInvites          ReviewInvite[]
   prostheticOrders       ProstheticOrder[]
   prostheticStages       ProstheticStage[]
   referrals              Referral[]
@@ -428,6 +430,7 @@ model Patient {
   beforeAfterPhotos    BeforeAfterPhoto[]
   imageConsents        ImageConsent[]
   returnNotices        ReturnNotice[]
+  reviewInvites        ReviewInvite[]
   prostheticOrders     ProstheticOrder[]
   referralsMade        Referral[]            @relation("ReferralReferrer")
   referralReceived     Referral?             @relation("ReferralPatient")
@@ -1297,14 +1300,16 @@ model Appointment {
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
-  tenant       Tenant            @relation(fields: [tenantId], references: [id])
-  patient      Patient           @relation(fields: [patientId], references: [id])
-  professional Professional      @relation(fields: [professionalId], references: [id])
-  procedure    Procedure?        @relation(fields: [procedureId], references: [id])
-  label        AppointmentLabel? @relation(fields: [labelId], references: [id], onDelete: SetNull)
-  unit         ClinicUnit?       @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id])
+  patient      Patient              @relation(fields: [patientId], references: [id])
+  professional Professional         @relation(fields: [professionalId], references: [id])
+  procedure    Procedure?           @relation(fields: [procedureId], references: [id])
+  label        AppointmentLabel?    @relation(fields: [labelId], references: [id], onDelete: SetNull)
+  unit         ClinicUnit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
   messages     WhatsAppMessage[]
   items        AppointmentItem[]
+  resends      ConfirmationResend[]
+  reviewInvite ReviewInvite?
 
   @@index([tenantId, professionalId, startTime])
   @@index([tenantId, billingStatus, startTime])
@@ -1454,6 +1459,8 @@ model WhatsAppMessage {
   /// Lembrete da agenda: quantos dias antes da consulta ele saiu (um por dia escolhido).
   /// Nulo nos lembretes antigos, que eram todos de 1 dia.
   reminderDays  Int?
+  /// Reenvio da confirmação: qual dos reenvios da clínica é este (1, 2 ou 3). Nulo = não é reenvio.
+  resendStep    Int?
   /// When the next attempt becomes due. Null once the row is settled — either
   /// handed to WhatsApp or failed for a reason no retry would fix.
   nextAttemptAt DateTime?
@@ -1767,21 +1774,27 @@ model WhatsAppSession {
   disconnectedAt DateTime?
 
   /// Quais mensagens da agenda a clínica quer mandar.
-  notifyOnCreate  Boolean @default(true)
-  notifyReminder  Boolean @default(true)
-  notifyBirthday  Boolean @default(false)
+  notifyOnCreate    Boolean @default(true)
+  notifyReminder    Boolean @default(true)
+  notifyBirthday    Boolean @default(false)
   /// Aviso de retorno por procedimento (revisão e hora de repetir).
-  notifyReturn    Boolean @default(false)
+  notifyReturn      Boolean @default(false)
   /// Textos escolhidos pela clínica. Nulo = usa o texto padrão do sistema.
   /// Aceitam {nome}, {clinica}, {data}, {hora}, {profissional} e {procedimento}.
-  birthdayMessage String?
-  createdMessage  String?
-  reminderMessage String?
+  birthdayMessage   String?
+  createdMessage    String?
+  reminderMessage   String?
   /// Quantos dias antes da consulta sai cada lembrete (0 = no dia, de manhã).
-  reminderDays    Int[]   @default([1])
+  reminderDays      Int[]   @default([1])
   /// Botões de cada aviso da agenda: [{ payload, text }]. Nulo = Confirmar e Reagendar.
-  createdButtons  Json?
-  reminderButtons Json?
+  createdButtons    Json?
+  reminderButtons   Json?
+  /// Reenvio a quem não respondeu: [{ when: AFTER | BEFORE, hours }], até três. Nulo = desligado.
+  resendRules       Json?
+  /// Convite para avaliar no Google, depois do atendimento.
+  notifyReview      Boolean @default(false)
+  reviewAfterHours  Int     @default(3)
+  reviewEveryMonths Int     @default(6)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2824,24 +2837,26 @@ model CaptureRule {
 /// clínica toda. A principal é a de menor `order` (nunca desativada); toda
 /// clínica tem uma, criada a partir dos dados da clínica (`lib/units.ts`).
 model ClinicUnit {
-  id            String  @id @default(cuid())
-  tenantId      String
-  name          String
-  phone         String?
-  email         String?
+  id              String  @id @default(cuid())
+  tenantId        String
+  name            String
+  phone           String?
+  email           String?
   /// Endereço em uma linha, montado ao salvar (mensagens e agendamento online).
-  address       String?
-  zipCode       String?
-  street        String?
-  addressNumber String?
-  complement    String?
-  neighborhood  String?
-  city          String?
-  state         String?
+  address         String?
+  zipCode         String?
+  street          String?
+  addressNumber   String?
+  complement      String?
+  neighborhood    String?
+  city            String?
+  state           String?
   /// Horário de funcionamento próprio (mesmo formato de `Tenant.settings.businessHours`). Nulo = o da clínica.
-  businessHours Json?
-  active        Boolean @default(true)
-  order         Int     @default(0)
+  businessHours   Json?
+  /// Link "Pedir avaliações" do Perfil da Empresa no Google desta unidade.
+  googleReviewUrl String?
+  active          Boolean @default(true)
+  order           Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3879,6 +3894,51 @@ model ImageConsent {
 }
 
 /// Lembrete de retorno que já saiu pelo WhatsApp: um por paciente, procedimento e data.
+/// Reenvio da confirmação já reservado. Único por consulta, horário e posição:
+/// o mesmo reenvio nunca sai duas vezes, e remarcar começa a conta de novo.
+model ConfirmationResend {
+  id            String   @id @default(cuid())
+  tenantId      String
+  appointmentId String
+  /// O horário da consulta quando o reenvio saiu (hora de parede).
+  startTime     DateTime
+  /// 1, 2 ou 3.
+  step          Int
+  sent          Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@unique([appointmentId, startTime, step])
+  @@index([tenantId, createdAt])
+  @@map("confirmation_resends")
+}
+
+/// Convite para avaliar a clínica no Google. Um por atendimento.
+model ReviewInvite {
+  id            String   @id @default(cuid())
+  tenantId      String
+  patientId     String
+  appointmentId String   @unique
+  /// AUTO (rotina) ou MANUAL (botão na janela do agendamento).
+  source        String
+  /// A Meta aceitou. Só os enviados contam para o intervalo entre convites.
+  sent          Boolean  @default(false)
+  /// Linha de `whatsapp_messages`, de onde vem entregue, lido e falhou.
+  messageId     String?
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  patient     Patient     @relation(fields: [patientId], references: [id])
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, patientId, createdAt])
+  @@map("review_invites")
+}
+
 model ReturnNotice {
   id          String   @id @default(cuid())
   tenantId    String
