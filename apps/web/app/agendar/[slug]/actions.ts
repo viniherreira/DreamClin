@@ -29,6 +29,8 @@ import { lockProfessionalAgenda } from '@/lib/agenda-lock';
 import { notBeforeMinutes } from '@/lib/online-booking-window';
 import { isReferralOrigin } from '@/lib/referrals';
 import { linkOwner } from '@/lib/referrals-server';
+import { onlineBookingBlocked } from '@/fin/debt-block';
+import { ONLINE_BLOCK_MESSAGE } from '@/lib/financeiro/debt-block';
 
 /**
  * O agendamento online, aberto ao público (sem login): o paciente escolhe o
@@ -304,6 +306,8 @@ export async function bookOnline(slug: string, input: z.input<typeof bookingSche
       where: { tenantId, patientId, startTime: { gte: new Date(`${clinicNow().date}T00:00:00.000Z`) }, status: { in: ['SCHEDULED', 'CONFIRMED'] }, notes: { startsWith: 'Agendado pelo site' } },
     });
     if (futuros >= 2) return { ok: false, message: 'Você já tem horários marcados. Para mudar, fale com a clínica.' };
+    // Pendência com a clínica: a página é pública, então a frase não diz o motivo.
+    if (await onlineBookingBlocked(tenantId, patientId)) return { ok: false, message: ONLINE_BLOCK_MESSAGE };
   }
 
   const professional = (await allowedProfessionals(tenantId, rules)).find((p) => p.id === d.professionalId);

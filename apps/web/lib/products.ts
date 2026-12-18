@@ -58,6 +58,28 @@ export function modulesOf(product: Product): Modules {
   return { clinicEnabled: product !== 'CRM', crmEnabled: product !== 'AGENDA' };
 }
 
+/**
+ * Do que cada novidade depende. O tipo de clínica (Estética ou Odontologia) não
+ * muda o preço: as novidades valem em todos os planos com Agenda, e as duas do
+ * dinheiro precisam também do Financeiro completo.
+ */
+export type Feature = 'ESTETICA' | 'PROTESE' | 'INDICACAO' | 'REENVIO_CONFIRMACAO' | 'AVALIACAO_GOOGLE' | 'BLOQUEIO_PENDENCIA' | 'RECEITA_SAUDE';
+
+export const FEATURE_NEEDS: Record<Feature, 'AGENDA' | 'FINANCEIRO_COMPLETO'> = {
+  ESTETICA: 'AGENDA',
+  PROTESE: 'AGENDA',
+  INDICACAO: 'AGENDA',
+  REENVIO_CONFIRMACAO: 'AGENDA',
+  AVALIACAO_GOOGLE: 'AGENDA',
+  BLOQUEIO_PENDENCIA: 'FINANCEIRO_COMPLETO',
+  RECEITA_SAUDE: 'FINANCEIRO_COMPLETO',
+};
+
+/** O plano da clínica tem o que a novidade precisa? `finance` é o Financeiro completo ligado. */
+export function featureInPlan(feature: Feature, has: { clinicEnabled: boolean; finance: boolean }): boolean {
+  return has.clinicEnabled && (FEATURE_NEEDS[feature] === 'AGENDA' || has.finance);
+}
+
 /** O que a tabela `plans` guarda de preço. */
 export interface PlanPrices {
   monthlyPriceCents: number;

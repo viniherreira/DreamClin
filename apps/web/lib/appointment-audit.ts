@@ -101,6 +101,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   WHATSAPP_RESPONSE_RESCHEDULED: 'Pediu para remarcar pelo WhatsApp',
   WHATSAPP_RESPONSE_CANCELLED: 'Cancelou pelo WhatsApp',
   BILL: 'Faturou',
+  BOOKED_WITH_PENDENCY: 'Agendou mesmo com pendência',
 };
 
 export function auditActionLabel(action: string): string {

@@ -59,6 +59,8 @@ const TABLES: Table[] = [
     columns: ['document'],
     hash: { column: 'documentHash', candidates: (o, r) => (o.document ? [cpfHashes(o.document, r.tenantId)] : []) },
   },
+  // CPF do profissional, só para o arquivo do Receita Saúde.
+  { table: 'professionals', columns: ['cpf'] },
   { table: 'chat_messages', columns: ['text'] },
   { table: 'whatsapp_cloud_accounts', columns: ['accessToken'] },
   { table: 'whatsapp_auth_keys', columns: ['value'] },

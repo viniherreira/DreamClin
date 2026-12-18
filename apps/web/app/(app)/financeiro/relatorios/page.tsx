@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { BarChart3, CalendarClock, FileText, Layers, Lock, Percent, Receipt, Stethoscope, Vault } from 'lucide-react';
+import { BarChart3, CalendarClock, FileDown, FileText, Layers, Lock, Percent, Receipt, Stethoscope, Vault } from 'lucide-react';
+import { healthReceiptOn } from '@/fin/health-receipt';
 import { finPage } from '@/fin/page';
 import { ReportShell } from './layout-parts';
 
@@ -15,6 +16,7 @@ export default async function RelatoriosPage() {
     { href: '/financeiro/relatorios/centros-de-custo', titulo: 'Centros de custo', texto: 'Receitas e despesas de cada centro.', icone: Layers, completo: true },
     { href: '/financeiro/contas', titulo: 'Financeiro geral', texto: 'Todas as contas com filtros por data, origem, cliente, conta e forma. Exporta em CSV.', icone: FileText, completo: false },
     { href: '/financeiro/caixa/fechados', titulo: 'Caixas', texto: 'Os caixas fechados no período, com a conferência e o relatório.', icone: Vault, completo: false },
+    ...((await healthReceiptOn(ctx.tenantId)) ? [{ href: '/financeiro/relatorios/receita-saude', titulo: 'Receita Saúde', texto: 'O arquivo do mês para o Carnê-Leão de quem atende como pessoa física.', icone: FileDown, completo: false }] : []),
     ...(ctx.can('fin_comissoes') ? [{ href: '/financeiro/comissoes', titulo: 'Comissões', texto: 'Comissões e repasses por profissional e situação.', icone: Percent, completo: false }] : []),
   ];
   return (

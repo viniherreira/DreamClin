@@ -24,7 +24,7 @@ const SITUACAO: Record<string, { label: string; tone: 'gray' | 'amber' | 'green'
   DISABLED: { label: 'Desativado pela Meta', tone: 'red' },
 };
 
-const PASSO = (s: string) => (s === 'D0' ? 'No dia' : s.startsWith('B') ? `${s.slice(1)} dia(s) antes` : `${s.slice(1)} dia(s) depois`);
+const PASSO = (s: string) => (s === 'D0' ? 'No dia' : s.startsWith('M') ? 'Mandada pela equipe' : s.startsWith('B') ? `${s.slice(1)} dia(s) antes` : `${s.slice(1)} dia(s) depois`);
 const ENTREGA: Record<string, string> = { PENDING: 'Enviando', SENT: 'Enviada', DELIVERED: 'Entregue', READ: 'Lida', FAILED: 'Falhou' };
 
 export function FinanceCollectionPanel() {
@@ -146,7 +146,7 @@ function Historico({ cfg }: { cfg: CollectionConfig }) {
                 {h.patientName} · {PASSO(h.step)}
                 {h.reason ? <span className="text-xs text-muted-foreground"> · {h.reason}</span> : null}
               </span>
-              <Badge tone={h.status === 'SENT' ? 'green' : h.status === 'FAILED' ? 'red' : 'gray'}>{h.status === 'SENT' ? (h.delivery ? (ENTREGA[h.delivery] ?? 'Enviada') : 'Enviada') : h.status === 'FAILED' ? 'Falhou' : 'Não saiu'}</Badge>
+              <Badge tone={h.status === 'SENT' ? 'green' : h.status === 'FAILED' ? 'red' : 'gray'}>{h.status === 'SENT' ? (h.delivery ? (ENTREGA[h.delivery] ?? 'Enviada') : 'Enviada') : h.status === 'FAILED' ? 'Falhou' : h.status === 'SENDING' ? 'Enviando' : 'Não saiu'}</Badge>
             </li>
           ))}
         </ul>

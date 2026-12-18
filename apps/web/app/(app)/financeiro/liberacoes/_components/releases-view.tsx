@@ -35,7 +35,7 @@ export function ReleasesView({ canDecide }: { canDecide: boolean }) {
   const esperando = rows?.filter((r) => r.status === 'PENDING' && !r.expired) ?? [];
   const antigos = rows?.filter((r) => r.status !== 'PENDING' || r.expired) ?? [];
   const oQue = (r: ReleaseRow) =>
-    r.kind === 'DISCOUNT' ? `Desconto de ${formatCents(r.amountCents)} numa conta de ${formatCents(r.openCents)} (${r.openCents ? ((r.amountCents / r.openCents) * 100).toFixed(1).replace('.', ',') : '0'}%)` : `Tirar juros e multa de uma conta de ${formatCents(r.openCents)}`;
+    r.kind === 'BOOKING' ? `Agendar ${r.party || 'paciente'} com pendência` : r.kind === 'DISCOUNT' ? `Desconto de ${formatCents(r.amountCents)} numa conta de ${formatCents(r.openCents)} (${r.openCents ? ((r.amountCents / r.openCents) * 100).toFixed(1).replace('.', ',') : '0'}%)` : `Tirar juros e multa de uma conta de ${formatCents(r.openCents)}`;
 
   return (
     <div className="space-y-6">
@@ -54,9 +54,10 @@ export function ReleasesView({ canDecide }: { canDecide: boolean }) {
               <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4 shadow-card">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{oQue(r)}</p>
+                  {r.reasons.length > 0 && <p className="mt-0.5 text-sm">{r.reasons.join('. ')}</p>}
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {r.requestedBy} pediu às {instantDateTimeShortBR(r.createdAt).slice(-5)}
-                    {r.party ? ` · ${r.party}` : ''}
+                    {r.party && r.kind !== 'BOOKING' ? ` · ${r.party}` : ''}
                     {r.titleCode ? ` · conta nº ${r.titleCode}` : ''}
                   </p>
                 </div>

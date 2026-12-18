@@ -26,6 +26,8 @@ import type { PackageRow } from '../package-data';
 import { ProfileMore } from './profile-more';
 import { AppointmentQuick } from './appointment-quick';
 import { RememberPatient } from '@/components/patient-palette';
+import { DebtBadge } from '@/components/fin/debt-badge';
+import type { DebtBadge as DebtBadgeData } from '@/lib/financeiro/debt-block';
 import { missRateText } from '@/lib/attendance';
 import { answerText, priorityLabel } from '@/lib/patient-fields';
 import { wallClockTime, wallDateBR, instantDateTimeBR, ageFromBirth } from '@/lib/tz';
@@ -165,6 +167,7 @@ export async function ProfileFull({
   anamnesisMissing,
   clinical,
   finance,
+  debt,
   dados,
   quotes,
   canExport,
@@ -198,6 +201,8 @@ export async function ProfileFull({
   /** `odontograma` nulo: a clínica é de estética e a aba não existe. */
   clinical: { odontograma: React.ReactNode | null; anamnese: React.ReactNode; evolucoes: React.ReactNode; imagens: React.ReactNode; estetica: { avaliacao: React.ReactNode; mapa: React.ReactNode; rascunhos: number; antesDepois: React.ReactNode; fotos: number } | null; /** Nulo: sem a função ou sem acesso ao prontuário. */ proteses: React.ReactNode | null; protesesAbertas: number; protesesAtrasadas: boolean; planBadge: number; evolutions: number; files: number };
   finance: React.ReactNode;
+  /** Selo da situação financeira; nulo sem a função ou para quem não vê o financeiro. */
+  debt: DebtBadgeData | null;
   dados: React.ReactNode;
   quotes: { id: string; number: number; status: string; total: number; createdAt: Date }[];
   canExport: boolean;
@@ -514,7 +519,8 @@ export async function ProfileFull({
                   {x.insurance.expired ? ' (vencido)' : ''}
                 </span>
               )}
-              {x.overdue && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-200">Devendo</span>}
+              {debt && <DebtBadge patientId={patient.id} patientName={nome} badge={debt} />}
+              {!debt && x.overdue && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950/50 dark:text-red-200">Devendo</span>}
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
               Nº {String(patient.controlNumber).padStart(4, '0')}

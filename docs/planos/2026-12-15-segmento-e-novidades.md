@@ -94,6 +94,19 @@ Spec: `docs/specs/2026-12-15-segmento-e-novidades.md`. Uma branch e um PR por fa
 - [x] O convite vai para todos os atendidos: filtrar só os satisfeitos é contra as regras do Google.
 - [x] Relatório de convites por unidade em Relatórios da agenda, e convites na exportação do paciente.
 
+## F7 em passos
+
+- [x] `lib/financeiro/debt-block.ts` com testes: três pendências, quatro níveis, vale o mais duro.
+- [x] Regras em Configurações › Financeiro › Regras, grupo "Pendências ao agendar".
+- [x] Trava ao criar o agendamento e ao trocar o paciente, conferida no servidor. Agendar com pendência fica no histórico.
+- [x] Pedido de liberação pela janela do agendamento, respondido em Financeiro › Liberações, gasto junto com o agendamento.
+- [x] Agendamento online para sem dizer o motivo.
+- [x] Selo financeiro na ficha e na janela do agendamento, com as contas e a cobrança pelo WhatsApp.
+- [x] Formato do Receita Saúde confirmado no manual 2.1 da Receita Federal; fonte na spec.
+- [x] Relatório com o que entra, o que fica de fora e o arquivo, em partes de até 1000 linhas.
+- [x] CPF do profissional cifrado, incluído na troca da chave de criptografia. SQL em `docs/producao/2026-12-18-receita-saude.sql`.
+- [x] `FEATURE_NEEDS` em `lib/products.ts`.
+
 ## Tarefas do dono
 
 - [x] Liberar as quatro chaves que já estavam prontas (feito em 15/12/2026).

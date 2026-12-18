@@ -9,6 +9,9 @@ import {
   productPriceCents,
   PRODUCTS,
   signUpHref,
+  FEATURE_NEEDS,
+  featureInPlan,
+  type Feature,
 } from './products';
 
 const profissional = {
@@ -46,5 +49,13 @@ describe('produtos', () => {
     expect(parseTier('clínica')).toBe('CLINICA');
     expect(parseTier(undefined)).toBeNull();
     expect(signUpHref('CRM', 'ESSENCIAL')).toBe('/sign-up?plano=crm&tamanho=essencial');
+  });
+
+  it('novidades: todas com a Agenda; bloqueio e Receita Saúde também pedem o Financeiro completo; CRM sozinho não tem nenhuma', () => {
+    const todas = Object.keys(FEATURE_NEEDS) as Feature[];
+    const tem = (has: { clinicEnabled: boolean; finance: boolean }) => todas.filter((f) => featureInPlan(f, has));
+    expect(tem({ clinicEnabled: true, finance: true })).toEqual(todas);
+    expect(todas.filter((f) => !tem({ clinicEnabled: true, finance: false }).includes(f))).toEqual(['BLOQUEIO_PENDENCIA', 'RECEITA_SAUDE']);
+    expect(tem({ clinicEnabled: false, finance: false })).toEqual([]);
   });
 });

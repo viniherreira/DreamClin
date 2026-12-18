@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+/** A cobrança mandada pela equipe confere a conta do WhatsApp; aqui ela existe sem existir. */
+vi.mock('@/lib/cloud-account', async (original) => ({ ...(await original<typeof import('@/lib/cloud-account')>()), activeCloudAccount: async () => ({ id: 'teste' }) }));
 
 const envFile = resolve(__dirname, '..', '.env.local');
 if (!process.env.DATABASE_URL && existsSync(envFile)) process.loadEnvFile(envFile);
@@ -13,6 +15,7 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: régua de cobrança (ban
   const { setupFinance, categoryId } = await import('./setup');
   const { createTitles } = await import('./titles');
   const col = await import('./collection');
+  const { clinicToday } = await import('@/lib/tz');
 
   const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const t = await prisma.tenant.create({ data: { clerkOrgId: `rg_${suffix}`, name: 'Clínica Régua', slug: `rg-${suffix}`, settings: { finance: { collectionEnabled: true, collectionDaysBefore: 3, collectionOnDueDay: true, collectionDaysAfter: [5] } } } });
@@ -100,5 +103,31 @@ describe.skipIf(!process.env.DATABASE_URL)('financeiro: régua de cobrança (ban
     const f = await paciente('Fábio Desligado');
     await conta(f.id, 10000, '2026-11-17');
     expect(await col.runCollectionsForTenant(t.id, HOJE, falso)).toEqual({ sent: 0, skipped: 0, failed: 0 });
+  });
+
+  it('cobrança mandada pela equipe: modelo certo, uma por conta por dia, e a que falhou pode ser refeita', async () => {
+    const lia = await paciente('Lia Manual');
+    const vencida = await conta(lia.id, 12_345, '2026-11-01');
+    const aVencer = await conta(lia.id, 5_000, '2026-12-01');
+    enviados.length = 0;
+    const dia = clinicToday();
+    const cai = async () => ({ ok: false, messageId: null, error: 'Número sem WhatsApp' });
+    expect(await col.sendManualCollection(t.id, vencida, dia, cai)).toEqual({ ok: false, message: 'Número sem WhatsApp' });
+    expect(await db.collectionDispatch.findFirst({ where: { titleId: vencida } })).toMatchObject({ step: `M${dia}`, status: 'FAILED' });
+    // Dois cliques ao mesmo tempo: uma mensagem só.
+    const dois = await Promise.all([col.sendManualCollection(t.id, vencida, dia, falso), col.sendManualCollection(t.id, vencida, dia, falso)]);
+    expect(dois.filter((r) => r.ok)).toHaveLength(1);
+    expect((await col.sendManualCollection(t.id, vencida, dia, falso)).ok).toBe(false);
+    expect(enviados.map((e) => e.templateName)).toEqual(['dc_cobranca_atraso_1']);
+    // A que ainda vai vencer sai com o modelo de lembrete.
+    await prisma.financialTitle.update({ where: { id: aVencer }, data: { dueDate: new Date('2099-01-01') } });
+    expect(await col.sendManualCollection(t.id, aVencer, dia, falso)).toEqual({ ok: true });
+    expect(enviados[1].templateName).toBe('dc_cobranca_lembrete_1');
+    // Conta de outra clínica não é encontrada, e quem pediu para não receber fica de fora.
+    expect((await col.sendManualCollection('outra-clinica', aVencer, dia, falso)).ok).toBe(false);
+    await prisma.patient.update({ where: { id: lia.id }, data: { whatsappOptOut: true } });
+    expect((await col.collectionReadiness(t.id, lia.id)).problem).toContain('não receber');
+    expect((await col.sendManualCollection(t.id, aVencer, dia, falso)).ok).toBe(false);
+    expect(enviados).toHaveLength(2);
   });
 });

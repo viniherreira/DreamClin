@@ -11,6 +11,7 @@ import { STATUS_LABELS, TYPE_LABELS } from './constants';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 import { firstLetters } from '@/lib/initials';
 import { AppointmentItems, type ItemRow, type ItemsFinance } from './appointment-items';
+import { PendencyNotice } from './pendency-notice';
 
 import { DateField } from '@/components/ui/date-field';
 interface Professional {
@@ -434,6 +435,8 @@ export function AppointmentModal({
                   )}
                   {errorFor('patientId') && <p className="text-xs text-destructive">{errorFor('patientId')}</p>}
                 </div>
+                {/* Editar sem trocar o paciente não passa pela regra de pendência. */}
+                {open && finance && selectedPatient?.id !== editing?.patientId && <PendencyNotice patientId={selectedPatient?.id ?? null} />}
               </fieldset>
 
               {finance && (

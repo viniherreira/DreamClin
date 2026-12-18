@@ -2,6 +2,7 @@ import 'server-only';
 
 import { cache } from 'react';
 import { prisma } from '@clinicaiq/db';
+import { featureInPlan, type Feature } from '@/lib/products';
 import { tenantSubscriptionRow } from '@/lib/subscription-row';
 
 /**
@@ -19,6 +20,12 @@ export const financeEnabled = cache(async (tenantId: string): Promise<boolean> =
   if (sub.clinicEnabled === false && !sub.complimentary) return false;
   return sub.complimentary || process.env.FINANCEIRO_COMPLETO === 'todos';
 });
+
+/** O plano da clínica tem o que esta novidade precisa? A tabela fica em `lib/products.ts`. */
+export async function planHasFeature(tenantId: string, feature: Feature): Promise<boolean> {
+  const sub = await tenantSubscriptionRow(tenantId).catch(() => null);
+  return featureInPlan(feature, { clinicEnabled: Boolean(sub && (sub.clinicEnabled || sub.complimentary)), finance: await financeEnabled(tenantId) });
+}
 
 /** Recursos do plano Profissional e Clínica (DRE, fluxo, conciliação, régua, rateio). */
 export const financeAdvanced = cache(async (tenantId: string): Promise<boolean> => {

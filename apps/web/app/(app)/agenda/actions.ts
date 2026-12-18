@@ -31,6 +31,7 @@ import type { Preparation } from '@/lib/whatsapp';
 import { refOutsideTenant, refErrorMessage } from '@/lib/owns';
 import { appointmentStatusEvent, notifyCrm } from '@/crm/notify';
 import { agendaFinance, AgendaAbort } from '@/fin/agenda-bridge';
+import { bookingPermit, patientDebtBadge, spendBookingRelease } from '@/fin/debt-block';
 import { attachPackageTx } from '@/fin/billing-sync';
 import { financeEnabled } from '@/fin/flag';
 import { timelineAppointment } from '@/lib/timeline-hooks';
@@ -113,6 +114,8 @@ export async function getAgendaData(dateStr: string, view: 'day' | 'week' | 'mon
     db.professional.findMany({
       where: { active: true },
       orderBy: { name: 'asc' },
+      // Vai inteiro para o navegador: o CPF e os dados do Carnê-Leão ficam fora.
+      omit: { cpfEncrypted: true, healthOccupation: true, healthRegistry: true },
     }),
     db.procedure.findMany({
       where: { active: true, deletedAt: null },
@@ -379,6 +382,12 @@ async function financeFields(fin: NonNullable<Awaited<ReturnType<typeof agendaFi
 
 // ─── Create appointment ───────────────────────────────────────────────────────
 
+const LIBERACAO_USADA = 'Esta liberação já foi usada ou venceu. Peça outra para agendar.';
+
+async function auditPendency(tenantId: string, userId: string, id: string, how: 'CONFIRM' | 'RELEASE') {
+  await prisma.auditLog.create({ data: { tenantId, userId, action: 'BOOKED_WITH_PENDENCY', entity: 'Appointment', entityId: id, metadata: { note: how === 'RELEASE' ? 'com a liberação de um dono ou administrador' : 'confirmou o aviso' } } });
+}
+
 export async function createAppointment(
   _prev: AppointmentFormState | null,
   formData: FormData,
@@ -431,6 +440,9 @@ export async function createAppointment(
   const fin = await agendaFinance(tenantId);
   const extra = fin ? await financeFields(fin, formData, type) : { ok: true as const, items: null, insuranceContactId: null };
   if (!extra.ok) return { success: false, errors: {}, message: extra.message };
+  // Paciente com pendência: a regra da clínica diz se avisa, pede liberação ou bloqueia.
+  const licenca = fin ? await bookingPermit(fin.ctx, patientId, formData.get('pendencyOk') === '1') : null;
+  if (licenca && !licenca.ok) return { success: false, errors: {}, message: licenca.message };
   const dados = {
     tenantId,
     unitId: unit.id,
@@ -454,6 +466,7 @@ export async function createAppointment(
     appointment = fin
       ? await fin.ctx.db.$transaction(async (tx) => {
           await conferir(asTx(tx));
+          if (licenca?.releaseId && !(await spendBookingRelease(tx, tenantId, licenca.releaseId))) throw new AgendaAbort(LIBERACAO_USADA);
           const criado = await tx.appointment.create({ data: dados });
           await fin.save(tx, criado.id, extra.items);
           return criado;
@@ -476,6 +489,7 @@ export async function createAppointment(
   after(() => notifyCrm(tenantId, { type: 'appointment.created', patientId, appointmentId: appointment.id }));
   after(() => timelineAppointment(tenantId, appointment.id, 'created', userId));
   await auditAppointment(tenantId, userId, appointment.id, 'APPOINTMENT_CREATED', null);
+  if (licenca?.how) await auditPendency(tenantId, userId, appointment.id, licenca.how);
 
   // Veio do quadro de próteses: o cartão vai para "Instalação agendada". O
   // agendamento já está salvo e não volta atrás se isto falhar.
@@ -565,6 +579,10 @@ export async function updateAppointment(
   // Auditoria: a foto de antes, para gravar o que mudou.
   const antes = await appointmentSnapshot(tenantId, id);
   const antesRemarcar = await prisma.appointment.findFirst({ where: { id, tenantId }, select: { startTime: true, endTime: true, professionalId: true, patientId: true, status: true } });
+  // Trocar o paciente é marcar para outra pessoa: passa pela mesma regra de pendência.
+  const trocouPaciente = antesRemarcar && antesRemarcar.patientId !== patientId && !isFreeStatus(status);
+  const licenca = fin && trocouPaciente ? await bookingPermit(fin.ctx, patientId, formData.get('pendencyOk') === '1') : null;
+  if (licenca && !licenca.ok) return { success: false, errors: {}, message: licenca.message };
   const dados = {
     patientId,
     professionalId,
@@ -582,6 +600,7 @@ export async function updateAppointment(
     if (fin) {
       await fin.ctx.db.$transaction(async (tx) => {
         await conferir(asTx(tx));
+        if (licenca?.releaseId && !(await spendBookingRelease(tx, tenantId, licenca.releaseId))) throw new AgendaAbort(LIBERACAO_USADA);
         const r = await tx.appointment.updateMany({ where: { id, tenantId }, data: dados });
         if (!r.count) throw new AgendaAbort('Agendamento não encontrado.');
         await fin.save(tx, id, extra.items);
@@ -606,6 +625,7 @@ export async function updateAppointment(
     await recordReschedule(tenantId, userId, id, antesRemarcar, { startTime: start, endTime: end, professionalId }, 'AGENDA', String(formData.get('rescheduleReason') ?? ''));
   }
   await auditAppointment(tenantId, userId, id, 'APPOINTMENT_UPDATED', antes);
+  if (licenca?.how) await auditPendency(tenantId, userId, id, licenca.how);
 
   revalidatePath('/agenda');
   return { success: true, appointmentId: id };
@@ -1053,6 +1073,7 @@ export async function getAppointmentDetail(id: string) {
   }
 
   const nomeDe = (uid: string | null) => quem.find((u) => u.id === uid)?.name ?? null;
+  const finDetalhe = await agendaFinance(tenantId);
   const p = appointment.patient;
   // Paciente e agenda novos: nome social, observações marcadas "aparece na agenda" e respostas destacadas.
   const novo = await pacienteAgendaEnabled(tenantId);
@@ -1094,7 +1115,9 @@ export async function getAppointmentDetail(id: string) {
     history: historico,
     financial: financeiro,
     /** Financeiro completo ligado: a aba Financeiro carrega os itens e as contas deste agendamento. */
-    newFinance: Boolean(await agendaFinance(tenantId)),
+    newFinance: Boolean(finDetalhe),
+    /** Selo da situação financeira do paciente. */
+    debt: await patientDebtBadge(finDetalhe?.ctx ?? null, patientId),
     createdBy: nomeDe(appointment.createdById),
     updatedBy: nomeDe(appointment.updatedById),
   };

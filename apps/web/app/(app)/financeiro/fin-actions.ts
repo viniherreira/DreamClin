@@ -7,6 +7,7 @@ import { notifyCrm } from '@/crm/notify';
 import { z } from '@/lib/zod';
 import type { Prisma } from '@clinicaiq/db';
 import { openCashOf } from '@/fin/cash';
+import { BOOKING_RELEASE, debtFacts } from '@/fin/debt-block';
 import { finRead, finWrite, type FinContext } from '@/fin/guard';
 import { ensureLegacyMigrated } from '@/fin/quotes';
 import { relatedTransactions, reverseTransactionTx } from '@/fin/reverse';
@@ -14,6 +15,7 @@ import { settleTitleTx, type SettleLine, type SettleResult } from '@/fin/settle'
 import { ensureFinanceSetup } from '@/fin/setup';
 import { cancelTitle, createRecurrence, createTitles, updateTitle, type TitleInput } from '@/fin/titles';
 import { accountAllowed, discountLimitPercent } from '@/lib/financeiro/access';
+import { pendenciesOf } from '@/lib/financeiro/debt-block';
 import { addDays, dateToDay, dayToDate, isCompetence, isDay } from '@/lib/financeiro/dates';
 import { lateCharges } from '@/lib/financeiro/interest';
 import { toCents } from '@/lib/financeiro/money';
@@ -911,6 +913,8 @@ export interface ReleaseRow {
   requestedBy: string;
   titleCode: number | null;
   party: string;
+  /** O que está pendente, no pedido para agendar. */
+  reasons: string[];
   amountCents: number;
   openCents: number;
   note: string;
@@ -929,6 +933,20 @@ export async function listReleases(): Promise<ReleaseRow[]> {
     db.user.findMany({ where: { id: { in: [...new Set(pedidos.flatMap((p) => [p.requestedById, p.decidedById].filter((x): x is string => Boolean(x))))] } }, select: { id: true, name: true } }),
     db.financialTitle.findMany({ where: { id: { in: pedidos.map((p) => p.titleId).filter((x): x is string => Boolean(x)) } }, select: { id: true, code: true, patient: { select: { name: true } }, contact: { select: { name: true } } } }),
   ]);
+  // Pedido para agendar com pendência não tem conta: o paciente vem no próprio pedido.
+  const doPedido = (p: { payload: unknown }) => (p.payload as { patientId?: string } | null)?.patientId ?? null;
+  const pacientes = new Map(
+    (await db.patient.findMany({ where: { id: { in: pedidos.map(doPedido).filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]),
+  );
+  const regras = gate.ctx.settings.debtBlock;
+  const pendencias = new Map<string, string[]>();
+  for (const p of pedidos) {
+    const quem = doPedido(p);
+    // Só o que ainda espera resposta: é para decidir, e o valor de hoje é o que conta.
+    if (p.kind === BOOKING_RELEASE && quem && p.status === 'PENDING' && p.expiresAt > new Date() && !pendencias.has(quem)) {
+      pendencias.set(quem, pendenciesOf(regras, await debtFacts(gate.ctx.tenantId, quem, clinicToday(), regras)).map((x) => x.text));
+    }
+  }
   const nome = new Map(pessoas.map((p) => [p.id, p.name]));
   const titulo = new Map(titulos.map((t) => [t.id, t]));
   const agora = new Date();
@@ -941,7 +959,8 @@ export async function listReleases(): Promise<ReleaseRow[]> {
       status: p.status,
       requestedBy: nome.get(p.requestedById) ?? '',
       titleCode: t?.code ?? null,
-      party: t?.patient?.name ?? t?.contact?.name ?? '',
+      party: t?.patient?.name ?? t?.contact?.name ?? pacientes.get(doPedido(p) ?? '') ?? '',
+      reasons: pendencias.get(doPedido(p) ?? '') ?? [],
       amountCents: payload.amountCents ?? 0,
       openCents: payload.openCents ?? 0,
       note: payload.note ?? '',
