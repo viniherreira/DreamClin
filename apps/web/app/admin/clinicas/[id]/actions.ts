@@ -167,7 +167,7 @@ export async function deleteNoteAction(tenantId: string, noteId: string): Promis
   const nota = await prisma.adminNote.findFirst({ where: { id: noteId, tenantId }, select: { id: true, body: true, authorEmail: true } });
   if (!nota) return { ok: false, message: 'Essa nota já foi apagada.' };
   await prisma.$transaction([
-    prisma.adminNote.delete({ where: { id: nota.id } }),
+    prisma.adminNote.deleteMany({ where: { id: nota.id, tenantId } }),
     prisma.auditLog.create({
       data: {
         tenantId,

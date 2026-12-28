@@ -200,6 +200,10 @@ export async function loadPlatformOverview(
 
 type PorMes = { mes: string; n: bigint }[];
 
+// As leituras abaixo são do painel do DreamClin e somam todas as clínicas de
+// propósito, sem `tenantId`: cada função chama `requirePlatformAdmin()` antes.
+// Por isso estão em CONFERIDAS no teste `consultas-por-clinica`.
+
 /**
  * As contagens da página de Receita, já agrupadas por mês no fuso de Brasília:
  * quanto entrou, quem pagou pela primeira vez e quem cancelou.
