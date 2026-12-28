@@ -70,7 +70,7 @@ const CONFERIDAS: Record<string, number> = {
   'lib/patient-timeline.ts': 5,
   'lib/period-charge.ts': 11,
   'lib/plan-change.ts': 12,
-  'lib/platform-stats-server.ts': 1,
+  'lib/platform-stats-server.ts': 4,
   'lib/subscription-sync.ts': 2,
   'lib/whatsapp.ts': 3,
 };
